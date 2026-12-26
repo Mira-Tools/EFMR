@@ -2,11 +2,13 @@
 #include "il2cpp.h"
 #include <MinHook.h>
 #include <windows.h>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstring>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -23,6 +25,9 @@ constexpr float nearBias=1e-7f;
 constexpr const char *tagNames[]={"Character","Actor","Enemy","NPC","Weapon","Animal","Cloth","SceneSkinAnimated","ShadowProxy"};
 
 using Void0=void (*)(Object,const void *);
+using SetVisible=void (*)(Object,bool,const void *);
+using ObjectGetter=Object (*)(Object,const void *);
+using GetInt=int32_t (*)(Object,const void *);
 using Bool0=bool (*)(Object,const void *);
 using SetLod=void (*)(Object,int32_t,const void *);
 using Sync=void (*)(Object,Object,const void *);
@@ -47,10 +52,20 @@ struct Lock {
     struct {
         Object modelLoaded{},modelSet{},partRecover{},partSet{},npcSetup{},npcSync{},npcSet{},crowdSet{};
         Object weaponLoaded{},weaponAttached{};
+        Object uiAwake{},uiVisible{},helperInit{},helperResume{},helperGroup{},gameObject{},artTag{},name{};
+        Object groupClass{},children{},length{},valueAt{};
         Object check{},registerBias{},bias{},groupForce{},cloth{},face{},culled{},loaded{};
     } m;
     // Originals, each stored before its hook is enabled.
     Void0 modelLoaded{},partRecover{},weaponLoaded{},npcSetup{},registerBias{};
+    Void0 uiAwake{},helperInit{},helperResume{};
+    SetVisible uiVisible{};
+    ObjectGetter helperGroup{},gameObject{},name{};
+    GetInt artTag{};
+    Object (*classType)(Object){};
+    Object (*typeObject)(Object){};
+    Object (*objectClass)(Object){};
+    int32_t characterTag=-1,actorTag=-1;
     SetLod modelSet{},partSet{},npcSet{},crowdSet{},groupForce{};
     Sync npcSync{},weaponAttached{};
     Bool0 check{},cloth{},face{},culled{},loaded{};
@@ -65,6 +80,11 @@ struct Lock {
     bool everOn{},refreshing{};
     Object pipeline{};
     Ring models,parts,npcs;
+    // Scene and UI characters may never acquire a BaseModelComponent.
+    struct Group {Object seen;Weak handle;};
+    std::vector<Group> groups;
+    size_t settledGroups{};
+    std::atomic<uint64_t> uiScans{},uiGroups{},actorGroups{};
     std::atomic<uint64_t> pinned{},refreshed{},kept{},failures{};
     std::atomic<uint64_t> weaponRequests{};
     // Calls of each hook.
@@ -73,6 +93,8 @@ struct Lock {
         Probe npcSet{"NPCAvatar.ForceSetLod"},crowdSet{"NPCCrowdEntityComponent.ForceSetLod"};
         Probe modelLoaded{"BaseModelComponent.OnModelLoaded"},partRecover{"BaseModelViewPart._RecoverRenderVisibility"};
         Probe weaponLoaded{"WeaponModelViewPart.PostDealLoadedModel"},weaponAttached{"WeaponModelViewPart._AppearOnNodeUnsafe"};
+        Probe uiAwake{"CharUIModelMono.OnAwake"},uiVisible{"CharUIModelMono.SetVisible"};
+        Probe helperInit{"EntityRenderHelper._InitRenderAndMaterial"},helperResume{"EntityRenderHelper.ResumeLOD"};
         Probe npcSetup{"NPCAvatar.SetUpLodConfig"},npcSync{"NPCAvatar.SyncLodSetting"};
         Probe registerBias{"HGRenderPipeline.RegisterArtTagLODBias"},check{"HGRenderPipeline.CheckGloablSetting"};
         Probe cloth{"NPCCrowdLOD.CanUpdateBeyondCloth"},face{"NPCCrowdLOD.CanUpdateFace"};
@@ -86,6 +108,7 @@ struct Lock {
     unsigned reportedHooks{};
     uint64_t reportedPinned{},reportedRefreshed{},reportedFailures{};
     uint64_t reportedWeapons{};
+    uint64_t reportedScans{},reportedUi{},reportedActors{};
     unsigned attempts{};
     uint64_t nextAttempt{};
 };
@@ -145,13 +168,47 @@ void near_bias(Lock &s) {
     for (size_t i=0;i<s.tagCount;++i) invoke(s,s.bias,s.tags[i],nearBias,static_cast<const void *>(s.m.bias));
 }
 
+// A Unity wrapper can outlive the native group, even with a live weak handle.
+// Reapply after scene setup finishes, then only on a switch or pipeline change.
+void refresh_groups(Lock &s,bool lock,bool changed) {
+    size_t kept=0;
+    for (size_t i=0;i<s.groups.size();++i) {
+        const auto item=s.groups[i];
+        const auto group=s.api.gchandle_get_target(item.handle);
+        if (!alive(s,group)) {s.api.gchandle_free(item.handle);continue;}
+        if (changed || (i>=s.settledGroups && lock))
+            invoke(s,s.groupForce,group,lock?0:-1,static_cast<const void *>(s.m.groupForce));
+        s.groups[kept++]=item;
+    }
+    s.groups.resize(kept);
+    s.settledGroups=kept;
+}
+
+bool pin_group(Lock &s,Object group) {
+    if (!group || s.objectClass(group)!=s.m.groupClass || !alive(s,group)) return false;
+    const auto known=std::find_if(s.groups.begin(),s.groups.end(),[&](const auto &item) {
+        return item.seen==group && s.api.gchandle_get_target(item.handle)==group;
+    });
+    if (known==s.groups.end()) {
+        auto &item=s.groups.emplace_back(group,0u);
+        item.handle=s.api.gchandle_new_weakref(group,false);
+        if (!item.handle) {s.groups.pop_back();return false;}
+    }
+    if (!on(s)) return false;
+    invoke(s,s.groupForce,group,0,static_cast<const void *>(s.m.groupForce));
+    return true;
+}
+
 // Applies a switch from F10 on the main thread, and the character bias
 // again whenever the game builds a new render pipeline.
 void sync(Lock &s,Object pipeline) {
     const auto revision=s.revision.load(std::memory_order_acquire);
     const bool rebuilt=pipeline && pipeline!=s.pipeline;
     if (pipeline) s.pipeline=pipeline;
-    if (revision==s.applied && !(rebuilt && on(s))) return;
+    if (revision==s.applied && !(rebuilt && on(s))) {
+        if (s.settledGroups!=s.groups.size()) refresh_groups(s,on(s),false);
+        return;
+    }
     s.applied=revision;
     const bool lock=on(s);
     if (!lock && !s.everOn) return;
@@ -163,6 +220,7 @@ void sync(Lock &s,Object pipeline) {
     refresh(s,s.models,s.modelSet,s.m.modelSet,lod);
     refresh(s,s.parts,s.partSet,s.m.partSet,lod);
     refresh(s,s.npcs,s.npcSet,s.m.npcSet,lod);
+    refresh_groups(s,lock,true);
     s.refreshing=false;
 }
 
@@ -233,6 +291,79 @@ void weapon_attached(Object self,Object node,const void *method) {
     s.weaponAttached(self,node,method);
     if (pin_part(s,self)) s.weaponRequests.fetch_add(1,std::memory_order_relaxed);
 }
+
+// Only enumerate children of the game's character display component.
+// Its root can contain several independently culled groups, including parts
+// which are inactive at construction. Never change renderer visibility.
+void display_groups(Lock &s,Object self) {
+    if (!on_main(s) || s.refreshing || !alive(s,self)) return;
+    ++s.uiScans;
+    try {
+        bool inactive=true;
+        Object args[]{s.typeObject(s.classType(s.m.groupClass)),&inactive},error{};
+        if (!args[0]) return;
+        const auto array=s.api.runtime_invoke(s.m.children,self,args,&error);
+        if (error || !array) {++s.failures;return;}
+        const auto count=s.api.runtime_invoke(s.m.length,array,nullptr,&error);
+        if (error || !count) {++s.failures;return;}
+        const auto size=static_cast<const int32_t *>(s.api.object_unbox(count));
+        if (!size || *size<0 || *size>512) {++s.failures;return;}
+        const auto n=*size;
+        for (int32_t i=0;i<n;++i) {
+            Object arg=&i;
+            const auto group=s.api.runtime_invoke(s.m.valueAt,array,&arg,&error);
+            if (error) {++s.failures;return;}
+            if (pin_group(s,group)) ++s.uiGroups;
+        }
+    } catch (...) {++s.failures;}
+}
+void ui_awake(Object self,const void *method) {
+    auto &s=lod();
+    s.probes.uiAwake.hit();
+    s.uiAwake(self,method);
+    display_groups(s,self);
+}
+void ui_visible(Object self,bool visible,const void *method) {
+    auto &s=lod();
+    s.probes.uiVisible.hit();
+    s.uiVisible(self,visible,method);
+    if (visible) display_groups(s,self);
+}
+
+// Render helpers also belong to props and scenery. Only accept the helper's
+// own typed LOD group on a character-tagged object or a character prefab.
+void helper_group(Lock &s,Object self) {
+    if (!on_main(s) || s.refreshing || !alive(s,self)) return;
+    try {
+        const auto group=s.helperGroup(self,s.m.helperGroup);
+        if (!group) return;
+        const auto go=s.gameObject(self,s.m.gameObject);
+        if (!alive(s,go)) return;
+        const int tag=s.artTag?s.artTag(go,s.m.artTag):-1;
+        if (tag<=0) {
+            const auto name=s.name?s.name(go,s.m.name):nullptr;
+            if (!name) return;
+            const auto length=s.api.string_length(name);
+            if (length<=0) return;
+            const std::u16string_view text{s.api.string_chars(name),size_t(length)};
+            if (!text.starts_with(u"chr_") && !text.starts_with(u"SK_actor_") && !text.starts_with(u"sk_actor_")) return;
+        } else if (tag!=s.characterTag && tag!=s.actorTag) return;
+        if (pin_group(s,group)) ++s.actorGroups;
+    } catch (...) {++s.failures;}
+}
+void helper_init(Object self,const void *method) {
+    auto &s=lod();
+    s.probes.helperInit.hit();
+    s.helperInit(self,method);
+    helper_group(s,self);
+}
+void helper_resume(Object self,const void *method) {
+    auto &s=lod();
+    s.probes.helperResume.hit();
+    s.helperResume(self,method);
+    helper_group(s,self);
+}
+
 void npc_setup(Object self,const void *method) {
     auto &s=lod();
     s.probes.npcSetup.hit();
@@ -313,6 +444,31 @@ bool discover(Lock &s,Object domain) {
     const auto tags=type("HG.Rendering.Runtime","ArtTags");
     const auto group=type("UnityEngine","LODGroup");
     const auto object=type("UnityEngine","Object");
+    const auto component=type("UnityEngine","Component");
+    const auto ui=type("Beyond.Gameplay.View","CharUIModelMono");
+    const auto helper=type("Beyond.Gameplay.View","EntityRenderHelper");
+    auto component_method=[&](Object klass,const char *name,std::initializer_list<Param> params) -> Object {
+        // A missing override must not attach to the base behaviour of all objects.
+        auto parent=klass;
+        while (parent && parent!=component) parent=api.class_get_parent(parent);
+        if (!parent || klass==component) return nullptr;
+        const auto method=find(api,klass,name,Void,params);
+        return method==find(api,api.class_get_parent(klass),name,Void,params)?nullptr:method;
+    };
+    m.uiAwake=component_method(ui,"OnAwake",{});
+    m.uiVisible=component_method(ui,"SetVisible",{{Boolean}});
+    m.helperInit=component_method(helper,"_InitRenderAndMaterial",{});
+    m.helperResume=component_method(helper,"ResumeLOD",{});
+    m.helperGroup=find(api,helper,"get_lodGroup",Class,{});
+    m.gameObject=find(api,component,"get_gameObject",Class,{});
+    m.artTag=find(api,type("UnityEngine","GameObject"),"get_artTag",Int32,{});
+    m.name=find(api,object,"get_name",String,{});
+    const auto array=type("System","Array");
+    constexpr int objectType=28,arrayType=29;
+    m.groupClass=group;
+    m.children=find(api,component,"GetComponentsInChildren",arrayType,{{Class},{Boolean}});
+    m.length=find(api,array,"get_Length",Int32,{});
+    m.valueAt=find(api,array,"GetValue",objectType,{{Int32}});
     if (model) {
         m.modelLoaded=find(api,model,"OnModelLoaded",Void,{});
         m.modelSet=find(api,model,"ForceSetLod",Void,{integer});
@@ -378,6 +534,8 @@ bool discover(Lock &s,Object domain) {
                 s.fields.field_static_get_value(field,&value);
                 s.tagNote+=std::to_string(value);
                 if (value<128 && s.tagCount<s.tags.size()) s.tags[s.tagCount++]=int32_t(value);
+                if (value<128 && !std::strcmp(name,"Character")) s.characterTag=int32_t(value);
+                if (value<128 && !std::strcmp(name,"Actor")) s.actorTag=int32_t(value);
             }
         }
         if (s.tagNote.empty()) s.tagNote="no tag names";
@@ -431,6 +589,23 @@ unsigned install(Lock &s,HMODULE game) {
         hook(m.registerBias,&register_bias,s.registerBias,p.registerBias);
     }
     s.groupForce=reinterpret_cast<SetLod>(entry(m.groupForce,game));
+    s.objectClass=reinterpret_cast<decltype(s.objectClass)>(GetProcAddress(game,"il2cpp_object_get_class"));
+    if (s.groupForce && s.objectClass && s.cachedPtr!=SIZE_MAX) {
+        s.classType=reinterpret_cast<decltype(s.classType)>(GetProcAddress(game,"il2cpp_class_get_type"));
+        s.typeObject=reinterpret_cast<decltype(s.typeObject)>(GetProcAddress(game,"il2cpp_type_get_object"));
+        if (s.classType && s.typeObject && m.children && m.length && m.valueAt) {
+            hook(m.uiAwake,&ui_awake,s.uiAwake,p.uiAwake);
+            hook(m.uiVisible,&ui_visible,s.uiVisible,p.uiVisible);
+        }
+        s.helperGroup=reinterpret_cast<ObjectGetter>(entry(m.helperGroup,game));
+        s.gameObject=reinterpret_cast<ObjectGetter>(entry(m.gameObject,game));
+        s.artTag=reinterpret_cast<GetInt>(entry(m.artTag,game));
+        s.name=reinterpret_cast<ObjectGetter>(entry(m.name,game));
+        if (s.helperGroup && s.gameObject && (s.artTag || s.name)) {
+            hook(m.helperInit,&helper_init,s.helperInit,p.helperInit);
+            hook(m.helperResume,&helper_resume,s.helperResume,p.helperResume);
+        }
+    }
     s.culled=reinterpret_cast<Bool0>(entry(m.culled,game));
     s.loaded=reinterpret_cast<Bool0>(entry(m.loaded,game));
     if (s.culled && s.loaded) {
@@ -513,8 +688,11 @@ void report(std::ostream &log) {
     const auto hooks=s.hooks.load();
     const auto pinned=s.pinned.load(),refreshed=s.refreshed.load(),failures=s.failures.load();
     const auto weapons=s.weaponRequests.load();
+    const auto scans=s.uiScans.load(),ui=s.uiGroups.load(),actors=s.actorGroups.load();
     if (state==s.reported && hooks==s.reportedHooks && pinned==s.reportedPinned &&
+        scans==s.reportedScans && ui==s.reportedUi && actors==s.reportedActors &&
         refreshed==s.reportedRefreshed && failures==s.reportedFailures && weapons==s.reportedWeapons) return;
+    s.reportedScans=scans;s.reportedUi=ui;s.reportedActors=actors;
     s.reportedWeapons=weapons;
     s.reported=state;s.reportedHooks=hooks;
     s.reportedPinned=pinned;s.reportedRefreshed=refreshed;s.reportedFailures=failures;
@@ -529,6 +707,10 @@ void report(std::ostream &log) {
         log<<" weaponHooks="<<weaponHooks
            <<" weaponLoaded="<<s.probes.weaponLoaded.count()<<" weaponAttached="<<s.probes.weaponAttached.count()
            <<" weaponRequests="<<weapons;
+        log<<" uiHooks="<<unsigned(s.probes.uiAwake.hooked.load())+unsigned(s.probes.uiVisible.hooked.load())
+           <<" uiScans="<<scans<<" uiGroups="<<ui
+           <<" helperHooks="<<unsigned(s.probes.helperInit.hooked.load())+unsigned(s.probes.helperResume.hooked.load())
+           <<" actorGroups="<<actors;
         if (!s.shared.empty()) log<<" shared=("<<s.shared<<')';
     }
     log<<" pinned="<<pinned<<" refreshed="<<refreshed<<" keptMoving="<<s.kept.load()<<" failures="<<failures<<std::endl;
