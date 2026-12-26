@@ -1,4 +1,5 @@
 #include "lod_lock.h"
+#include "actor_lod.h"
 #include "il2cpp.h"
 #include <MinHook.h>
 #include <windows.h>
@@ -26,6 +27,7 @@ constexpr const char *tagNames[]={"Character","Actor","Enemy","NPC","Weapon","An
 
 using Void0=void (*)(Object,const void *);
 using SetVisible=void (*)(Object,bool,const void *);
+using SceneLoaded=void (*)(int32_t,int32_t,const void *);
 using ObjectGetter=Object (*)(Object,const void *);
 using GetInt=int32_t (*)(Object,const void *);
 using Bool0=bool (*)(Object,const void *);
@@ -54,12 +56,19 @@ struct Lock {
         Object weaponLoaded{},weaponAttached{};
         Object uiAwake{},uiVisible{},helperInit{},helperResume{},helperGroup{},gameObject{},artTag{},name{};
         Object groupClass{},children{},length{},valueAt{};
+        Object sceneLoaded{},setMesh{},setEnabled{},setHidden{},helperLock{},partLoaded{},partObject{},transform{};
         Object check{},registerBias{},bias{},groupForce{},cloth{},face{},culled{},loaded{};
     } m;
     // Originals, each stored before its hook is enabled.
     Void0 modelLoaded{},partRecover{},weaponLoaded{},npcSetup{},registerBias{};
     Void0 uiAwake{},helperInit{},helperResume{};
     SetVisible uiVisible{};
+    SceneLoaded sceneLoaded{};
+    Sync setMesh{};
+    SetVisible setEnabled{},setHidden{};
+    SetLod helperLock{};
+    Void0 partLoaded{};
+    ObjectGetter partObject{},transform{};
     ObjectGetter helperGroup{},gameObject{},name{};
     GetInt artTag{};
     Object (*classType)(Object){};
@@ -85,6 +94,7 @@ struct Lock {
     std::vector<Group> groups;
     size_t settledGroups{};
     std::atomic<uint64_t> uiScans{},uiGroups{},actorGroups{};
+    bool actorRenderers{};
     std::atomic<uint64_t> pinned{},refreshed{},kept{},failures{};
     std::atomic<uint64_t> weaponRequests{};
     // Calls of each hook.
@@ -95,6 +105,9 @@ struct Lock {
         Probe weaponLoaded{"WeaponModelViewPart.PostDealLoadedModel"},weaponAttached{"WeaponModelViewPart._AppearOnNodeUnsafe"};
         Probe uiAwake{"CharUIModelMono.OnAwake"},uiVisible{"CharUIModelMono.SetVisible"};
         Probe helperInit{"EntityRenderHelper._InitRenderAndMaterial"},helperResume{"EntityRenderHelper.ResumeLOD"};
+        Probe sceneLoaded{"SceneManager.Internal_SceneLoaded"},setMesh{"SkinnedMeshRenderer.set_sharedMesh"};
+        Probe setEnabled{"Renderer.set_enabled"},setHidden{"Renderer.set_forceRenderingOff"};
+        Probe helperLock{"EntityRenderHelper.LockLOD"},partLoaded{"BaseModelViewPart.PostDealLoadedModel"};
         Probe npcSetup{"NPCAvatar.SetUpLodConfig"},npcSync{"NPCAvatar.SyncLodSetting"};
         Probe registerBias{"HGRenderPipeline.RegisterArtTagLODBias"},check{"HGRenderPipeline.CheckGloablSetting"};
         Probe cloth{"NPCCrowdLOD.CanUpdateBeyondCloth"},face{"NPCCrowdLOD.CanUpdateFace"};
@@ -297,6 +310,7 @@ void weapon_attached(Object self,Object node,const void *method) {
 // which are inactive at construction. Never change renderer visibility.
 void display_groups(Lock &s,Object self) {
     if (!on_main(s) || s.refreshing || !alive(s,self)) return;
+    if (on(s)) actors::observe(self);
     ++s.uiScans;
     try {
         bool inactive=true;
@@ -336,7 +350,6 @@ void helper_group(Lock &s,Object self) {
     if (!on_main(s) || s.refreshing || !alive(s,self)) return;
     try {
         const auto group=s.helperGroup(self,s.m.helperGroup);
-        if (!group) return;
         const auto go=s.gameObject(self,s.m.gameObject);
         if (!alive(s,go)) return;
         const int tag=s.artTag?s.artTag(go,s.m.artTag):-1;
@@ -348,6 +361,7 @@ void helper_group(Lock &s,Object self) {
             const std::u16string_view text{s.api.string_chars(name),size_t(length)};
             if (!text.starts_with(u"chr_") && !text.starts_with(u"SK_actor_") && !text.starts_with(u"sk_actor_")) return;
         } else if (tag!=s.characterTag && tag!=s.actorTag) return;
+        if (on(s)) actors::observe(self);
         if (pin_group(s,group)) ++s.actorGroups;
     } catch (...) {++s.failures;}
 }
@@ -362,6 +376,53 @@ void helper_resume(Object self,const void *method) {
     s.probes.helperResume.hit();
     s.helperResume(self,method);
     helper_group(s,self);
+}
+
+// Some displays reconfigure the group's renderer list itself. Constrain
+// that choice before the game deactivates the other levels.
+void helper_lock(Object self,int32_t index,const void *method) {
+    auto &s=lod();
+    s.probes.helperLock.hit();
+    if (index>0 && on(s) && on_main(s) && alive(s,self)) {
+        try {
+            const auto group=s.helperGroup(self,s.m.helperGroup);
+            if (group && std::any_of(s.groups.begin(),s.groups.end(),[&](const auto &item) {
+                return item.seen==group && s.api.gchandle_get_target(item.handle)==group;
+            })) index=0;
+        } catch (...) {++s.failures;}
+    }
+    s.helperLock(self,index,method);
+}
+void part_loaded(Object self,const void *method) {
+    auto &s=lod();
+    s.probes.partLoaded.hit();
+    s.partLoaded(self,method);
+    if (!self || !on(s) || !on_main(s) || s.refreshing) return;
+    try {
+        const auto go=s.partObject(self,s.m.partObject);
+        if (alive(s,go)) actors::observe(s.transform(go,s.m.transform));
+    } catch (...) {++s.failures;}
+}
+void scene_loaded(int32_t scene,int32_t mode,const void *method) {
+    auto &s=lod();
+    s.probes.sceneLoaded.hit();
+    s.sceneLoaded(scene,mode,method);
+    if (on_main(s)) actors::scene_changed();
+}
+void set_mesh(Object self,Object mesh,const void *method) {
+    auto &s=lod();
+    s.setMesh(self,mesh,method);
+    if (on(s) && on_main(s)) actors::mesh_changed(self);
+}
+void set_enabled(Object self,bool enabled,const void *method) {
+    auto &s=lod();
+    s.setEnabled(self,enabled,method);
+    if (on(s) && on_main(s)) actors::renderer_changed(self,true,enabled);
+}
+void set_hidden(Object self,bool hidden,const void *method) {
+    auto &s=lod();
+    s.setHidden(self,hidden,method);
+    if (on(s) && on_main(s)) actors::renderer_changed(self,false,hidden);
 }
 
 void npc_setup(Object self,const void *method) {
@@ -388,7 +449,10 @@ bool check_setting(Object self,const void *method) {
     auto &s=lod();
     s.probes.check.hit();
     const bool result=s.check(self,method);
-    if (on_main(s) && !s.refreshing) sync(s,self);
+    if (on_main(s) && !s.refreshing) {
+        sync(s,self);
+        actors::update(on(s));
+    }
     return result;
 }
 void register_bias(Object self,const void *method) {
@@ -459,6 +523,15 @@ bool discover(Lock &s,Object domain) {
     m.uiVisible=component_method(ui,"SetVisible",{{Boolean}});
     m.helperInit=component_method(helper,"_InitRenderAndMaterial",{});
     m.helperResume=component_method(helper,"ResumeLOD",{});
+    m.helperLock=component_method(helper,"LockLOD",{{Int32}});
+    m.partLoaded=find(api,part,"PostDealLoadedModel",Void,{});
+    m.partObject=find(api,part,"get_model",Class,{});
+    m.transform=find(api,type("UnityEngine","GameObject"),"get_transform",Class,{});
+    m.sceneLoaded=find(api,type("UnityEngine.SceneManagement","SceneManager"),"Internal_SceneLoaded",Void,{{ValueType},{ValueType}},true);
+    m.setMesh=find(api,type("UnityEngine","SkinnedMeshRenderer"),"set_sharedMesh",Void,{{Class}});
+    const auto renderer=type("UnityEngine","Renderer");
+    m.setEnabled=find(api,renderer,"set_enabled",Void,{{Boolean}});
+    m.setHidden=find(api,renderer,"set_forceRenderingOff",Void,{{Boolean}});
     m.helperGroup=find(api,helper,"get_lodGroup",Class,{});
     m.gameObject=find(api,component,"get_gameObject",Class,{});
     m.artTag=find(api,type("UnityEngine","GameObject"),"get_artTag",Int32,{});
@@ -604,6 +677,16 @@ unsigned install(Lock &s,HMODULE game) {
         if (s.helperGroup && s.gameObject && (s.artTag || s.name)) {
             hook(m.helperInit,&helper_init,s.helperInit,p.helperInit);
             hook(m.helperResume,&helper_resume,s.helperResume,p.helperResume);
+            hook(m.helperLock,&helper_lock,s.helperLock,p.helperLock);
+        }
+        if (s.actorRenderers) {
+            s.partObject=reinterpret_cast<ObjectGetter>(entry(m.partObject,game));
+            s.transform=reinterpret_cast<ObjectGetter>(entry(m.transform,game));
+            if (s.partObject && s.transform) hook(m.partLoaded,&part_loaded,s.partLoaded,p.partLoaded);
+            hook(m.sceneLoaded,&scene_loaded,s.sceneLoaded,p.sceneLoaded);
+            hook(m.setMesh,&set_mesh,s.setMesh,p.setMesh);
+            hook(m.setEnabled,&set_enabled,s.setEnabled,p.setEnabled);
+            hook(m.setHidden,&set_hidden,s.setHidden,p.setHidden);
         }
     }
     s.culled=reinterpret_cast<Bool0>(entry(m.culled,game));
@@ -633,6 +716,11 @@ State connect(Lock &s) {
     const auto thread=s.api.thread_attach(domain);
     if (!thread) return State::Unavailable;
     const bool found=discover(s,domain);
+    if (found && s.m.check && s.m.groupForce)
+        s.actorRenderers=actors::connect(s.api,game,domain,s.cachedPtr,[](Object group) {
+            auto &state=lod();
+            if (state.groupForce && state.objectClass) pin_group(state,group);
+        });
     s.api.thread_detach(thread);
     if (!found) return State::Unavailable;
     const auto main=game_thread();
@@ -686,6 +774,7 @@ void report(std::ostream &log) {
     il2cpp::report_quiet(log,"LOD0 lock",s.probes.check,s.readyFrames,"frames");
     const auto state=s.state.load();
     const auto hooks=s.hooks.load();
+    if (state==State::Ready && s.actorRenderers) actors::report(log);
     const auto pinned=s.pinned.load(),refreshed=s.refreshed.load(),failures=s.failures.load();
     const auto weapons=s.weaponRequests.load();
     const auto scans=s.uiScans.load(),ui=s.uiGroups.load(),actors=s.actorGroups.load();
@@ -702,7 +791,7 @@ void report(std::ostream &log) {
     {
         log<<" tags="<<s.tagCount<<" ("<<s.tagNote<<") distanceBias="<<bool(s.bias);
         if (!s.bias && !s.biasNote.empty()) log<<" ("<<s.biasNote<<')';
-        log<<" frameEntry="<<bool(s.check);
+        log<<" frameEntry="<<bool(s.check)<<" actorRenderers="<<(s.actorRenderers && s.probes.check.hooked.load());
         const auto weaponHooks=unsigned(s.probes.weaponLoaded.hooked.load())+unsigned(s.probes.weaponAttached.hooked.load());
         log<<" weaponHooks="<<weaponHooks
            <<" weaponLoaded="<<s.probes.weaponLoaded.count()<<" weaponAttached="<<s.probes.weaponAttached.count()

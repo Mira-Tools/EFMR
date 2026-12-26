@@ -166,6 +166,7 @@ add_library(efruntime STATIC
   src/uid/unity.h src/uid/unity_api.cpp src/uid/unity_scene.cpp
   src/game/il2cpp.cpp src/game/il2cpp.h
   src/game/lod_lock.cpp src/game/lod_lock.h
+  src/game/actor_lod.cpp src/game/actor_lod.h src/game/actor_lod_state.h
   src/game/camera.cpp src/game/camera.h
   src/game/close_view.h src/game/close_view_runtime.cpp src/game/close_view_runtime.h
   src/game/squad_fx.cpp src/game/squad_fx.h
@@ -364,6 +365,9 @@ add_test(NAME uid_unity COMMAND uid_unity_tests)
 add_executable(hook_probe_tests tests/hook_probe.cpp)
 target_link_libraries(hook_probe_tests PRIVATE efruntime user32)
 add_test(NAME hook_probe COMMAND hook_probe_tests)
+add_executable(actor_lod_tests tests/actor_lod.cpp)
+target_include_directories(actor_lod_tests PRIVATE src)
+add_test(NAME actor_lod COMMAND actor_lod_tests)
 add_executable(rolling_draw_tests tests/rolling_draw.cpp)
 target_link_libraries(rolling_draw_tests PRIVATE efrules)
 add_test(NAME rolling_draw COMMAND rolling_draw_tests)
