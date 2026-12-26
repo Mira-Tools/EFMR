@@ -31,10 +31,13 @@ PATCH_COUNTERS = ("patched", "patchFailures")
 QUEUE_TOTALS = {
     "measured": "measured_frames", "focused": "focused_frames", "over20": "frames_20ms",
     "focusedOver20": "focused_20ms", "over50": "frames_50ms",
+    "focusedOver50": "focused_50ms", "focusedOver50Ms": "focused_slow_ms",
     "submitCalls": "queue_submit_calls", "submitMs": "queue_submit_ms",
     "presentCalls": "queue_present_calls", "presentMs": "queue_present_ms",
 }
-QUEUE_PEAKS = {"submitMaxMs": "queue_submit_max_ms", "presentMaxMs": "queue_present_max_ms"}
+QUEUE_PEAKS = {"submitMaxMs": "queue_submit_max_ms", "presentMaxMs": "queue_present_max_ms",
+               "acquireMaxMs": "acquire_max_ms", "fenceMaxMs": "game_fence_max_ms",
+               "semaphoreMaxMs": "semaphore_max_ms"}
 OPTIONAL_COUNTS = {
     **MATERIAL_COUNTS,
     "prewarm queued=": {"queued": "prewarm_queued", "ready": "prewarm_ready",
@@ -84,6 +87,8 @@ def add_line(row, line):
             copy_values(row, numbers(line), columns)
             return
     if line.startswith("game fps="):
+        if end := re.search(r"\blocalEnd=(\d\d:\d\d:\d\d\.\d{3})", line):
+            row["local_end"] = end[1]
         copy_values(row, numbers(line), {"fps": "fps", "presents/s": "presents_s",
                     "p50": "p50_ms", "p95": "p95_ms", "p99": "p99_ms", "gameLow1Fps": "game_low_1_fps"})
     elif line.startswith("game frames="):
@@ -387,7 +392,8 @@ def table(report, summary_only):
             columns += ("slowest_intervalMs", "slowest_gamePipelineMs", "slowest_setupMs", "slowest_firstDrawMs")
         if "max_files_mib" in s:
             columns += ("usage_mib", "budget_mib", "files_mib", "evicted", "released_mib")
-        columns += tuple(k for k in ("game_low_1_fps", "frames_20ms", "focused_20ms", "frames_50ms",
+        columns += tuple(k for k in ("local_end", "game_low_1_fps", "frames_20ms", "focused_20ms", "frames_50ms",
+                                     "focused_50ms", "focused_slow_ms",
                                      *QUEUE_PEAKS.values(), "menu_spare", "menu_saturated") if k in report["windows"][0])
         for prefix, group in OPTIONAL_COUNTS.items():
             if prefix in MATERIAL_COUNTS:

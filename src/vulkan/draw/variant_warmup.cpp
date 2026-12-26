@@ -3,6 +3,7 @@
 #include "variant_build.h"
 #include "vulkan/runtime_state.h"
 #include "shader/patch.h"
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <thread>
@@ -19,6 +20,7 @@ struct WarmVariant {
     VkPipelineCache cache{};
     VkPipeline pipeline{};
     u32 stride{},queuedFrame{};
+    std::chrono::steady_clock::duration cost{};
     bool glow{};
 
     ~WarmVariant() { if (pipeline) api.DestroyPipeline(device,pipeline,nullptr); }
@@ -40,6 +42,8 @@ struct WarmVariant {
         for (u32 i=0;i<info.stageCount;++i) {
             auto &stage=local.stages[i];
             stage=info.pStages[i];
+            // Only destroy modules created by this worker, including on a failed patch.
+            stage.module=nullptr;
             const auto &source=*recipe->sources[i];
             std::span<const u32> words=source.original;
             Patched patch;
@@ -63,10 +67,7 @@ struct WarmVariant {
 };
 
 struct VariantWarmer {
-    static constexpr size_t queueLimit=24,capacity=64;
-    // On sustained misses at most one full cache turns over in this
-    // many game frames. Extra frame-generation presents do not age it.
-    static constexpr u32 retainFrames=1200;
+    static constexpr size_t queueLimit=48,capacity=96;
     struct Work {
         std::weak_ptr<WarmVariant> job;
         VkPipeline retire{};
@@ -77,7 +78,7 @@ struct VariantWarmer {
     std::deque<Work> queue;
     std::vector<std::weak_ptr<WarmVariant>> unclaimed;
     bool stop{};
-    std::jthread worker{[this] {
+    void run() {
         SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
         for (;;) {
             std::shared_ptr<WarmVariant> job;
@@ -95,37 +96,51 @@ struct VariantWarmer {
             if (retire) api.DestroyPipeline(device,retire,nullptr);
             auto pending=WarmVariant::Queued;
             if (!job || !job->state.compare_exchange_strong(pending,WarmVariant::Building)) continue;
+            const auto start=std::chrono::steady_clock::now();
             try {job->compile();} catch (...) { /* Let the draw retry. */ }
+            job->cost=std::chrono::steady_clock::now()-start;
             job->state.store(WarmVariant::Complete);
             job->state.notify_one();
         }
-    }};
+    }
+    std::jthread worker{[this]{run();}},helper;
     ~VariantWarmer() {
         {
             std::lock_guard lock(mutex);
             stop=true;
         }
-        wake.notify_one();
-        // worker is the last member, joined before the queue is released.
+        wake.notify_all();
+        // Both workers join before the queue and its mutex are released.
+    }
+
+    // Prefer a cache hit that was cheap to build over a cold compile. A
+    // second worker can finish later entries while the oldest is still busy.
+    auto victim() {
+        auto best=unclaimed.end();
+        for (auto it=unclaimed.begin();it!=unclaimed.end();++it) {
+            auto job=it->lock();
+            if (!job) return it;
+            if (job->state.load()!=WarmVariant::Complete) continue;
+            if (!job->pipeline) return it;
+            const auto age=rt->frame-job->queuedFrame;
+            if (job->cost<std::chrono::milliseconds(8)) {
+                if (age>=300) return it;
+            } else if (age>=1200 && best==unclaimed.end()) best=it;
+        }
+        return best;
     }
 
     void schedule(const GraphicsPipeline &g,bool glow,std::shared_ptr<WarmVariant> &out) {
         std::lock_guard lock(mutex);
         if (queue.size()>=queueLimit) {++rt->metrics.warmQueueFull;return;}
-        // Prefer free entries. When the live game pipelines keep every
-        // unused prediction alive, only rotate old completed results in FIFO
-        // order. With one compiler all later entries are at least as young.
-        std::shared_ptr<WarmVariant> oldest;
+        std::shared_ptr<WarmVariant> retire;
         if (unclaimed.size()>=capacity) {
             std::erase_if(unclaimed,[](const auto &job){return job.expired();});
             if (unclaimed.size()>=capacity) {
-                oldest=unclaimed.front().lock();
-                if (oldest && (oldest->state.load()!=WarmVariant::Complete ||
-                    (oldest->pipeline && rt->frame-oldest->queuedFrame<retainFrames))) {
-                    ++rt->metrics.warmThrottled;
-                    return;
-                }
-                if (!oldest) unclaimed.erase(unclaimed.begin());
+                auto slot=victim();
+                if (slot==unclaimed.end()) {++rt->metrics.warmThrottled;return;}
+                retire=slot->lock();
+                unclaimed.erase(slot);
             }
         }
         auto job=std::make_shared<WarmVariant>();
@@ -136,21 +151,22 @@ struct VariantWarmer {
         job->stride=g.stride[2];
         job->glow=glow;
         job->queuedFrame=rt->frame;
-        if (!oldest) unclaimed.emplace_back(job);
+        unclaimed.emplace_back(job);
         auto &work=queue.emplace_back(job);
-        if (oldest) {
+        if (retire) {
             // Both schedule and take_warmed run under the registry guard.
             // Complete publishes the worker's final write to the handle.
-            if ((work.retire=std::exchange(oldest->pipeline,nullptr))) {
-                oldest->state.store(WarmVariant::Evicted);
+            if ((work.retire=std::exchange(retire->pipeline,nullptr))) {
+                retire->state.store(WarmVariant::Evicted);
                 ++rt->metrics.warmEvicted;
             }
-            unclaimed.erase(unclaimed.begin());
-            unclaimed.emplace_back(job);
         }
         out=std::move(job);
         ++rt->metrics.warmQueued;
         wake.notify_one();
+        // Pay for a second compiler only on a burst. It reads the same
+        // immutable recipes and never needs the recording thread's guard.
+        if (queue.size()>=4 && !helper.joinable()) helper=std::jthread([this]{run();});
     }
 };
 

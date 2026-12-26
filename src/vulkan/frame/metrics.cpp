@@ -7,6 +7,7 @@
 #include "game/crash_upload.h"
 #include "hdr_output.h"
 #include <iomanip>
+#include <cstdio>
 #include <algorithm>
 #include <utility>
 
@@ -29,6 +30,7 @@ void Metrics::finish_frame(u32 frame,uint64_t start,uint64_t end,char boundary,b
     firstDraw=lastDraw=0;
     s.driver=queues.take();
     s.hash=hashCost.frame_delta();
+    s.texture=textureHashCost.frame_delta();
     s.prepare=prepareCost.frame_delta();
     s.script=scriptCost.frame_delta();
     s.binding=bindCost.frame_delta();
@@ -60,10 +62,13 @@ void Metrics::reset_frames() {
 static void report_costs(std::ostream &log,FrameSamples &window) {
     auto driver=[&](const QueueCosts::Snapshot &q) {
         log<<" submitCalls="<<q.submit.calls<<" submitMs="<<q.submit.total/1e6<<" submitMaxMs="<<q.submit.peak/1e6
-           <<" presentCalls="<<q.present.calls<<" presentMs="<<q.present.total/1e6<<" presentMaxMs="<<q.present.peak/1e6;
+           <<" presentCalls="<<q.present.calls<<" presentMs="<<q.present.total/1e6<<" presentMaxMs="<<q.present.peak/1e6
+           <<" acquireMaxMs="<<q.acquire.peak/1e6<<" fenceMaxMs="<<q.fence.peak/1e6
+           <<" semaphoreMaxMs="<<q.semaphore.peak/1e6;
     };
     log<<"queue driver measured="<<window.measured<<" focused="<<window.focused
-       <<" over20="<<window.over20<<" focusedOver20="<<window.focusedOver20<<" over50="<<window.over50;
+       <<" over20="<<window.over20<<" focusedOver20="<<window.focusedOver20<<" over50="<<window.over50
+       <<" focusedOver50="<<window.focusedOver50<<" focusedOver50Ms="<<window.focusedSlowNs/1e6;
     driver(window.driver);
     log<<'\n';
     for (u32 i=0;i<window.kept;++i) {
@@ -78,7 +83,7 @@ static void report_costs(std::ostream &log,FrameSamples &window) {
            <<" inputMs="<<s.input/1e6<<" vmMs="<<s.vm/1e6<<" menuMs="<<s.menu/1e6
            <<" menuWaitMs="<<s.menuWait/1e6<<" menuSubmitMs="<<s.menuSubmit/1e6<<" lockMs="<<s.lock/1e6
            <<" pipelineMs="<<s.pipeline/1e6<<" firstUseMs="<<s.firstUse/1e6<<" warmWaitMs="<<s.warmWait/1e6
-           <<" maintenanceMs="<<s.maintenance/1e6<<" reportMs="<<s.report/1e6<<'\n';
+           <<" maintenanceMs="<<s.maintenance/1e6<<" reportMs="<<s.report/1e6<<" textureMs="<<s.texture/1e6<<'\n';
     }
     window={};
 }
@@ -107,8 +112,14 @@ void log_frame() {
     const auto secondsElapsed=duration<double>(now-rt->last).count();
     const auto presented=rt->metrics.presents.exchange(0);
     const auto [median,p95,p99,low1]=rt->frameTimes.report();
+    SYSTEMTIME local{};
+    GetLocalTime(&local);
+    char timestamp[16]{};
+    std::snprintf(timestamp,sizeof(timestamp),"%02u:%02u:%02u.%03u",unsigned(local.wHour),unsigned(local.wMinute),
+                  unsigned(local.wSecond),unsigned(local.wMilliseconds));
     out<<"game fps="<<frames/secondsElapsed<<" presents/s="<<presented/secondsElapsed
-           <<" game frame ms p50="<<median<<" p95="<<p95<<" p99="<<p99<<" gameLow1Fps="<<low1<<std::endl;
+           <<" game frame ms p50="<<median<<" p95="<<p95<<" p99="<<p99<<" gameLow1Fps="<<low1
+           <<" localEnd="<<timestamp<<std::endl;
     const auto vertexNs=rt->scripts.stats().vertexNs;
     const auto lastVertexNs=std::exchange(rt->metrics.lastVertexNs,vertexNs);
     out<<"game frames="<<frames<<" clock="<<(rt->clock.markerSeen?"reflex":rt->clock.submitSeen?"submit":"present")

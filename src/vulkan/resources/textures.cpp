@@ -7,6 +7,26 @@
 #include <cstring>
 
 namespace ef::vk {
+// Always filled before publication. Keep the allocation separate so a
+// weak reference in an evicted mip never keeps the pixel storage alive.
+struct RetainedPixels {
+    const size_t size;
+    std::unique_ptr<unsigned char[]> pixels;
+    explicit RetainedPixels(size_t n):size(n),pixels(std::make_unique_for_overwrite<unsigned char[]>(n)) {}
+
+    u32 copy(const unsigned char *source,size_t offset,size_t length,u32 seed=0) {
+        // Checksum the copy while it is still hot, including on large uploads.
+        while (length) {
+            const auto n=std::min<size_t>(length,16384);
+            auto *dst=pixels.get()+offset;
+            ef::copy_mapped(dst,source+offset,n);
+            seed=ef::crc32c(dst,n,seed);
+            offset+=n;
+            length-=n;
+        }
+        return seed;
+    }
+};
 VkResult VKAPI_CALL onCreateImage(VkDevice d,const VkImageCreateInfo *info,const VkAllocationCallbacks *a,VkImage *image) {
     auto r=api.CreateImage(d,info,a,image);
     if (r==VK_SUCCESS && d==active.load() && info->imageType==VK_IMAGE_TYPE_2D &&
@@ -37,7 +57,7 @@ VkResult VKAPI_CALL onCreateImageView(VkDevice d,const VkImageViewCreateInfo *in
     return r;
 }
 static void invalidate(DescriptorState::ImageInfo::Level &level) {
-    if (const auto saved=level.retained.lock()) rt->desc.obsoleteBytes+=saved->size();
+    if (const auto saved=level.retained.lock()) rt->desc.obsoleteBytes+=saved->size;
     level={};
 }
 void VKAPI_CALL onDestroyImage(VkDevice d,VkImage img,const VkAllocationCallbacks *a) {
@@ -62,27 +82,27 @@ void VKAPI_CALL onDestroyImageView(VkDevice d,VkImageView v,const VkAllocationCa
 // Most uploads need only a location and checksum. Retain a bounded window
 // of data for extents that active compute scripts capture from the game.
 static constexpr size_t retentionBudget=128ull<<20;
-static void retain_upload(VkImage image,u32 mip,DescriptorState::ImageInfo::Level &level,std::shared_ptr<const ef::Bytes> bytes) {
+static void retain_upload(VkImage image,u32 mip,DescriptorState::ImageInfo::Level &level,std::shared_ptr<const RetainedPixels> bytes) {
     auto &cache=rt->desc;
     // Reclaim overwritten/destroyed entries before evicting a live source.
     // Compare ownership as handles can be recycled between streaming bursts.
-    if (cache.obsoleteBytes && cache.retainedBytes+bytes->size()>retentionBudget) {
+    if (cache.obsoleteBytes && cache.retainedBytes+bytes->size>retentionBudget) {
         std::erase_if(cache.retained,[&](const auto &item) {
             const auto it=cache.images.find(item.image);
             if (it!=cache.images.end() && item.mip<it->second.uploads.size() &&
                 it->second.uploads[item.mip].retained.lock()==item.bytes) return false;
-            cache.retainedBytes-=item.bytes->size();
-            cache.reclaimedBytes+=item.bytes->size();
+            cache.retainedBytes-=item.bytes->size;
+            cache.reclaimedBytes+=item.bytes->size;
             return true;
         });
         cache.obsoleteBytes=0;
     }
-    while (!cache.retained.empty() && cache.retainedBytes+bytes->size()>retentionBudget) {
-        cache.retainedBytes-=cache.retained.front().bytes->size();
+    while (!cache.retained.empty() && cache.retainedBytes+bytes->size>retentionBudget) {
+        cache.retainedBytes-=cache.retained.front().bytes->size;
         cache.retained.pop_front();
     }
     level.retained=bytes;
-    cache.retainedBytes+=bytes->size();
+    cache.retainedBytes+=bytes->size;
     cache.retained.push_back({image,mip,std::move(bytes)});
     ++cache.retainedUploads;
 }
@@ -114,8 +134,8 @@ bool original_pixels(VkImageView handle,uint64_t serial,uint64_t revision,ef::Im
         const auto size=ef::image_bytes(out->format,dst.imageExtent.width,dst.imageExtent.height);
         auto target=out->bytes.data()+dst.bufferOffset;
         if (auto saved=level.retained.lock()) {
-            if (saved->size()!=size) return false;
-            std::memcpy(target,saved->data(),size);
+            if (saved->size!=size) return false;
+            std::memcpy(target,saved->pixels.get(),size);
             ++rt->desc.retainedHits;
             continue;
         }
@@ -171,18 +191,15 @@ static void track_texture_upload(VkBuffer buffer,VkImage image,u32 count,const a
         Timing::Measure timer{rt->metrics.textureHashCost};
         const auto prefix=level?size:std::min<size_t>(size_t(width)*height,size);
         rt->metrics.textureHashBytes+=im.sampledUpload?size:prefix;
-        std::shared_ptr<ef::Bytes> saved;
-        if (level>=keepFrom && size<=retentionBudget) {
-            saved=std::make_shared<ef::Bytes>(size);
-            ef::copy_mapped(saved->data(),data.data(),size);
-        }
-        auto crc=saved?ef::crc32c(saved->data(),prefix):ef::mapped_crc(data.data(),prefix);
+        std::shared_ptr<RetainedPixels> saved;
+        if (level>=keepFrom && size<=retentionBudget) saved=std::make_shared<RetainedPixels>(size);
+        auto crc=saved?saved->copy(data.data(),0,prefix):ef::mapped_crc(data.data(),prefix);
         if (!level) {
             const u32 desc[]{width,height,im.mips,1,im.format,1,0,0,8,0,0};
             im.hash=ef::crc32c(desc,sizeof(desc),crc);
         }
         if (!im.sampledUpload) continue;
-        if (size>prefix) crc=saved?ef::crc32c(saved->data()+prefix,size-prefix,crc):
+        if (size>prefix) crc=saved?saved->copy(data.data(),prefix,size-prefix,crc):
             ef::mapped_crc(data.data()+prefix,size-prefix,crc);
         if (im.uploads.empty()) im.uploads.resize(im.mips);
         auto &upload=im.uploads[level];

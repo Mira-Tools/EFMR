@@ -20,7 +20,7 @@ struct PipelineExport {
 namespace {
 namespace fs=std::filesystem;
 using Blob=std::vector<unsigned char>;
-constexpr size_t limit=64u<<20;
+constexpr size_t limit=192u<<20;
 constexpr u32 signature=0x31434645; // EFC1
 struct Stamp {
     u32 magic,driver,bytes,crc;
@@ -171,7 +171,8 @@ void GraphicsCache::checkpoint(VkDevice device,std::ostream &log,uint64_t nowMs)
         collect(log);
     }
     if (!used || !handle || !query || file.empty() || nowMs<nextExport) return;
-    nextExport=nowMs+30000;
+    // Bound the frequency of large driver snapshots and their file writes.
+    nextExport=nowMs+(loadedBytes>=(64u<<20)?90000:30000);
     try {
         auto job=std::make_shared<PipelineExport>();
         job->worker=std::jthread([this,device,out=job.get()] {

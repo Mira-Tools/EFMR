@@ -375,13 +375,15 @@ Several passes usually copy the same vertex window in one frame. Only the first 
 
 ## Pipeline cache
 
-For native character draws with a rolling bone buffer, EFMR can prepare the wide-index and wide-index glow pipelines on one lower-priority worker. Each job uses the captured state of one pipeline. The worker only reads owned shader words, layout and render-pass replicas. It never runs script rules. The first draw claims a finished handle, waits for that specific build if already running, or takes over a queued job immediately. Failed builds retry through the ordinary draw path.
+For native character draws with a rolling bone buffer, EFMR prepares wide-index and wide-index glow pipelines on a lower-priority worker. A second worker joins when four jobs are waiting. Each job uses the captured state of one pipeline. Workers read owned shader words, layout and render-pass replicas. They never run script rules. The first draw claims a finished handle, waits for that specific build if already running, or takes over a queued job immediately. Failed builds retry through the ordinary draw path.
 
 The `prewarm` line reports queued jobs, ready hits, in-progress waits and their total milliseconds, queued jobs taken over by a draw, and consumed failures. Queueing and first use can fall in different intervals. A pipeline discarded without a draw need never appear as a hit or miss.
 
-The worker queues up to 24 jobs and tracks up to 64 unclaimed predictions. When all slots are occupied, completed predictions become eligible for replacement 1,200 game frames after queueing. The worker retires the old handle before building the replacement. `evicted` counts those replacements and `late` counts later draws that had to rebuild their own retired variant. `throttled` counts requests deferred by the retention policy, while `queueFull` counts requests that found the worker queue full.
+The queue holds up to 48 jobs and tracks up to 96 unclaimed predictions. Under pressure, the oldest completed build that took less than 8 ms becomes eligible for replacement after 300 game frames. More expensive builds stay for at least 1,200 frames and are replaced only if no eligible cheap build is available. A worker retires the old handle before building its replacement. `evicted` counts those replacements and `late` counts later draws that had to rebuild a retired variant. `throttled` counts requests deferred by the retention policy, while `queueFull` counts requests that found the worker queue full.
 
 ## Game frame timing
+
+`localEnd` is the local wall time at the end of the reporting window. `focusedOver50` and `focusedOver50Ms` count foreground intervals of 50 ms or longer and their combined duration. `acquireMaxMs`, `fenceMaxMs` and `semaphoreMaxMs` give the longest observed host waits for swapchain images, fences and timeline semaphores. Zero-timeout polls and calls shorter than 0.1 ms are omitted. The driver counters include calls on other threads, attributed at return. `textureMs` measures CPU time spent copying and hashing texture uploads in that frame.
 
 `gameLow1Fps` divides the count of the slowest 1% of game intervals (rounded up) by their combined seconds. It excludes extra presents and is local to one report window. The `refreshed` count is the subset of menu replays that update uniform values for a later game frame. The menu wait and submission costs are included in `menuCPU`, in milliseconds per game frame.
 
@@ -393,7 +395,7 @@ The six longest intervals of at least 20 ms per window appear as `slow frame` ro
 
 ## Pipeline cache storage
 
-The runtime saves its private graphics pipeline cache under `ShaderCache/EFMR/graphics.vkcache` beside the active DLL. If the cache was used, a background worker can save it during a reporting interval, at most once every 30 seconds. An orderly shutdown waits for that worker and saves any further changes. The payload is limited to 64 MiB. Larger caches use the subset returned by [vkGetPipelineCacheData](https://docs.vulkan.org/refpages/latest/refpages/source/vkGetPipelineCacheData.html). An unchanged payload leaves the file untouched.
+The runtime saves its private graphics pipeline cache under `ShaderCache/EFMR/graphics.vkcache` beside the active DLL. If the cache was used, a background worker can save it during a reporting interval. Checkpoints are spaced at least 30 seconds apart, or 90 seconds when the previous payload reached 64 MiB. An orderly shutdown waits for that worker and saves any further changes. The payload is limited to 192 MiB. Larger caches use the subset returned by [vkGetPipelineCacheData](https://docs.vulkan.org/refpages/latest/refpages/source/vkGetPipelineCacheData.html). An unchanged payload leaves the file untouched.
 
 `Graphics cache load=restored` records the bytes the driver accepted at startup. Individual pipeline hits depend on the driver. A changed device, driver or cache UUID, a malformed file, or rejected data starts with an empty cache. The runtime never saves an application-supplied handle. F10 keeps the device cache alive.
 

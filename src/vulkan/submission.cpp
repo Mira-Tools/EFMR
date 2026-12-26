@@ -78,8 +78,31 @@ template<class Submit> VkResult submit(auto next,VkQueue q,u32 n,const Submit *s
     // Avoid taking the recording lock again on those transfers.
     return batch && !batch->empty()?publish_indices(batch,result):result;
 }
+
+// A game thread may sleep in the driver before the first draw. Do not
+// hold a lock across the call or instrument zero-timeout polling loops.
+VkResult timed_wait(VkDevice d,uint64_t timeout,QueueCosts::Calls QueueCosts::Snapshot::*kind,auto call) {
+    if (!timeout || d!=active.load()) return call();
+    const auto start=Clock::now();
+    const auto result=call();
+    if (d==active.load()) rt->metrics.queues.stall(kind,elapsed_ns(start));
+    return result;
+}
 }
 
+VkResult onAcquireNextImageKHR(PFN_vkAcquireNextImageKHR next,VkDevice d,VkSwapchainKHR swapchain,uint64_t timeout,
+                               VkSemaphore semaphore,VkFence fence,u32 *index) {
+    return timed_wait(d,timeout,&QueueCosts::Snapshot::acquire,[&]{return next(d,swapchain,timeout,semaphore,fence,index);});
+}
+VkResult onAcquireNextImage2KHR(PFN_vkAcquireNextImage2KHR next,VkDevice d,const VkAcquireNextImageInfoKHR *info,u32 *index) {
+    return timed_wait(d,info->timeout,&QueueCosts::Snapshot::acquire,[&]{return next(d,info,index);});
+}
+VkResult onWaitForFences(PFN_vkWaitForFences next,VkDevice d,u32 count,const VkFence *fences,VkBool32 all,uint64_t timeout) {
+    return timed_wait(d,timeout,&QueueCosts::Snapshot::fence,[&]{return next(d,count,fences,all,timeout);});
+}
+VkResult onWaitSemaphores(PFN_vkWaitSemaphores next,VkDevice d,const VkSemaphoreWaitInfo *info,uint64_t timeout) {
+    return timed_wait(d,timeout,&QueueCosts::Snapshot::semaphore,[&]{return next(d,info,timeout);});
+}
 VkResult VKAPI_CALL onQueueSubmit(VkQueue q,u32 n,const VkSubmitInfo *submits,VkFence fence) {
     return submit(api.QueueSubmit,q,n,submits,fence);
 }

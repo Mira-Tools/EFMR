@@ -30,6 +30,15 @@ def parse(data):
 
 
 class FrameReportTests(unittest.TestCase):
+    def test_foreground_stalls_and_wait_peaks(self):
+        def sample(slow, peak):
+            return window(extra=f"queue driver focusedOver50=1 focusedOver50Ms={slow} acquireMaxMs={peak}\n")
+        data = (sample(66, 43) + sample(52, 11)).replace("p99=16", "p99=16 localEnd=05:32:54.403")
+        session, = parse(HEADER + data)
+        self.assertEqual(session.windows[0]["local_end"], "05:32:54.403")
+        totals = report.summarize(session.windows)
+        self.assertEqual((totals["focused_50ms"], totals["focused_slow_ms"], totals["acquire_max_ms"]), (2, 118, 43))
+
     def test_queue_totals_and_slow_frames_do_not_double_count_the_calls(self):
         first = ("queue driver measured=99 focused=95 over20=8 focusedOver20=7 over50=1 "
                  "submitCalls=150 submitMs=40 submitMaxMs=7 presentCalls=396 presentMs=210 presentMaxMs=18\n"

@@ -9,9 +9,9 @@ using namespace ef::vk;
 using ef::u32;
 #define CHECK(expr) do { if (!(expr)) { std::cerr<<"Failed at "<<__LINE__<<": "<<#expr<<"\n";return 1;} } while(0)
 namespace {
-unsigned created{},destroyed{},modules{},released{};
-bool invalid{};
-std::binary_semaphore entered{0},resume{0};
+std::atomic_uint created{},destroyed{},modules{},released{};
+std::atomic_bool invalid{};
+std::counting_semaphore<8> entered{0},resume{0};
 bool failWarm{};
 template<class T> T handle(uintptr_t i) {return reinterpret_cast<T>(i);}
 
@@ -200,11 +200,11 @@ int main() {
         seed.wide=nullptr;seed.wideTried=false;
         seed.perVertex[0]=true;
         seed.vs.t.push_back({0,0,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,0,16});
-        const auto before=destroyed;
+        const auto before=destroyed.load();
         auto &m=rt->metrics;
         // Keep all game owners alive across the scene change. Gate the
         // last compile so reclamation can be checked without any sleeps.
-        std::vector<GraphicsPipeline> full(64,seed);
+        std::vector<GraphicsPipeline> full(96,seed);
         for (auto &slot:full) {
             prewarm_variants(slot);
             CHECK(slot.warmWide && entered.try_acquire_for(std::chrono::seconds(5)));
@@ -239,6 +239,20 @@ int main() {
         next.release_variants(nullptr);
         reused.release_variants(nullptr);
         for (auto &slot:full) slot.release_variants(nullptr);
+        // Neither compiler can finish until released. A burst must start
+        // a second independent job even when the first one is blocked.
+        std::array<GraphicsPipeline,5> burst;
+        for (auto &entry:burst) entry=seed;
+        prewarm_variants(burst[0]);
+        CHECK(entered.try_acquire_for(std::chrono::seconds(5)));
+        for (size_t i=1;i<burst.size();++i) prewarm_variants(burst[i]);
+        CHECK(entered.try_acquire_for(std::chrono::seconds(5)));
+        for (size_t i=2;i<burst.size();++i) CHECK(!take_warmed(burst[i].warmWide));
+        resume.release(2);
+        CHECK(wide_pipeline(burst[0])==handle<VkPipeline>(15));
+        CHECK(wide_pipeline(burst[1])==handle<VkPipeline>(15));
+        rt->variantWarmer.reset();
+        for (auto &entry:burst) entry.release_variants(nullptr);
         cache.handle=nullptr;
     }
     auto &time=rt->metrics.currentPipelines;

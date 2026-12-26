@@ -140,6 +140,7 @@ struct GraphicsShader {
     }
 };
 struct PipelineRecipe;
+struct RetainedPixels;
 struct DescriptorState {
     uint64_t nextVersion{};
     // Bumped whenever an image, a view or an image hash changes.
@@ -166,7 +167,7 @@ struct DescriptorState {
             uint64_t serial{};
             VkDeviceSize offset{};
             u32 crc{};
-            std::weak_ptr<const ef::Bytes> retained;
+            std::weak_ptr<const RetainedPixels> retained;
         };
         bool sampledUpload{};
         bool singleSample{};
@@ -179,7 +180,7 @@ struct DescriptorState {
     struct Retained {
         VkImage image;
         u32 mip;
-        std::shared_ptr<const ef::Bytes> bytes;
+        std::shared_ptr<const RetainedPixels> bytes;
     };
     std::deque<Retained> retained;
     size_t retainedBytes{},obsoleteBytes{};

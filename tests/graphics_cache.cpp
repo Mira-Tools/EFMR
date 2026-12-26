@@ -26,9 +26,9 @@ VkResult VKAPI_CALL create(VkDevice,const VkPipelineCacheCreateInfo *info,const 
 }
 VkResult VKAPI_CALL query(VkDevice,VkPipelineCache cache,size_t *size,void *bytes) {
     if (cache!=ours) return VK_ERROR_INITIALIZATION_FAILED;
-    if (!bytes) {*size=overBudget?128u<<20:payload.size();return VK_SUCCESS;}
+    if (!bytes) {*size=overBudget?256u<<20:payload.size();return VK_SUCCESS;}
     if (incomplete || *size<payload.size()) return VK_INCOMPLETE;
-    if (overBudget && *size>(64u<<20)) return VK_ERROR_OUT_OF_HOST_MEMORY;
+    if (overBudget && *size!=(192u<<20)) return VK_ERROR_OUT_OF_HOST_MEMORY;
     std::memcpy(bytes,payload.data(),payload.size());
     *size=payload.size();
     return overBudget?VK_INCOMPLETE:VK_SUCCESS;
