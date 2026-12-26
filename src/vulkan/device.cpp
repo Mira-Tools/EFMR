@@ -95,6 +95,12 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
             }
         }
         rt->kernels.prewarm(rt->scripts.compute_files());
+        if (queue.family!=UINT32_MAX && rt->budget.capacity>=(12ull<<30)) {
+            const auto begin=std::chrono::steady_clock::now();
+            if (ScriptSetup::prepare_cloth(rt->scripts))
+                rt->log<<"Wardrobe startup ms="<<std::chrono::duration<double,std::milli>(
+                    std::chrono::steady_clock::now()-begin).count()<<'\n';
+        }
         rt->activity.configure(rt->scripts);
         configure_diagnostics(Refresh::All);
         hdr_configure();

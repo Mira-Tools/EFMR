@@ -158,7 +158,10 @@ void Compiler::load_override(const Section &s,Id key,const fs::path &dir) {
     if (buffer) {
         program.bufferRules.push_back({key,t.post,t.priority,t.range,bytes,stride,t.filter});
         if (t.post || !program.lists.at(key).code.empty()) program.bufferCommands=true;
-    } else program.triggers[hash].push_back(t);
+    } else {
+        if (native && hash && t.indexRule && t.count && !t.range.scaledOnly) wardrobe_selector(t);
+        program.triggers[hash].push_back(t);
+    }
 }
 
 void Compiler::load_file(const File &f) {
@@ -208,6 +211,7 @@ void Compiler::load_file(const File &f) {
         if (s.name=="present" || s.name=="constants") {
             compile(key,s,f.dir);
             (s.name=="constants"?program.constants:program.present).push_back(key);
+            if (native && s.name=="present") wardrobe_present(key);
             if (has_post(s)) {
                 auto id=program.intern("#post"+std::to_string(program.stats.sections));
                 compile(id,s,f.dir,true);

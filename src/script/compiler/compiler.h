@@ -46,6 +46,9 @@ private:
     u32 sourceFile{},sourceLine{};
     bool native{};
     bool expandedDraw{};
+    std::map<string,std::shared_ptr<WardrobeStart>> wardrobes;
+    void wardrobe_present(Id key);
+    void wardrobe_selector(Trigger &t);
     const std::set<string> *proportionScope{};
     std::unordered_map<const string *,unsigned> uidSkips;
     // An IB-only command list may precede the buffer rules it will call.

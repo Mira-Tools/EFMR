@@ -132,6 +132,12 @@ struct Pool {
     std::vector<Entry> objects;
     size_t next{};
 };
+// One activation per native wardrobe, shared by its exact mesh selectors.
+struct WardrobeStart {
+    Id active{},dirty{},detected{},enabled{},ready{},gate{};
+    std::vector<Id> prepare;
+    bool started{};
+};
 struct Trigger {
     Id command{}, post{};
     u32 count{};
@@ -144,6 +150,7 @@ struct Trigger {
         return (draw.vertices?vertexRule:indexRule) && (!count || count==draw.count) && range.matches(draw,scaled);
     }
     std::optional<float> filter;
+    std::shared_ptr<WardrobeStart> wardrobe;
 };
 struct BufferRule {
     Id command{},post{};

@@ -1,6 +1,8 @@
 #include "machine.h"
 #include "script/redirect.h"
+#include "script/setup.h"
 #include <algorithm>
+#include <set>
 
 namespace ef::script {
 // If a single, newly allocated image cannot be populated because
@@ -128,6 +130,43 @@ static bool changed_bindings(const Slots &slots) {
         || changed(slots.vs,DrawSlots::VertexViews) || changed(slots.ps,DrawSlots::PixelViews);
 }
 
+// Prepare materials and geometry outside the draw transaction. A rejected
+// pose can roll back the draw without discarding the prepared resources.
+static bool prepare_wardrobe(Machine &vm,WardrobeStart &start) {
+    start.started=true;
+    auto &symbols=vm.program.symbols;
+    if (!start.active || !start.dirty || !start.detected || start.prepare.empty() ||
+        !symbols[start.active].hasDefault || !symbols[start.dirty].hasDefault ||
+        !symbols[start.dirty].val || symbols[start.active].persist || symbols[start.detected].persist ||
+        symbols[start.dirty].persist) return false;
+    const bool split=start.gate || start.ready;
+    if (split && (!start.gate || !start.ready || symbols[start.ready].val || symbols[start.enabled].persist ||
+        symbols[start.ready].persist)) return false;
+    if (!split) {
+        if (start.prepare.size()!=1 || !symbols[start.active].name.ends_with("\\megamenumodbodyadjust\\active")) return false;
+        const auto &name=symbols[start.detected].name;
+        const auto lod=vm.program.names.find(name.substr(0,name.rfind('\\'))+"\\mod_enabled");
+        if (lod==vm.program.names.end() || !symbols[lod->second].val) return false;
+    }
+    struct Restore {
+        float &active,&detected;
+        float previous=active,seen=detected;
+        ~Restore() { active=previous; detected=seen; }
+    } restore{symbols[start.active].val,symbols[start.detected].val};
+    restore.active=2;
+    restore.detected=1;
+    auto invoke=[&](Id id) {
+        vm.budget=500000;
+        vm.run(id);
+    };
+    try {
+        if (start.gate) invoke(start.gate);
+        for (auto id:start.prepare) invoke(id);
+        return true;
+    } catch (const Fault &e) { vm.record_fault(e.what); }
+    return false;
+}
+
 Output Machine::execute(const Input &draw) {
     Output result;
     const auto it=program.triggers.find(draw.hash);
@@ -142,6 +181,14 @@ Output Machine::execute(const Input &draw) {
     } else if (triggers.empty() && overrides.empty() && draw.shaderCommands.empty()) return result;
     RedirectBatch::Scope redirects(draw.redirect);
     if (!redirects.owns(draw.redirect)) return result;
+    auto enabled=program.names.find("$\\efmiv1\\enable_mods");
+    if (enabled!=program.names.end() && !program.symbols[enabled->second].val) return result;
+    if (!draw.redirectAfterCopy && !draw.vertices && draw.instances && draw.instances<=32 && !draw.start && draw.width) {
+        for (const auto &t:triggers) {
+            if (t.wardrobe && !t.wardrobe->started && t.accepts(draw.arguments()))
+                prepare_wardrobe(*this,*t.wardrobe);
+        }
+    }
     // Clear the registers materialized by the last draw. Avoid building
     // temporary arrays of empty views for every unused shader slot.
     auto unbind=[](auto &range) {
@@ -157,8 +204,6 @@ Output Machine::execute(const Input &draw) {
     // A mapped buffer can change between two calls even in one frame.
     instance.source.reset();
     input=&draw;
-    auto enabled=program.names.find("$\\efmiv1\\enable_mods");
-    if (enabled!=program.names.end() && !program.symbols[enabled->second].val) { input=nullptr; return result; }
     checkedTexture={};
     out=&result;
     struct DrawScope {
@@ -245,3 +290,32 @@ Output Machine::execute(const Input &draw) {
     return result;
 }
 } // namespace ef::script
+
+bool ef::ScriptSetup::prepare_cloth(Scripts &scripts) {
+    auto &vm=*scripts.impl;
+    auto &p=vm.program;
+    if (!vm.dispatch || vm.input || vm.frameNo!=1) return false;
+    const auto enabled=p.names.find("$\\efmiv1\\enable_mods");
+    if (enabled!=p.names.end() && !p.symbols[enabled->second].val) return false;
+    // Reserve launch time for one heavy, self-contained fitting pass.
+    // A split pack needs its ordinary Present ticks to commit the outfit.
+    script::WardrobeStart *candidate=nullptr;
+    std::set<script::Id> seen;
+    for (auto &[_,rules]:p.triggers) for (auto &t:rules) {
+        auto *start=t.wardrobe.get();
+        if (!start || start->started || start->gate || start->ready || !start->active ||
+            start->prepare.size()!=1 || !seen.insert(start->active).second) continue;
+        unsigned fits=0,clearances=0;
+        for (const auto &op:p.lists.at(start->prepare.front()).code) {
+            if (op.op!=script::Op::Call) continue;
+            auto list=p.lists.find(op.a);
+            if (list==p.lists.end() || !list->second.custom) continue;
+            const auto name=script::lower(script::utf(list->second.shader.filename()));
+            fits+=name=="clothfitquality.hlsl";
+            clearances+=name=="clothfitclearance.hlsl";
+        }
+        if (fits<3 || clearances<3) continue;
+        if (!candidate || start->active<candidate->active) candidate=start;
+    }
+    return candidate && script::prepare_wardrobe(vm,*candidate);
+}

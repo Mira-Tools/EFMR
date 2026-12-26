@@ -12,5 +12,6 @@ public:
     ~ScriptSetup();
     bool needs_graphics() const;
     void activate(Scripts &scripts);
+    static bool prepare_cloth(Scripts &scripts);
 };
 } // namespace ef

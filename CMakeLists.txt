@@ -113,6 +113,7 @@ add_library(efrules STATIC
   src/script/compiler/material.cpp
   src/script/compiler/parser.cpp
   src/script/compiler/sections.cpp
+  src/script/compiler/wardrobe.cpp
   src/script/compiler/shader_rules.cpp
   src/script/compiler/shader_override.cpp
   src/script/compiler/mask_rule.cpp
@@ -475,6 +476,9 @@ add_test(NAME head_field COMMAND head_field_tests)
 add_executable(script_tests tests/script.cpp)
 target_link_libraries(script_tests PRIVATE efrules)
 add_test(NAME script COMMAND script_tests)
+add_executable(wardrobe_start_tests tests/wardrobe_start.cpp)
+target_link_libraries(wardrobe_start_tests PRIVATE efrules)
+add_test(NAME wardrobe_start COMMAND wardrobe_start_tests)
 add_executable(iteration_tests tests/iterations.cpp)
 target_link_libraries(iteration_tests PRIVATE efrules)
 add_test(NAME iterations COMMAND iteration_tests)

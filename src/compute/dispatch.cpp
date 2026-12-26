@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <future>
 #include <ostream>
 #include <sstream>
 
@@ -69,12 +70,40 @@ bool Kernels::Impl::dispatch(const std::filesystem::path &path,Compute &cs) {
     }
     const auto &bindings=k.slots.bindings;
     std::vector<VkDescriptorImageInfo> images(bindings.size());
-    for (size_t i=0;i<bindings.size();++i)
-        if (texture_type(bindings[i].type) && !image_binding(bindings[i],cs,images[i])) {
+    // Material merges read several independent PNG layers. Overlap at
+    // most two later layers with the first decode and its GPU upload.
+    struct Pending {size_t index;std::future<std::unique_ptr<DecodedImage>> job;};
+    std::array<Pending,2> pending{};
+    size_t queued=0,taken=0;
+    const Data *first=nullptr;
+    for (size_t i=0;i<bindings.size() && queued<pending.size();++i) {
+        const auto &r=bindings[i];
+        if (r.type!=VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE || !r.sampled2D || r.binding<32 || r.binding>=160) continue;
+        const auto &data=cs.inputs[r.binding-32].data;
+        if (!data || data->texture || !data->fileTexture.expired() || data->gamePixels ||
+            data->file.extension()!=L".png" || files.get(*data)) continue;
+        if (!first) {first=data.get();continue;}
+        if (first->file==data->file) continue;
+        try {
+            pending[queued]={i,std::async(std::launch::async,DecodedImage::read,data->file)};
+            ++queued;
+        } catch (const std::system_error &) {break;}
+    }
+    for (size_t i=0;i<bindings.size();++i) {
+        if (!texture_type(bindings[i].type)) continue;
+        std::unique_ptr<DecodedImage> decoded;
+        if (taken<queued && pending[taken].index==i) {
+            const auto start=Clock::now();
+            try {decoded=pending[taken].job.get();} catch (...) { /* Retry with the regular decoder. */ }
+            stats.decodeNs+=elapsed(start);
+            ++taken;
+        }
+        if (!image_binding(bindings[i],cs,images[i],decoded.get())) {
             if (reported.emplace(path,bindings[i].binding).second)
                 *log<<"Image binding failed: "<<path.filename().string()<<" "<<bindings[i].binding<<std::endl;
             return false;
         }
+    }
     std::vector<VkDescriptorBufferInfo> infos;
     std::vector<DispatchInput> inputs;
     std::vector<OutputRange> outputs;

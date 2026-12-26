@@ -4,7 +4,22 @@
 #include <ostream>
 
 namespace ef {
-std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,bool write,u32 limit) {
+std::unique_ptr<Kernels::Impl::DecodedImage> Kernels::Impl::DecodedImage::read(const std::filesystem::path &file) {
+    auto image=std::make_unique<DecodedImage>();
+    image->probe.open(file);
+    if (!image->probe.stream) return {};
+    // The same read lock stays live through alias validation on the queue
+    // thread. No VM resources, mapped staging pages or device calls here.
+    if (!read_pixels(file,image->pixels,[&](size_t bytes) {
+        if (bytes>64ull*1024*1024) return std::span<unsigned char>{};
+        image->bytes=bytes;
+        image->storage=std::make_unique_for_overwrite<unsigned char[]>(bytes);
+        return std::span(image->storage.get(),bytes);
+    })) return {};
+    return image;
+}
+
+std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,bool write,u32 limit,DecodedImage *decoded) {
     if (!data || (!data->image && data->file.empty()) || !queue || lost) return {};
     // Never substitute a cleared Mod texture for a bound game image.
     // Compute queues may not own the original image or its layout.
@@ -30,7 +45,8 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     // the upload on the next reload even if the file length is unchanged.
     FileTextures::Probe probe;
     if (fromFile && !fromGame && !write) {
-        probe.open(data->file);
+        if (decoded) probe=std::move(decoded->probe);
+        else probe.open(data->file);
         if (auto resident=files.alias(*data,probe,limit)) return resident;
     }
     if (fromGame && !data->gamePixels(&pixels)) return {};
@@ -38,12 +54,15 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
         const auto decoding=Clock::now();
         // The private queue has completed its previous submission. Decode
         // directly into its coherent upload buffer, including each DDS mip.
-        const auto loaded=read_pixels(data->file,pixels,[this](size_t size) {
+        if (decoded) {
+            if (!allocate(decoded->bytes)) return {};
+            std::memcpy(mapped,decoded->storage.get(),decoded->bytes);
+            pixels=std::move(decoded->pixels);
+        } else if (!read_pixels(data->file,pixels,[this](size_t size) {
             return allocate(size)?std::span(mapped,size):std::span<unsigned char>{};
-        },limit);
+        },limit)) return {};
         probe.stream.reset();
         stats.decodeNs+=elapsed(decoding);
-        if (!loaded) return {};
         ++stats.decoded;
         if (limit) ++stats.reducedImages;
         data->image=true;
@@ -150,7 +169,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     }
     return t;
 }
-bool Kernels::Impl::image_binding(const Register &r,Compute &cs,VkDescriptorImageInfo &image) {
+bool Kernels::Impl::image_binding(const Register &r,Compute &cs,VkDescriptorImageInfo &image,DecodedImage *decoded) {
     if (r.type==VK_DESCRIPTOR_TYPE_SAMPLER) {
         if (!sampler) {
             VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -173,7 +192,7 @@ bool Kernels::Impl::image_binding(const Register &r,Compute &cs,VkDescriptorImag
         if (r.sintImage) dummy.data->format="r32_sint";
         dummy.data->width=dummy.data->height=1;
     }
-    auto t=ensure_image(v.data?v.data:dummy.data,write);
+    auto t=ensure_image(v.data?v.data:dummy.data,write,0,decoded);
     if (!t || !t->compatible(r.uintImage,r.sintImage)) return false;
     image.imageView=write?t->storage():t->sampled(v.viewFormat);
     image.imageLayout=VK_IMAGE_LAYOUT_GENERAL;

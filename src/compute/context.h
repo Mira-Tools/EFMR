@@ -126,8 +126,15 @@ struct Kernels::Impl {
     Kernel &program(std::string source,bool background);
     void cancel_prewarm();
     void warm(std::vector<std::filesystem::path> files);
-    std::shared_ptr<Texture> ensure_image(std::shared_ptr<Data> data,bool write,u32 limit=0);
-    bool image_binding(const Register &r,Compute &cs,VkDescriptorImageInfo &image);
+    struct DecodedImage {
+        FileTextures::Probe probe;
+        ImagePixels pixels;
+        std::unique_ptr<unsigned char[]> storage;
+        size_t bytes{};
+        static std::unique_ptr<DecodedImage> read(const std::filesystem::path &file);
+    };
+    std::shared_ptr<Texture> ensure_image(std::shared_ptr<Data> data,bool write,u32 limit=0,DecodedImage *decoded=nullptr);
+    bool image_binding(const Register &r,Compute &cs,VkDescriptorImageInfo &image,DecodedImage *decoded);
     bool dispatch(const std::filesystem::path &path,Compute &cs);
     bool begin();
     bool finish(uint64_t &waitNs);

@@ -373,6 +373,12 @@ Every ten seconds the log reports the CPU cost of the runtime. `python tools/fra
 
 Several passes usually copy the same vertex window in one frame. Only the first reads it from the game and shapes it. `native vertex totals reads=` counts those reads since the scripts were loaded and `shared=` the reuses. `MiB=` is the amount read from the game's memory, which is slow when the game keeps it on the graphics card.
 
+## First wardrobe draw
+
+Some native modular exports enable a mesh in Present after its first detection. EFMR recognises the simple detection gate and the matching Core activity guard. On the first exact indexed draw it prepares the guarded modules in manifest order before processing the skeleton. The normal key handlers, post lists and frame clock run at their usual time. The first spatial observation still uses the game mesh. In a capture, `action=replace` can include a script submitting the original geometry with `draw = from_caller`. Compare the draw count and pose evidence on the following frame as well.
+
+On devices with at least 12 GiB of local heap and a private compute queue, launch can also prepare one enabled standalone wardrobe with at least three cloth quality and three clearance calls. `Wardrobe startup ms` records this cost before the game frame clock starts. A reload or an outfit change can still require resource generation during play. Texture merges can decode up to two additional PNG inputs concurrently, with 64 MiB of temporary pixel storage per input. Uploads remain on the queue thread.
+
 ## Pipeline cache
 
 For native character draws with a rolling bone buffer, EFMR prepares wide-index and wide-index glow pipelines on a lower-priority worker. A second worker joins when four jobs are waiting. Each job uses the captured state of one pipeline. Workers read owned shader words, layout and render-pass replicas. They never run script rules. The first draw claims a finished handle, waits for that specific build if already running, or takes over a queued job immediately. Failed builds retry through the ordinary draw path.
