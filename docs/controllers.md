@@ -8,6 +8,10 @@
 
 要使用原生手柄功能，请让游戏直接看到 Sony 设备。若 Steam Input 或其他映射软件只向游戏提供虚拟 Xbox 手柄，游戏就收不到 Sony 的设备信息。
 
+Rewired 在初始化时试写 USB 输出报文。普通 DualSense 使用 48 字节，部分 Edge 接口要求 64 字节；短写失败会让游戏退回普通手柄。EFMR 只在 Edge 游戏手柄接口声明 64 字节输出时，给 48 字节的 2 号输出报文补零，同步初始化和后续异步写入都适用。蓝牙报文、设备配置和其他接口不变。
+
+用 DS5 Dongle 时，如果震动正常、手柄扬声器无声，请检查「适配器 → 音频 → 忽略音量调节」。选择「Windows 音量（UAC）」会保留游戏通过 HID 调节音量和解除静音的能力。该设置也影响耳机和麦克风，Mira 不会自动修改。
+
 ## 新款 Steam Controller
 
 默认关闭。支持通过 Puck 接收器或 USB 线连接的一只新款手柄。按下左触控板对应地图键，上下滑动使用游戏的触控板手势。
@@ -22,5 +26,6 @@
 打开功能日志后，在 `efmr.log` 查找以下记录。
 
 - `DualSense Edge Rewired` 中的 `native`、`fallback`、`unmatched` 记录驱动选择，`ds5` 记录普通 DualSense 的查询。`nativeMaps` 和 `mapped` 分别记录原生匹配和兼容匹配到 DualSense 布局的次数。`mapRetries` 记录兼容重试次数。
+- `DualSense Edge USB` 中的 `paddedSync` 和 `paddedAsync` 分别记录补齐的同步和异步报文次数。`syncFailures` 记录补齐后仍失败的同步写入。
 - `observed=1` 表示已接入游戏的手柄类型诊断。`type=-1` 表示尚未观察到设备选择。当前版本选中完整 DualSense 布局时，`type=1`、`extension=1`、`touchIndex` 不小于零，且 `limited=0`。这些值来自游戏的识别结果，扬声器是否出声仍需在游戏中确认。
 - `Steam Controller` 中的 `interfaces` 是手柄接口数，一个 Puck 可显示四个接口。`activations` 记录开始接收手柄状态的次数，`clicks` 记录左触控板按压。直连模式下 `slot` 为 0 至 3，-1 表示尚未分配。

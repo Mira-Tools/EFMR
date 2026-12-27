@@ -1,4 +1,5 @@
 #include "dualsense.h"
+#include "dualsense_output.h"
 #include "il2cpp.h"
 #include <MinHook.h>
 #include <atomic>
@@ -238,6 +239,7 @@ bool install(const uid::UnityApi &api,HMODULE game,void *domain) {
     HardwareInfo hw;
     const auto driver=discover(api,game,windows);
     const auto map=discover_map(api,game,core,hw);
+    output::install(api,game,windows);
     if (!attach(driver,discover_device(api,game,windows),map,hw)) return false;
     observe_selection(api,game,input);
     return true;
@@ -258,6 +260,7 @@ bool attach(FindDriver driver,MatchesDevice device,Match map,const HardwareInfo 
 }
 
 void report(std::ostream &log) {
+    output::report(log);
     struct Snapshot {
         bool installed;
         unsigned direct,fallback,misses,ds5;

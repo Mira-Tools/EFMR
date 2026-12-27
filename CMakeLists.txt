@@ -167,6 +167,7 @@ add_library(efruntime STATIC
   src/uid/unity.h src/uid/unity_api.cpp src/uid/unity_scene.cpp
   src/game/il2cpp.cpp src/game/il2cpp.h
   src/game/dualsense.cpp src/game/dualsense.h
+  src/game/dualsense_output.cpp src/game/dualsense_output.h
   src/game/controllers.cpp src/game/controllers.h
   src/game/steam_controller.cpp src/game/steam_controller.h src/game/steam_mapping.h
   src/game/steam_panel.cpp src/game/triton_hid.cpp src/game/triton_hid.h
@@ -373,6 +374,9 @@ add_test(NAME hook_probe COMMAND hook_probe_tests)
 add_executable(dualsense_tests tests/dualsense.cpp)
 target_link_libraries(dualsense_tests PRIVATE efruntime minhook user32)
 add_test(NAME dualsense COMMAND dualsense_tests)
+add_executable(dualsense_output_tests tests/dualsense_output.cpp)
+target_link_libraries(dualsense_output_tests PRIVATE efruntime minhook user32)
+add_test(NAME dualsense_output COMMAND dualsense_output_tests)
 foreach(test IN ITEMS triton_hid steam_controller)
   add_executable(${test}_tests tests/${test}.cpp)
   target_link_libraries(${test}_tests PRIVATE efruntime user32)
