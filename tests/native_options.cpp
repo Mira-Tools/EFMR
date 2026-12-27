@@ -94,6 +94,9 @@ material=textures
     CHECK(vm.options().valid && !vm.options().lod0 && vm.options().radialBlur && vm.options().blockLogUpload);
     load("[native]\nblock_log_upload=off\n");
     CHECK(vm.options().valid && !vm.options().blockLogUpload && vm.options().lod0);
+    CHECK(vm.options().dualSenseEdge && !vm.options().steamController && vm.options().steamInput);
+    load("[native]\ndualsense_edge=off\nsteam_controller=on\nsteam_input=off\n");
+    CHECK(vm.options().valid && !vm.options().dualSenseEdge && vm.options().steamController && !vm.options().steamInput);
     load("[native]\nblock_log_upload=on\n");
     CHECK(vm.options().valid && vm.options().blockLogUpload);
     CHECK(!vm.options().textureMaxSize);

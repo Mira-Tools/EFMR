@@ -4,13 +4,11 @@
 #include <atomic>
 #include <cstring>
 #include <ostream>
-#include <thread>
 
 namespace ef::dualsense {
 namespace {
 constexpr int sony=0x054c,edge=0x0df2,dualSense=0x0ce6;
-enum class State {Waiting,Connecting,Ready,Unavailable};
-std::atomic<State> state{State::Waiting};
+std::atomic<bool> ready{};
 std::atomic<FindDriver> original{};
 std::atomic<unsigned> native{},matched{},unmatched{},standard{};
 
@@ -54,17 +52,11 @@ FindDriver discover(const uid::UnityApi &api,HMODULE game,void *domain) {
     }
     return nullptr;
 }
-
-bool install(HMODULE game) {
-    uid::UnityApi api;
-    if (!api.bind(game)) return false;
-    const auto domain=api.domain_get();
-    const auto thread=domain?api.thread_attach(domain):nullptr;
-    if (!thread) return false;
-    const auto target=discover(api,game,domain);
-    api.thread_detach(thread);
-    return target && attach(target);
 }
+
+bool install(const uid::UnityApi &api,HMODULE game,void *domain) {
+    const auto target=discover(api,game,domain);
+    return target && attach(target);
 }
 
 bool attach(FindDriver target) {
@@ -72,47 +64,22 @@ bool attach(FindDriver target) {
     void *next{};
     if (MH_CreateHook(address,reinterpret_cast<void *>(&find_driver),&next)!=MH_OK) return false;
     original.store(reinterpret_cast<FindDriver>(next),std::memory_order_release);
-    if (MH_EnableHook(address)==MH_OK) return true;
+    if (MH_EnableHook(address)==MH_OK) {ready=true;return true;}
     MH_RemoveHook(address);
     return false;
 }
 
-void connect() {
-    // Try at device creation, then on the first frames even when unfocused.
-    // Unity may still be loading IL2CPP when it creates its Vulkan device.
-    if (state.load()!=State::Waiting) return;
-    static ULONGLONG retry{};
-    static unsigned attempts{};
-    const auto now=GetTickCount64();
-    if (now<retry) return;
-    retry=now+100;
-    const auto game=GetModuleHandleW(L"GameAssembly.dll");
-    const auto corlib=game?reinterpret_cast<void *(*)()>(GetProcAddress(game,"il2cpp_get_corlib")):nullptr;
-    if (!corlib || !corlib()) {
-        if (++attempts>=100) state=State::Unavailable;
-        return;
-    }
-    state=State::Connecting;
-    try {
-        std::thread([game] {
-            try {state=install(game)?State::Ready:State::Unavailable;}
-            catch (...) {state=State::Unavailable;}
-        }).detach();
-    } catch (...) {state=State::Unavailable;}
-}
-
 void report(std::ostream &log) {
     struct Snapshot {
-        State status;
+        bool installed;
         unsigned direct,fallback,misses,ds5;
         bool operator==(const Snapshot &) const=default;
     };
     static Snapshot previous{};
-    const Snapshot now{state.load(),native.load(),matched.load(),unmatched.load(),standard.load()};
+    const Snapshot now{ready.load(),native.load(),matched.load(),unmatched.load(),standard.load()};
     if (now==previous) return;
     previous=now;
-    constexpr const char *labels[]={"waiting","connecting","ready","unavailable"};
-    log<<"DualSense Edge Rewired "<<labels[unsigned(now.status)]<<" native="<<now.direct
+    log<<"DualSense Edge Rewired "<<(now.installed?"ready":"unavailable")<<" native="<<now.direct
        <<" fallback="<<now.fallback<<" unmatched="<<now.misses<<" ds5="<<now.ds5<<std::endl;
 }
 }

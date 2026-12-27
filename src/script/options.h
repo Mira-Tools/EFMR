@@ -21,6 +21,8 @@ struct NativeOptions {
     // LOD0 lock: the game keeps characters, NPCs, enemies and weapons at
     // LOD0 at every distance (game/lod_lock.h).
     bool lod0=true;
+    // Controller discovery happens once, before the first joystick is opened.
+    bool dualSenseEdge=true,steamController=false,steamInput=true;
     // Blocks in-game CrashSight exception and crash log uploads (game/crash_upload.h).
     bool blockLogUpload=true;
     // Longest edge of a Mod material texture in pixels, zero for no limit.

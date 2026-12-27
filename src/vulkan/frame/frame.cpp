@@ -6,7 +6,7 @@
 #include "game/lod_lock.h"
 #include "game/camera.h"
 #include "game/squad_fx.h"
-#include "game/dualsense.h"
+#include "game/controllers.h"
 #include "key_input.h"
 #include <algorithm>
 #include <cstring>
@@ -20,7 +20,7 @@ void sample_focus(uint64_t now) {
     rt->transitions.focus(owner==GetCurrentProcessId());
 }
 static void present_scripts() {
-    dualsense::connect();
+    controllers::connect();
     auto hwnd=GetForegroundWindow();
     DWORD owner=0;
     if (hwnd) GetWindowThreadProcessId(hwnd,&owner);

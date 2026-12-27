@@ -167,6 +167,9 @@ add_library(efruntime STATIC
   src/uid/unity.h src/uid/unity_api.cpp src/uid/unity_scene.cpp
   src/game/il2cpp.cpp src/game/il2cpp.h
   src/game/dualsense.cpp src/game/dualsense.h
+  src/game/controllers.cpp src/game/controllers.h
+  src/game/steam_controller.cpp src/game/steam_controller.h src/game/steam_mapping.h
+  src/game/steam_panel.cpp src/game/triton_hid.cpp src/game/triton_hid.h
   src/game/lod_lock.cpp src/game/lod_lock.h
   src/game/actor_lod.cpp src/game/actor_lod.h src/game/actor_lod_state.h
   src/game/camera.cpp src/game/camera.h
@@ -326,7 +329,7 @@ target_include_directories(efruntime PRIVATE vendor/glslang vendor/SPIRV-Headers
 target_include_directories(efruntime PUBLIC vendor/Vulkan-Headers/include)
 target_link_libraries(efruntime
   PUBLIC efrules
-  PRIVATE minhook reflect glslang glslang-default-resource-limits SPIRV SPIRV-Tools-opt pcre2-8-static comctl32 dinput8 dxguid bcrypt
+  PRIVATE minhook reflect glslang glslang-default-resource-limits SPIRV SPIRV-Tools-opt pcre2-8-static comctl32 dinput8 dxguid bcrypt hid cfgmgr32
 )
 
 if(MSVC)
@@ -370,6 +373,11 @@ add_test(NAME hook_probe COMMAND hook_probe_tests)
 add_executable(dualsense_tests tests/dualsense.cpp)
 target_link_libraries(dualsense_tests PRIVATE efruntime minhook user32)
 add_test(NAME dualsense COMMAND dualsense_tests)
+foreach(test IN ITEMS triton_hid steam_controller)
+  add_executable(${test}_tests tests/${test}.cpp)
+  target_link_libraries(${test}_tests PRIVATE efruntime user32)
+  add_test(NAME ${test} COMMAND ${test}_tests)
+endforeach()
 add_executable(actor_lod_tests tests/actor_lod.cpp)
 target_include_directories(actor_lod_tests PRIVATE src)
 add_test(NAME actor_lod COMMAND actor_lod_tests)

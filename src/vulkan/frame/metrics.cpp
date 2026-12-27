@@ -5,7 +5,7 @@
 #include "game/camera.h"
 #include "game/squad_fx.h"
 #include "game/crash_upload.h"
-#include "game/dualsense.h"
+#include "game/controllers.h"
 #include "hdr_output.h"
 #include <iomanip>
 #include <cstdio>
@@ -101,7 +101,7 @@ void log_frame() {
         lod::report(rt->log);
         camera::report(rt->log);
         squad::report(rt->log);
-        dualsense::report(rt->log);
+        controllers::report(rt->log);
         crash_upload::report(rt->log);
         hdr_report(rt->log);
     }

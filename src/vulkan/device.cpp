@@ -6,7 +6,7 @@
 #include "game/camera.h"
 #include "game/squad_fx.h"
 #include "game/crash_upload.h"
-#include "game/dualsense.h"
+#include "game/controllers.h"
 #include "frame/hdr_output.h"
 #include "frame/key_input.h"
 #include "draw/hdr_twin.h"
@@ -32,7 +32,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
     std::unique_lock lock(rt->guard);
     if (rt->device) return result;
     rt->device = *device;
-    dualsense::connect();
+    controllers::connect();
     rt->physical=gpu;
     rt->independentBlend=info->pEnabledFeatures && info->pEnabledFeatures->independentBlend;
     for (auto p=static_cast<const VkBaseInStructure *>(info->pNext);p;p=p->pNext)
@@ -148,7 +148,7 @@ void VKAPI_CALL onDestroyDevice(VkDevice d, const VkAllocationCallbacks *a) {
         rt->setRestoreTracking(false);
         uid::report(rt->log);
         uid::suspend();
-        dualsense::report(rt->log);
+        controllers::report(rt->log);
         crash_upload::report(rt->log);
         track_meshes.store(false);
         rt->watchRaster.store(false,std::memory_order_relaxed);
