@@ -4,7 +4,7 @@
 
 ## DualSense Edge
 
-默认开启。Rewired 找不到 Edge 驱动时，EFMR 会用普通 DualSense 的型号重试驱动选择，沿用游戏的触控板、震动和音频逻辑。Windows 仍然看到 Edge 本身及其音频端点。如果游戏以后能直接识别 Edge，EFMR 会保留匹配结果。
+默认开启。Rewired 分别匹配驱动和手柄布局。常规布局能认出 Edge 的型号，专用驱动的布局和 Windows UWP 布局可能只列了普通 DualSense。只有原匹配失败时，EFMR 才用普通 DualSense 的型号重试。匹配布局时使用临时副本，保留轴、按钮和方向帽等检查，兼容数字型号、组合型号和产品名。游戏继续使用自己的 DualSense 扩展、按键和音频逻辑。Windows 仍然看到 Edge 本身及其音频端点。
 
 要使用原生手柄功能，请让游戏直接看到 Sony 设备。若 Steam Input 或其他映射软件只向游戏提供虚拟 Xbox 手柄，游戏就收不到 Sony 的设备信息。
 
@@ -21,5 +21,6 @@
 
 打开功能日志后，在 `efmr.log` 查找以下记录。
 
-- `DualSense Edge Rewired` 中的 `native`、`fallback`、`unmatched` 分别记录原生匹配、兼容匹配和未匹配的次数。`ds5` 记录以普通 DualSense 型号出现的查询。匹配成功只能说明选到了驱动。
+- `DualSense Edge Rewired` 中的 `native`、`fallback`、`unmatched` 记录驱动选择，`ds5` 记录普通 DualSense 的查询。`nativeMaps` 和 `mapped` 分别记录原生匹配和兼容匹配到 DualSense 布局的次数。`mapRetries` 记录兼容重试次数。
+- `observed=1` 表示已接入游戏的手柄类型诊断。`type=-1` 表示尚未观察到设备选择。当前版本选中完整 DualSense 布局时，`type=1`、`extension=1`、`touchIndex` 不小于零，且 `limited=0`。这些值来自游戏的识别结果，扬声器是否出声仍需在游戏中确认。
 - `Steam Controller` 中的 `interfaces` 是手柄接口数，一个 Puck 可显示四个接口。`activations` 记录开始接收手柄状态的次数，`clicks` 记录左触控板按压。直连模式下 `slot` 为 0 至 3，-1 表示尚未分配。
