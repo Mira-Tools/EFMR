@@ -10,6 +10,7 @@
 
 ## 使用提示
 
+- Rewired 找不到 DualSense Edge 驱动时，EFMR 会用普通 DualSense 的型号重试驱动选择。Windows 设备和音频端点保留原型号。启用功能日志后，`efmr.log` 的 `DualSense Edge Rewired` 一行记录 Edge 原生匹配、兼容匹配和未匹配的次数。`ds5` 单独统计以普通 DualSense 型号出现的设备查询。
 - 两个 Mod 同时响应一个按键时，在要停用快捷键的 Mod 文件夹里新建空文件 `efmr-menu-only.txt`，再按 F10。删除文件并按 F10 即可恢复。作用范围包括子文件夹，原生菜单和 [Mira 控制通道](docs/control.md#menu-only-setting)继续可用。用 `[Key…]` 实现的旧菜单也会一起停用。
 - 多个 Mod 使用相同的[材质贴图](docs/materials.md#applying-textures)时，硬链接和文件内容完全相同的独立副本均可共享显存。独立副本的比较上限为 512 MiB，颜色格式与缩图设置须一致。
 - 打开 Mira 游戏悬浮窗，在角色名旁点「角色搭配」，为当前角色保存和切换整组 EFMR Mod。搭配记录启用的 Mod，每个 Mod 沿用最近一次保存的选项。其他角色和加载器不变。

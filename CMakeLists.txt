@@ -166,6 +166,7 @@ add_library(efruntime STATIC
   src/uid/panels.cpp src/uid/panels.h
   src/uid/unity.h src/uid/unity_api.cpp src/uid/unity_scene.cpp
   src/game/il2cpp.cpp src/game/il2cpp.h
+  src/game/dualsense.cpp src/game/dualsense.h
   src/game/lod_lock.cpp src/game/lod_lock.h
   src/game/actor_lod.cpp src/game/actor_lod.h src/game/actor_lod_state.h
   src/game/camera.cpp src/game/camera.h
@@ -366,6 +367,9 @@ add_test(NAME uid_unity COMMAND uid_unity_tests)
 add_executable(hook_probe_tests tests/hook_probe.cpp)
 target_link_libraries(hook_probe_tests PRIVATE efruntime user32)
 add_test(NAME hook_probe COMMAND hook_probe_tests)
+add_executable(dualsense_tests tests/dualsense.cpp)
+target_link_libraries(dualsense_tests PRIVATE efruntime minhook user32)
+add_test(NAME dualsense COMMAND dualsense_tests)
 add_executable(actor_lod_tests tests/actor_lod.cpp)
 target_include_directories(actor_lod_tests PRIVATE src)
 add_test(NAME actor_lod COMMAND actor_lod_tests)

@@ -27,8 +27,6 @@ constexpr const char *labels[]={"off","waiting for Unity","starting","unavailabl
 constexpr int32_t blockSource=0x5143;
 // Beyond.Gameplay.View.DitherSource.CameraPitch.
 constexpr int32_t ditherPitch=2;
-// Il2CppTypeEnum of a generic instance such as List<Camera>.
-constexpr int GenericInst=21;
 // What the game shows instead of its world. The free camera yields to it.
 enum class Scene {None,Loading,Video,Cutscene};
 constexpr const char *scenes[]={"none","loading","video","cutscene"};
