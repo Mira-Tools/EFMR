@@ -238,7 +238,8 @@ inline int scene_report(const std::filesystem::path &mods,Kernels &kernels,std::
                  <<" poseFallbacks="<<stats.skeletonFallbacks<<" shapeBuilds="<<stats.shapeBuilds
                  <<" shapeReuses="<<stats.shapeReuses<<" warmGPU="<<compute.dispatches
                  <<" warmStaged="<<compute.inputBytes<<" warmReadback="<<compute.readbackBytes
-                 <<" recompiled="<<compute.precompiled<<" reused="<<compute.reloadHits<<" coverage=";
+                 <<" recompiled="<<compute.precompiled<<" reused="<<compute.reloadHits
+                 <<" moduleHits="<<compute.moduleHits<<" coverage=";
         for (auto count:coverage) std::cout<<count<<',';
         std::cout<<" solo=";
         for (auto count:solo) std::cout<<count<<',';

@@ -6,6 +6,7 @@
 #include "script/scripts.h"
 #include "material_report.h"
 #include "shader_report.h"
+#include "load_report.h"
 #include <algorithm>
 #include <iostream>
 #ifdef EF_GPU_TEST
@@ -90,13 +91,14 @@ static bool offline_text(const std::filesystem::path &path,ef::Compute &cs) {
 
 int wmain(int argc, wchar_t **argv) {
     const auto mode=argc>=3?std::wstring_view(argv[2]):std::wstring_view{};
-    const bool scene=mode==L"--scene-probe";
     const bool cached=mode==L"--cache-probe";
+    const bool scene=mode==L"--scene-probe" || (cached && argc>4);
     const bool cross=mode==L"--crossib-probe";
-    if (argc<2 || (scene?argc<4:(cached || cross)?argc!=4:argc>3) || !std::filesystem::is_directory(argv[1])) {
+    if (argc<2 || (scene || cached?argc<4:cross?argc!=4:argc>3) || !std::filesystem::is_directory(argv[1])) {
         std::cerr << "Supply the path to an EFMI Mods directory.\n";
         return 2;
     }
+    if (mode==L"--load-probe") return ef::audit::load_report(argv[1]);
     if (mode==L"--shader-probe") return ef::audit::shader_report(std::filesystem::absolute(argv[1]));
     if (mode==L"--layout-probe") {
         // Report interior gaps even when the runtime can repack them.
@@ -127,7 +129,10 @@ int wmain(int argc, wchar_t **argv) {
         if (mode==L"--text-probe") return ef::audit::text_report(argv[1],probe.kernels);
         if (mode==L"--brow-probe") return ef::audit::brow_report(argv[1],probe.kernels);
         if (cross) return ef::audit::cross_report(argv[1],probe.kernels,argv[3]);
-        if (scene) return ef::audit::scene_report(argv[1],probe.kernels,{argv+3,size_t(argc-3)});
+        if (scene) {
+            const int first=cached?4:3;
+            return ef::audit::scene_report(argv[1],probe.kernels,{argv+first,size_t(argc-first)});
+        }
         return ef::audit::reload_report(argv[1],probe.kernels);
     }
 #endif
@@ -253,7 +258,8 @@ int wmain(int argc, wchar_t **argv) {
     std::cout << "Shader predicates="<<s.shaderPredicates<<" translated masks="<<s.maskRules
               <<" fade="<<s.fadeRules<<" single="<<s.singleRules<<" material="<<s.materialRules
               <<" unsupported groups="<<s.unsupportedRegex
-              <<" custom graphics passes="<<s.graphicsPasses<<" vertex selectors="<<s.vertexSelectors<<'\n';
+              <<" custom graphics passes="<<s.graphicsPasses<<" vertex selectors="<<s.vertexSelectors
+              <<" projectionPasses="<<s.projectionPasses<<" legacyVertexFilters="<<s.legacyVertexFilters<<'\n';
     std::cout << "Program: " << s.files << " files, " << s.actions << " commands, " << s.selectors
               << " IB selectors, " << s.callbacks << " callbacks, " << s.invalid << " uncompiled, "
               << s.dispatches<<" dispatches, "<< s.errors << " execution failures, "<<s.unprovided

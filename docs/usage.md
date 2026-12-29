@@ -12,6 +12,12 @@
 
 这个设置也影响子文件夹和用 `[Key…]` 实现的旧菜单。原生菜单和 [Mira 控制通道](control.md#menu-only-setting)仍可使用。
 
+## EFMI 脚本与作者工具
+
+原有 EFMI 包可保留 INI。EFMR 支持资源复制修饰符、纹理过滤、部分旧式跨部件骨骼提取和着色器声明匹配。纯 DX11 哈希无法直接指认 Vulkan 程序。可用原生绘制记录核对目标后，在同一 ShaderOverride 中填写 `hash_vulkan`。详见[着色器兼容范围](shader-regex.md)和[资源查询](resource-queries.md)。
+
+EFF 和 BEM 作者包可用[离线导入工具](author-import.md)生成单独的原生包。先核实目标 IB、顶点布局、材质和骨骼表。缺少可靠目标时保留游戏部件。原生脚本可用[动画曲线](animation.md)驱动材质或形态参数。
+
 ## 共享材质贴图
 
 多个 Mod 的[材质贴图](materials.md#applying-textures)可以通过硬链接共享显存。内容完全相同的独立副本也能共享，每个文件的比较上限为 512 MiB。两种方式都要求颜色格式和缩图设置一致。

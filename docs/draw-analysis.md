@@ -294,13 +294,19 @@ A changed image, a missing copy, a recording reset, an unverified binding or ins
 
 The `TTL replay` line counts armed draws, completed layers (`composed`) and armed draws retained on retirement (`opaque`). The `ineligible`, `pipeline` and `resources` fields count failures before arming. Retirement can occur in a later reporting interval. Use `ttl_live_tests` for lifetime checks and `ttl_replay_tests --gpu` for matched and mismatched depth views, sample counts, pixel coverage and state restoration.
 
+## Script loading and memory
+
+Run `ef_audit.exe <Mods> --load-probe` from a fresh process. The probe separates compilation from initialization and loading saved values. It measures Windows process private bytes, peak commit and working set before creating any Vulkan device or drawing a frame. Use the same Mods tree, active bridge declarations, settings and file-cache conditions for each build. A script failure or a native fallback exits with code 5.
+
+The renderer shares immutable file-backed buffers only after a full byte comparison. Different files keep separate views, formats and identities. Region writes preserve aliases to the same resource and isolate independent copies. The periodic mesh log reports avoided duplicate uploads as `sharedMeshes` and `sharedMeshKB`. These counters concern requested upload bytes, regardless of which physical heap the driver selected.
+
 ## Compute program caching
 
 The runtime compiles identical expanded compute sources once per device. Up to three low-priority workers prepare independent programs. The first draw waits only for its own program. Reload and device shutdown join the workers before retiring handles. Programs also use the runtime-owned Vulkan pipeline cache.
 
 The disk cache lives in `ShaderCache/EFMR/Compute`. Source changes, including nested includes, select a different entry. A build change, damaged bytes or a failed SPIR-V validation trigger recompilation. The cache stops adding entries at 256 MiB. A read-only or missing cache does not prevent rendering. The `moduleHits` counter reports reuse of compiled modules across starts. `reloadHits` counts live programs reused during F10.
 
-For offline timing, run `ef_audit.exe <Mods> --cache-probe <scratch-folder>` twice with the same scratch folder. This writes the two caches under that folder. Compare `warm_ms` separately from script loading and the asynchronous reload time. `--reload-probe` does not use either disk cache.
+For offline timing, run `ef_audit.exe <Mods> --cache-probe <scratch-folder>` twice with the same scratch folder. This writes the two caches under that folder. Compare `warm_ms` separately from script loading and the asynchronous reload time. `--reload-probe` does not use either disk cache. Append the usual scene probe options and a relative Mod folder to `--cache-probe <scratch-folder>` to verify the same draw sequence after populating both caches. Compare the frame digests with a normal `--scene-probe` run.
 
 ## Replaying a group of Mods
 

@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include <spirv-tools/libspirv.hpp>
+#include <algorithm>
 #include <cstring>
 
 namespace ef {
