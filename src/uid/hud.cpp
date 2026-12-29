@@ -39,6 +39,8 @@ void HudShortcut::configure(const Scripts &scripts,std::ostream &log) {
     status.store(HudStatus::Idle);
     const auto &options=scripts.options();
     if (!options.valid) log<<"Native options unrecognised, keeping previous selection\n";
+    legacy=scripts.legacy_hud_hidden().has_value();
+    if (legacy) log<<"Verified EFMI HUD script uses the UI camera mask\n";
     key=options.hudKey;
     if (!enabled()) return;
     if (options.reloadKey==key || scripts.uses_single_key(key)) {
@@ -48,23 +50,35 @@ void HudShortcut::configure(const Scripts &scripts,std::ostream &log) {
 }
 
 void HudShortcut::sample(const Frame &input) {
-    if (!enabled()) return;
+    if (!active()) return;
     // Require a fresh press after focus returns.
     if (!input.focused || !input.pressed) {held=true;return;}
-    if (input.pressed("escape")) hide.store(false);
+    if (input.pressed("escape")) {
+        hide.store(false);
+        scriptHide.store(false);
+        dismissed=true;
+    }
+    if (!enabled()) return;
     const bool down=input.pressed(key);
     // One chord, so modifiers count as they were when the key went down.
     if (down && !held && input.pressed(key+" no_modifiers") && !input.pressed("escape")) hide.store(!hide.load());
     held=down;
 }
 
+// The VM already handles the actual chord, menu-only option and remote
+// actions. Keep its request separate from the player's native shortcut.
+void HudShortcut::script_request(bool requested,bool suspended) {
+    if (!requested) dismissed=false;
+    scriptHide.store(requested && !suspended && !dismissed);
+}
+
 void HudShortcut::canvas(UnityScene &scene,std::uint64_t now) {
-    const bool wanted=hide.load();
+    const bool wanted=hide.load() || scriptHide.load();
     if (wanted || visibility.owned()) status.store(visibility.update(scene,wanted,now));
 }
 
 void HudShortcut::report(std::ostream &log,bool unavailable) {
-    if (!enabled()) return;
+    if (!active()) return;
     const auto current=unavailable?HudStatus::Unavailable:status.load();
     if (current==reported) return;
     reported=current;

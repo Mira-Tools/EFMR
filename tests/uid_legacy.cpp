@@ -127,6 +127,13 @@ int main() {
     skip(16,0xd3609291,150);
     CHECK(skip(16,0x621e2daa,90) && skip(16,0x1ad9c553,108));
     CHECK(!vm.stats().errors);
+    const auto both=std::filesystem::path("uid-duplicate-case/Mods");
+    std::filesystem::create_directories(both);
+    for (auto n:{"a.ini","b.ini"})
+        std::filesystem::copy_file(mods/"sample.ini",both/n,std::filesystem::copy_options::overwrite_existing);
+    ef::Scripts collision;
+    collision.load(both);
+    CHECK(collision.stats().uidLegacy==2 && !collision.legacy_hud_hidden());
     const auto plan=classify_legacy(source);
     CHECK(plan.status==LegacyStatus::Verified && plan.reason.empty() && plan.skips.size()==25);
     for (size_t i=0;i<plan.skips.size();++i) {

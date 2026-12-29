@@ -23,15 +23,18 @@ public:
 // The renderer toggles the request. Unity never reads key state.
 class HudShortcut {
     std::string key;
-    bool held{};
-    std::atomic<bool> hide{};
+    bool held{},legacy{},dismissed{};
+    std::atomic<bool> hide{},scriptHide{};
     std::atomic<HudStatus> status{HudStatus::Idle};
     HudStatus reported=HudStatus::Idle;
     HudVisibility visibility;
 public:
     void configure(const Scripts &scripts,std::ostream &log);
     void sample(const Frame &input);
-    void cancel() {hide.store(false);held=true;}
+    void cancel() {hide.store(false);scriptHide.store(false);dismissed=false;held=true;}
+    bool accepts_script() const {return legacy;}
+    bool active() const {return enabled() || legacy;}
+    void script_request(bool requested,bool suspended);
     void canvas(UnityScene &scene,std::uint64_t now);
     void report(std::ostream &log,bool unavailable);
     bool enabled() const {return !key.empty();}

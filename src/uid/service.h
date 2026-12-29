@@ -8,6 +8,7 @@ namespace ef::uid {
 // the callbacks on the game UI thread can inspect or update a label.
 void configure(const std::filesystem::path &base,const Scripts &scripts,std::ostream &log);
 void sample_hud(const Frame &input);
+void script_hud(const Scripts &scripts,bool hidden);
 bool hud_hidden() noexcept;
 bool hud_shortcut_enabled() noexcept;
 void on_frame();

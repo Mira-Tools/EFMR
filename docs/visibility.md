@@ -65,6 +65,8 @@ Reload always works, even if a script shares the key. For other single keys the 
 
 ### HUD and mod visibility
 
+A single verified legacy Hide UI & UID script retains its Alt+1 binding. The runtime follows the script's own HUD flag through the game's UI camera mask. This can cover more layers than the old list of DX11 pixel shaders. Exact UID label controls remain independent. Changed or duplicate legacy scripts do not enable the mask bridge. Hiding Mods suspends the script request. Escape releases both requests and suppresses the old request until the script toggles it off.
+
 `hud_key` hides the game interface on one press and restores it on the next. Holding the key does not repeat. Escape and reloading restore the interface. Focus loss keeps the selection.
 
 The runtime adds its own entry, `EFMR.HideHUD`, with an empty mask to the game's list of UI camera culling masks (`CameraManager.AddUICamCullingMaskConfig`) and removes it to restore the interface. The UI camera uses the mask of the most recent entry. An entry that the game adds later therefore takes precedence until the game removes it, and the game's own fades continue unchanged underneath. Menus opened while the interface is hidden are also invisible. Input is unchanged. While hidden, the runtime adds the entry again every 0.5 seconds, because a new game session starts with an empty list. The runtime omits its own overlay while the entry is applied. `HUD camera` in the runtime report shows `hidden`, `restored`, `pending` after a failed call, or `unavailable` before the game has created its camera manager.

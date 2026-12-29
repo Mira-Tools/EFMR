@@ -107,6 +107,7 @@ static void present_scripts() {
     {
         Timing::Measure timer{rt->metrics.presentScriptCost};
         rt->scripts.present(f);
+        uid::script_hud(rt->scripts,hidden);
     }
     if (!f.actions.empty()) finish_control();
     static std::vector<menu::Rect> widgets;

@@ -108,5 +108,25 @@ $a=1
     modifier=false;
     hud.configure(scripts,log);
     CHECK(!step(21,true) && list.empty() && !w.badCall);
+    CHECK(!hud.accepts_script());
+    hud.script_request(true,false);
+    CHECK(step(22,false));
+    hud.script_request(true,true);
+    CHECK(!step(23,false) && list.empty());
+    hud.script_request(true,false);
+    CHECK(step(24,false) && step(25,true));
+    hud.script_request(false,false);
+    CHECK(step(26,false)); // The native key still owns the mask.
+    hud.script_request(true,false);
+    cancel=true;
+    CHECK(!step(27,false));
+    cancel=false;
+    hud.script_request(true,false);
+    CHECK(!step(28,false)); // Escape keeps the old request dismissed.
+    hud.script_request(false,false);
+    hud.script_request(true,false);
+    CHECK(step(29,false));
+    hud.cancel();
+    CHECK(!step(30,false) && list.empty() && !w.badCall);
     return true;
 }

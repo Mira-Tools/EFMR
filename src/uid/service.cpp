@@ -1,6 +1,7 @@
 #include "service.h"
 #include "unity.h"
 #include "hud.h"
+#include "script/scripts.h"
 #include "panels.h"
 #include "game/il2cpp.h"
 #include <MinHook.h>
@@ -200,14 +201,19 @@ void configure(const std::filesystem::path &base,const Scripts &scripts,std::ost
     s.attempts=0;
     s.nextAttempt=0;
     if (state==State::Idle || state==State::Pending || state==State::Unavailable || state==State::Conflict) {
-        s.state.store(desired || s.hud.enabled()?State::Pending:State::Idle);
+        s.state.store(desired || s.hud.active()?State::Pending:State::Idle);
     }
     if (desired) log<<"UID controls requested="<<settings.controlled<<" hidden="<<settings.hidden<<'\n';
 }
 
 void sample_hud(const Frame &input) {
     auto &s=ui();
-    if (s.hud.enabled()) s.hud.sample(input);
+    if (s.hud.active()) s.hud.sample(input);
+}
+
+void script_hud(const Scripts &scripts,bool hidden) {
+    auto &hud=ui().hud;
+    if (hud.accepts_script()) hud.script_request(scripts.legacy_hud_hidden().value_or(false),hidden);
 }
 bool hud_hidden() noexcept {return ui().hud.hiding();}
 bool hud_shortcut_enabled() noexcept {return ui().hud.enabled();}
@@ -216,7 +222,7 @@ void on_frame() {
     auto &s=ui();
     const auto state=s.state.load();
     if (state==State::Waiting || state==State::Ready) ++s.hookedFrames;
-    if (state!=State::Pending || !(s.window.request().settings() || s.hud.enabled())) return;
+    if (state!=State::Pending || !(s.window.request().settings() || s.hud.active())) return;
     // The Vulkan device can predate the managed UI assemblies. Retry from
     // foreground frames only, with no sleeping worker during device shutdown.
     const auto now=GetTickCount64();
