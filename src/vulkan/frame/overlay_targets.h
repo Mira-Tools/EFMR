@@ -12,7 +12,7 @@ struct OverlayLayer {
     VkRenderPass clear{},load{};
     bool ready{};
     ~OverlayLayer();
-    bool create(const View &target,uint64_t remaining);
+    bool create(const View &target,uint64_t remaining,bool preserve=false);
 };
 
 struct OverlayTargets {

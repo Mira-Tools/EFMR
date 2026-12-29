@@ -18,11 +18,16 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
     api.GetPhysicalDeviceProperties(gpu, &p);
     if (active.load() || p.vendorID != 0x10de || p.deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
         return api.CreateDevice(gpu,info,allocator,device);
+    const auto *features=info->pEnabledFeatures;
+    for (auto ext=static_cast<const VkBaseInStructure *>(info->pNext);ext;ext=ext->pNext)
+        if (ext->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2)
+            features=&reinterpret_cast<const VkPhysicalDeviceFeatures2 *>(ext)->features;
     auto request=*info;
     std::optional<ScriptSetup> setup;
     try {setup.emplace(rt->base/"Mods");} catch (...) {}
     ef::ComputeQueue queue;
-    bool reserved=queue.reserve(gpu,request,api.GetPhysicalDeviceQueueFamilyProperties,setup && setup->needs_graphics());
+    bool reserved=queue.reserve(gpu,request,api.GetPhysicalDeviceQueueFamilyProperties,
+                                setup && setup->needs_graphics(features && features->geometryShader));
     auto result=api.CreateDevice(gpu,&request,allocator,device);
     if (result!=VK_SUCCESS && reserved) {
         queue.family=UINT32_MAX;
@@ -34,10 +39,9 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
     rt->device = *device;
     controllers::connect();
     rt->physical=gpu;
-    rt->independentBlend=info->pEnabledFeatures && info->pEnabledFeatures->independentBlend;
-    for (auto p=static_cast<const VkBaseInStructure *>(info->pNext);p;p=p->pNext)
-        if (p->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2)
-            rt->independentBlend=reinterpret_cast<const VkPhysicalDeviceFeatures2 *>(p)->features.independentBlend;
+    rt->independentBlend=features && features->independentBlend;
+    rt->geometryShader=features && features->geometryShader;
+    rt->geometryPointSize=features && features->shaderTessellationAndGeometryPointSize;
     rt->clock={};rt->transitions={};rt->frameTimes={};rt->frame=rt->lastFrame=1;
     rt->metrics.samples.clear();rt->metrics.sampleStart=0;rt->metrics.reports=0;
     rt->metrics.reset_frames();
@@ -123,6 +127,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         rt->log<<"scripts="<<stats.files<<" instructions="<<stats.actions<<" selectors="<<stats.selectors
                <<" callbacks="<<stats.callbacks<<" compute_family="<<queue.family
                <<" privatePasses="<<stats.privatePasses<<" privateGraphics="<<bool(rt->privateQueue)
+               <<" projectionPasses="<<stats.projectionPasses<<" geometryShader="<<rt->geometryShader
                <<" nativeEntries="<<stats.nativeEntries<<" fallbackPacks="<<stats.fallbackPacks
                <<" shaderPredicates="<<stats.shaderPredicates<<" unsupportedRegex="<<stats.unsupportedRegex
                <<" shaderOverrides="<<stats.shaderOverrides<<" shaderConflicts="<<stats.shaderConflicts
@@ -168,6 +173,7 @@ void VKAPI_CALL onDestroyDevice(VkDevice d, const VkAllocationCallbacks *a) {
         for (auto &[chain,surface]:rt->surfaces) close_surface(surface);
         hdr_close();
         rt->surfaces.clear();rt->queues.clear();rt->families.clear();
+        rt->projection.reset();
         rt->offscreen.reset();rt->privateBytes.reset();rt->privateQueue={};rt->privateFamily=UINT32_MAX;
         rt->activity.close();
         if (!rt->scripts.persist(rt->base/"efmr-user.ini"))

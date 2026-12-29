@@ -10,7 +10,7 @@ class ScriptSetup {
 public:
     explicit ScriptSetup(const std::filesystem::path &mods);
     ~ScriptSetup();
-    bool needs_graphics() const;
+    bool needs_graphics(bool geometryShader=true) const;
     void activate(Scripts &scripts);
     static bool prepare_cloth(Scripts &scripts);
 };

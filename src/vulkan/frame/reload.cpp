@@ -77,6 +77,9 @@ void reload_scripts(bool pressed,bool requested) {
     else if (stats.opaqueTranslucency) rt->log<<"TTL: opaque fallback from first draw (capture inactive)\n";
     if (stats.privatePasses && !rt->privateQueue)
         rt->log<<"Private colour passes require a graphics-capable private queue at startup. Keeping original draws.\n";
+    if (stats.projectionPasses)
+        rt->log<<"Position projection passes="<<stats.projectionPasses<<" geometryShader="<<rt->geometryShader
+               <<" privateGraphics="<<bool(rt->privateQueue)<<'\n';
     if (stats.fallbackPacks) rt->log<<rt->scripts.diagnostics(8);
     const auto done=Clock::now();
     auto ms=[](auto a,auto b){return std::chrono::duration<double,std::milli>(b-a).count();};

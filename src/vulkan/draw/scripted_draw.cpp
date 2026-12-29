@@ -2,6 +2,7 @@
 #include "vulkan/hooks.h"
 #include "packet.h"
 #include "pipeline_recipe.h"
+#include "position_projection.h"
 #include "vulkan/frame/private_renderer.h"
 #include "pose_sample.h"
 #include "uid/service.h"
@@ -120,6 +121,8 @@ bool scripted_draw(VkCommandBuffer cmd,CommandState &s,u32 hash,const DrawArgs &
     };
     route_glow(layout,in);
     if (rt->privateQueue && rt->scripts.stats().privatePasses) begin_private(in);
+    std::optional<ProjectionCall> projection;
+    if (rt->scripts.stats().projectionPasses) in.projector=&projection.emplace(s,layout);
     prepare.reset();
     auto result=[&]{ Timing::Measure timer{rt->metrics.scriptCost};return rt->scripts.execute(in); }();
     if (in.redirect) apply_private(cmd,result);
@@ -233,6 +236,7 @@ bool scripted_draw(VkCommandBuffer cmd,CommandState &s,u32 hash,const DrawArgs &
         else if (result.draws[i].graphics) ++rt->metrics.customDraws;
     }
     replay.completed=true;
+    if (projection && !result.missingTexture) projection->commit();
     if (hunt) {
         HuntResult report{poses?"conditional":result.skip?"replace":"append"};
         for (size_t i=0;i<batch.size();++i) {

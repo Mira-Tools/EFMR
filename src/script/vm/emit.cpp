@@ -1,6 +1,7 @@
 #include "machine.h"
 #include "script/redirect.h"
 #include <bit>
+#include <cmath>
 
 namespace ef::script {
 void Machine::emit(const Instruction &cmd) {
@@ -54,6 +55,29 @@ void Machine::emit(const Instruction &cmd) {
             if (!std::isfinite(alpha)) throw Fault{"invalid translucent alpha"};
             if (alpha<=0) return;
             alpha=std::min(alpha,1.f);
+        }
+        if (drawing && drawing->graphics && drawing->graphics->projectPosition) {
+            const auto &target=targets[0];
+            const auto &image=target.data;
+            const auto offset=cs.params[2];
+            if (!input->projector || cmd.op!=Op::Render || cmd.b || instances!=1 || start ||
+                !image || !image->privateColor || image->format!="r32g32b32a32_float" ||
+                target.original>=0 || target.offset || target.length || (target.viewFormat && target.viewFormat!=2) ||
+                !image->width || !image->height || image->width>4096 || image->height>4096 ||
+                cs.params[0]!=float(image->width) || cs.params[1]!=float(image->height) ||
+                !(offset>=0 && offset<=float(image->width*image->height)) ||
+                std::trunc(offset)!=offset || d.count>image->width*image->height-u32(offset)) throw KeepOriginal{};
+            for (size_t i=1;i<targets.size();++i)
+                if (targets[i].data || targets[i].original!=-2) throw KeepOriginal{};
+            DrawSlots bindings(slots);
+            // A null assignment is not permission to reuse a game slot.
+            auto unbound=[&](DrawSlots::Stage stage,const auto &table) {
+                table.each([&](u32 i,const View &v){if (v.original==-2) bindings.bind(stage,i,v);});
+            };
+            unbound(DrawSlots::VertexConstants,slots.vsCB);
+            unbound(DrawSlots::VertexViews,slots.vs);
+            if (!input->projector->project(*input,bindings,d,target,u32(offset))) throw KeepOriginal{};
+            return;
         }
         if (drawing && drawing->graphics && drawing->graphics->redirected && input->redirect &&
             (!input->redirect->privateOnly || targets[0].original<0)) {

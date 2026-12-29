@@ -44,6 +44,7 @@ std::vector<u32> compile_hlsl(std::string_view source,VkShaderStageFlagBits stag
     static bool initialized=glslang::InitializeProcess();
     if (!initialized) return {};
     auto lang=stage==VK_SHADER_STAGE_COMPUTE_BIT?EShLangCompute:
+        stage==VK_SHADER_STAGE_GEOMETRY_BIT?EShLangGeometry:
         stage==VK_SHADER_STAGE_VERTEX_BIT?EShLangVertex:EShLangFragment;
     auto src=lower_parameters(std::string(source));
     // D3D accepts an explicit zero semantic index for position. glslang
@@ -57,7 +58,8 @@ std::vector<u32> compile_hlsl(std::string_view source,VkShaderStageFlagBits stag
     glslang::TShader shader(lang);
     shader.setStrings(&text,1);
     shader.setEntryPoint("main"); shader.setSourceEntryPoint("main");
-    shader.setPreamble(lang==EShLangCompute?"#define COMPUTE_SHADER 1\n":lang==EShLangVertex?
+    shader.setPreamble(lang==EShLangCompute?"#define COMPUTE_SHADER 1\n":
+        lang==EShLangGeometry?"#define GEOMETRY_SHADER 1\n":lang==EShLangVertex?
         "#define VERTEX_SHADER 1\n":"#define PIXEL_SHADER 1\n");
     shader.setEnvInput(glslang::EShSourceHlsl,lang,glslang::EShClientVulkan,100);
     shader.setEnvClient(glslang::EShClientVulkan,glslang::EShTargetVulkan_1_1);

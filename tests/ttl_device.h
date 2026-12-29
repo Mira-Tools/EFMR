@@ -38,7 +38,7 @@ struct Device {
     VkCommandPool pool{};
     VkCommandBuffer cmd{};
 
-    void open(Diagnostics &diagnostics) {
+    void open(Diagnostics &diagnostics,const VkPhysicalDeviceFeatures *requested=nullptr) {
         const char *layer="VK_LAYER_KHRONOS_validation";
         const char *extensions[]={VK_EXT_DEBUG_UTILS_EXTENSION_NAME,VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME};
         const VkValidationFeatureEnableEXT sync=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
@@ -89,6 +89,7 @@ struct Device {
         q.queueCount=1;q.queueFamilyIndex=family;q.pQueuePriorities=&weight;
         VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         device.queueCreateInfoCount=1;device.pQueueCreateInfos=&q;
+        device.pEnabledFeatures=requested;
         VK(vkCreateDevice(gpu,&device,nullptr,&d));
         vkGetDeviceQueue(d,family,0,&queue);
         VkCommandPoolCreateInfo cp{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};

@@ -18,7 +18,9 @@ ScriptSetup::ScriptSetup(const fs::path &mods)
     script::Compiler(next->program).load(mods);
 }
 ScriptSetup::~ScriptSetup()=default;
-bool ScriptSetup::needs_graphics() const {return next->program.stats.privatePasses!=0;}
+bool ScriptSetup::needs_graphics(bool geometryShader) const {
+    return next->program.stats.privatePasses || (geometryShader && next->program.stats.projectionPasses);
+}
 void ScriptSetup::activate(Scripts &scripts) {
     next->dispatch=scripts.impl->dispatch;
     next->options=read_options(root,scripts.impl->options);

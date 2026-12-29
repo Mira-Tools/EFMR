@@ -261,6 +261,9 @@ add_library(efruntime STATIC
   src/vulkan/draw/graphics_cache.h src/vulkan/draw/graphics_cache.cpp
   src/vulkan/draw/indexed_draw.cpp
   src/vulkan/draw/scripted_draw.cpp src/vulkan/draw/vertex_draw.cpp
+  src/vulkan/draw/position_projection.cpp src/vulkan/draw/position_projection.h
+  src/vulkan/draw/projection_input.cpp src/vulkan/draw/projection_input.h
+  src/vulkan/draw/projection_pipeline.cpp src/vulkan/draw/projection_pipeline.h
   src/vulkan/draw/shader_commands.cpp
   src/vulkan/draw/pose_gate.cpp src/vulkan/draw/pose_gate.h
   src/vulkan/draw/indirect.cpp src/vulkan/draw/indirect.h
@@ -640,6 +643,9 @@ if(EF_GPU_TEST)
   add_executable(shader_declarations_tests tests/shader_declarations.cpp)
   target_link_libraries(shader_declarations_tests PRIVATE efruntime d3dcompiler)
   add_test(NAME shader_declarations COMMAND shader_declarations_tests)
+  add_executable(position_projection_tests tests/position_projection.cpp tests/ttl_device.h)
+  target_link_libraries(position_projection_tests PRIVATE efruntime Vulkan::Vulkan user32)
+  add_test(NAME position_projection COMMAND position_projection_tests)
   add_executable(gpu_tests tests/gpu.cpp tests/gpu_texel_fixture.h tests/glow_fixture.h tests/pose_gate_fixture.h tests/gpu_depth_fixture.h
     tests/indirect_capture_fixture.h tests/luminance_fixture.h tests/shader_override_fixture.h
     tests/target_binding_fixture.h
@@ -674,12 +680,12 @@ if(EF_GPU_TEST)
   # The test explicitly enables core and synchronization validation. Isolate
   # unrelated, potentially stale third-party overlay manifests in its process.
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ttl-empty-implicit")
-  set_tests_properties(ttl_compositor ttl_capture ttl_replay PROPERTIES RESOURCE_LOCK gpu_fixture
+  set_tests_properties(ttl_compositor ttl_capture ttl_replay position_projection PROPERTIES RESOURCE_LOCK gpu_fixture
     ENVIRONMENT "VK_IMPLICIT_LAYER_PATH=${CMAKE_CURRENT_BINARY_DIR}/ttl-empty-implicit"
     ENVIRONMENT_MODIFICATION "VK_INSTANCE_LAYERS=unset:"
     FAIL_REGULAR_EXPRESSION "Validation Error|VUID-" TIMEOUT 35)
   if(DEFINED ENV{VULKAN_SDK})
-    set_property(TEST ttl_compositor ttl_capture ttl_replay APPEND PROPERTY ENVIRONMENT "VK_LAYER_PATH=$ENV{VULKAN_SDK}/Bin")
+    set_property(TEST ttl_compositor ttl_capture ttl_replay position_projection APPEND PROPERTY ENVIRONMENT "VK_LAYER_PATH=$ENV{VULKAN_SDK}/Bin")
   endif()
   add_executable(present_tests tests/present.cpp tests/overlay_fixture.h tests/present_layers.h tests/present_palette.h)
   target_link_libraries(present_tests PRIVATE efruntime Vulkan::Vulkan user32)

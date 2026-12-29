@@ -39,7 +39,7 @@ OverlayLayer::~OverlayLayer() {
     if (clear) api.DestroyRenderPass(color.device,clear,nullptr);
 }
 
-bool OverlayLayer::create(const View &target,uint64_t remaining) {
+bool OverlayLayer::create(const View &target,uint64_t remaining,bool preserve) {
     const auto device=rt->device;
     const auto fmt=image_format(target.viewFormat);
     const auto w=target.data->width,h=target.data->height;
@@ -47,8 +47,9 @@ bool OverlayLayer::create(const View &target,uint64_t remaining) {
         !api.GetImageMemoryRequirements || !api.BindImageMemory || !api.GetPhysicalDeviceFormatProperties) return false;
     VkFormatProperties properties{};
     api.GetPhysicalDeviceFormatProperties(rt->physical,fmt,&properties);
-    constexpr auto needs=VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT|VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT|
-        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    const auto needs=VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|
+        (preserve?VK_FORMAT_FEATURE_TRANSFER_SRC_BIT|VK_FORMAT_FEATURE_TRANSFER_DST_BIT:
+                  VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
     if ((properties.optimalTilingFeatures&needs)!=needs) return false;
     color.device=device;color.width=w;color.height=h;color.format=fmt;
     color.destroy=api.DestroyImage;color.destroyView=api.DestroyImageView;color.freeMemory=api.FreeMemory;
@@ -56,6 +57,7 @@ bool OverlayLayer::create(const View &target,uint64_t remaining) {
     ci.imageType=VK_IMAGE_TYPE_2D;ci.extent={w,h,1};ci.format=fmt;
     ci.arrayLayers=ci.mipLevels=1;ci.samples=VK_SAMPLE_COUNT_1_BIT;
     ci.usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    if (preserve) ci.usage|=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     VkImage image{};
     if (api.CreateImage(device,&ci,nullptr,&image)!=VK_SUCCESS) return false;
     color.image=image;
