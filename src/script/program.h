@@ -259,6 +259,7 @@ struct Program {
     std::unordered_map<Id,FrameLimit> copyLimits;
     std::vector<Id> constants,afterConstants,present,post;
     std::vector<std::pair<Id,unsigned>> legacyUidFlags;
+    Id legacyHud{};
     std::unordered_map<Id,Decl> declarations;
     std::unordered_map<Id,TextureFilter> filters;
     std::unordered_map<Id,Pool> pools;

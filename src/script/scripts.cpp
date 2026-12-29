@@ -31,6 +31,13 @@ void Scripts::load(const fs::path &mods) {
 }
 void Scripts::set_dispatch(Dispatch d) { impl->dispatch=std::move(d); }
 const NativeOptions &Scripts::options() const {return impl->options;}
+std::optional<bool> Scripts::legacy_hud_hidden() const {
+    const auto &p=impl->program;
+    if (!p.legacyHud || p.stats.uidLegacy!=1 || p.stats.uidConflicts) return {};
+    if (p.symbols[p.legacyHud].val!=0) return false;
+    const auto enabled=p.names.find("$\\efmiv1\\enable_mods");
+    return enabled==p.names.end() || p.symbols[enabled->second].val!=0;
+}
 bool Scripts::uses_single_key(std::string_view key) const {
     return impl->single_key_owner(key).has_value();
 }

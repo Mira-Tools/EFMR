@@ -216,6 +216,7 @@ void Compiler::load_file(const File &f) {
     if (uidPlan.status==uid::LegacyStatus::Verified) {
         ++program.stats.uidLegacy;
         locals.clear();
+        if (mod && !expandedDraw) program.legacyHud=resolve("$hide_ui");
         program.legacyUidFlags.emplace_back(resolve("$hideuid"),unsigned(uid::LegacyField::Menu));
         program.legacyUidFlags.emplace_back(resolve("$hideuid1"),unsigned(uid::LegacyField::Card));
         for (const auto &skip:uidPlan.skips)

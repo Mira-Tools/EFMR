@@ -76,6 +76,21 @@ int main() {
     ef::Scripts vm;
     vm.load(mods);
     CHECK(vm.stats().uidLegacy==1 && vm.stats().uidConflicts==0);
+    CHECK(vm.legacy_hud_hidden()==false);
+    bool press=false;
+    ef::Frame keyboard;
+    keyboard.pressed=[&](std::string_view chord){return press && chord=="alt 1";};
+    vm.present(keyboard);
+    press=true;
+    vm.present(keyboard);
+    CHECK(vm.legacy_hud_hidden()==true);
+    vm.present(keyboard);
+    CHECK(vm.legacy_hud_hidden()==true);
+    press=false;
+    vm.present(keyboard);
+    press=true;
+    vm.present(keyboard);
+    CHECK(vm.legacy_hud_hidden()==false);
     auto skip=[&](unsigned mask,unsigned hash,unsigned count,unsigned first=0,unsigned hidden=0) {
         ef::Input draw{hash,count,first};
         draw.uidControlled=mask;

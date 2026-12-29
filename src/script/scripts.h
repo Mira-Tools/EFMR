@@ -212,6 +212,8 @@ public:
     void set_dispatch(Dispatch run);
     const NativeOptions &options() const;
     bool uses_single_key(std::string_view name) const;
+    // Present only for the single verified legacy UI script.
+    std::optional<bool> legacy_hud_hidden() const;
     std::vector<std::filesystem::path> compute_files() const;
     bool reads_game_texture(u32 width,u32 height) const;
     void present(const Frame &frame = {});
