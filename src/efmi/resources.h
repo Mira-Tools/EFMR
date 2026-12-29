@@ -20,6 +20,7 @@ class FileBuffers {
 public:
     uint64_t shared{},savedBytes{};
     void share(std::shared_ptr<Bytes> &bytes);
+    void forget(const std::shared_ptr<Bytes> &bytes);
 };
 
 // Views of game data live only for the current draw. A reference retained

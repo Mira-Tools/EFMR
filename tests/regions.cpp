@@ -10,6 +10,9 @@ int main() {
     const std::filesystem::path root="region-case/Mods";
     std::filesystem::create_directories(root);
     std::ofstream(root/"lazy.buf",std::ios::binary).write("abcdefgh",8);
+    std::string source(8192,'x');
+    source.replace(0,16,"abcdefghijklmnop");
+    std::ofstream(root/"overlap.buf",std::ios::binary).write(source.data(),source.size());
     std::ofstream(root/"buffers.ini")<<R"(namespace=Regions
 [ResourceRecords]
 type=StructuredBuffer
@@ -62,6 +65,17 @@ $empty=vb0->HashRegion(1,0)
 $bad=vb0->HashRegion(-1,1)
 $missing=vb1->HashRegion(0,4)
 $image=ps-t0->HashRegion(0,4)
+[ResourceOverlap]
+filename=overlap.buf
+stride=4
+[TextureOverrideOverlap]
+hash=1234567c
+match_index_count=3
+handling=skip
+ResourceAlias=ref ResourceOverlap
+ResourceOverlap->Region(4,12)=ref ResourceAlias->Region(0,12)
+vb0=ref ResourceOverlap
+drawindexed=3,0,0
 [ResourceFile]
 filename=lazy.buf
 stride=4
@@ -186,4 +200,9 @@ $broken=PoolRecursive->Size
     CHECK(get("miss")==-1 && get("hit")==0 && get("ordinary")==-2 && get("pipeline")==-3);
     in.hash=0x1234567b;
     CHECK(vm.execute(in).failed);
+    in.hash=0x1234567c;
+    const auto overlap=vm.execute(in);
+    CHECK(!overlap.failed && overlap.draws.size()==1);
+    auto window=overlap.draws.front().slots.vb[0].read();
+    CHECK(window.size()==8192 && !std::memcmp(window.data(),"abcdabcdefghijkl",16));
 }

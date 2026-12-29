@@ -33,10 +33,24 @@ void Data::dimensions() {
     if (!layers) layers=1;
     if (format.empty()) format="dxgi"+std::to_string(info.dxgi);
 }
+static uint64_t file_bucket(const Bytes &bytes) {
+    const auto sample=region_sample(bytes.data(),bytes.size());
+    return (uint64_t(bytes.size())<<32)|crc32c(sample.data(),sample.size());
+}
+
+void FileBuffers::forget(const std::shared_ptr<Bytes> &bytes) {
+    if (bytes->size()<4096) return;
+    auto [it,end]=buckets.equal_range(file_bucket(*bytes));
+    while (it!=end) {
+        auto value=it->second.lock();
+        if (!value || value==bytes) it=buckets.erase(it);
+        else ++it;
+    }
+}
+
 void FileBuffers::share(std::shared_ptr<Bytes> &bytes) {
     if (bytes->size()<4096) return;
-    const auto sample=region_sample(bytes->data(),bytes->size());
-    const auto key=(uint64_t(bytes->size())<<32)|crc32c(sample.data(),sample.size());
+    const auto key=file_bucket(*bytes);
     auto [it,end]=buckets.equal_range(key);
     while (it!=end) {
         auto original=it->second.lock();
@@ -109,10 +123,11 @@ std::span<unsigned char> View::write() const {
     const auto n=read().size();
     if (!n) return {};
     data->before_write();
-    // A weak lookup can reacquire a file's bytes while the caller still
-    // holds the returned writable span. Detach even the last such reader.
-    if (data->fileBuffers || data->bytes.use_count()>1)
-        data->bytes=std::make_shared<Bytes>(*data->bytes);
+    // A self-referencing Region can already hold a read span into the last
+    // owner. Unpublish its bytes before writing instead of invalidating that
+    // span. With other owners the old allocation stays alive as usual.
+    if (data->bytes.use_count()>1) data->bytes=std::make_shared<Bytes>(*data->bytes);
+    else if (data->fileBuffers) data->fileBuffers->forget(data->bytes);
     data->fileBuffers.reset();
     return {data->bytes->data()+offset,n};
 }
@@ -192,6 +207,7 @@ View View::copy() const {
     }
     if (src.size()!=data->bytes->size()) return copy(std::make_shared<Bytes>(src.begin(),src.end()));
     auto result=copy(data->bytes);
+    result.data->fileBuffers=data->fileBuffers;
     result.data->zeroFrom=data->zeroFrom;
     result.data->content=data->content;
     return result;
