@@ -74,6 +74,42 @@ void Compiler::load_pool(const Section &s) {
     if (!p.sizeExpr) p.sizeExpr=program.expr({Code::Num,0,0,0,1.f});
 }
 
+static void load_filter(Program &program,const Section &section,Id id) {
+    auto &entry=program.filters[id];
+    TextureFilter::Metadata data;
+    auto invalid=[&](const string &key) {
+        entry={};
+        ++program.stats.invalid;
+        ++program.failures["invalid "+key+" in "+section.name];
+    };
+    for (const auto &line:section.lines) {
+        auto [key,value]=pair_of(lower(line));
+        if (key=="match_format") {
+            take(value,"dxgi_format_");
+            data.format=format_code(value);
+            if (!data.format || data.format>=program.stats.differenceFormats.size()) return invalid(key);
+        } else if (key=="match_dhash") {
+            take(value,"0x");
+            const auto end=value.data()+value.size();
+            const auto parsed=std::from_chars(value.data(),end,data.difference,16);
+            if (value.size()>16 || parsed.ec!=std::errc{} || parsed.ptr!=end) return invalid(key);
+            data.hasDifference=true;
+        } else if (key=="match_confidence") {
+            const auto end=value.data()+value.size();
+            const auto parsed=std::from_chars(value.data(),end,data.confidence);
+            if (parsed.ec!=std::errc{} || parsed.ptr!=end || !std::isfinite(data.confidence)) return invalid(key);
+            data.confidence=std::clamp(data.confidence,0.f,1.f);
+        } else if (key.starts_with("match_") || value.size()) return invalid(key);
+        else continue;
+        data.configured=true;
+    }
+    entry.values=data;
+    if (data.hasDifference) {
+        if (data.format) program.stats.differenceFormats.set(data.format);
+        else program.stats.differenceFormats.set();
+    }
+}
+
 void Compiler::load_override(const Section &s,Id key,const fs::path &dir) {
     u32 hash=0;
     bool explicitHash=false;
@@ -204,6 +240,7 @@ void Compiler::load_file(const File &f) {
         }
         if (s.name.starts_with("resource")) { load_resource(s,f.dir); continue; }
         if (s.name.starts_with("pool")) { load_pool(s); continue; }
+        if (s.name.starts_with("filter")) {load_filter(program,s,resolve(s.name));continue;}
         const auto key=program.intern("#section"+std::to_string(program.stats.sections));
         if (s.name.starts_with("key") || s.name.starts_with("preset")) { load_key(s,key,f.dir); continue; }
         if (s.name.starts_with("shaderoverride")) {load_shader_override(s,key,f.dir);continue;}

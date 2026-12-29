@@ -153,8 +153,7 @@ void Machine::run(Id id,unsigned depth) {
         case Op::Call: {
             const auto kind=program.symbols[i.a].kind;
             if (kind==Name::SaveTextures) {
-                snapshots.emplace_back();
-                slots.ps.each([&](u32 slot,const View &v){snapshots.push_back({slot,v});});
+                snapshot_textures();
                 break;
             }
             if (kind==Name::RestoreTextures) {
@@ -162,7 +161,7 @@ void Machine::run(Id id,unsigned depth) {
                 slots.ps.clear();
                 while (snapshots.back().slot<slots.ps.size()) {
                     auto &saved=snapshots.back();
-                    slots.ps[saved.slot]=std::move(saved.view);
+                    if (!saved.sampled) slots.ps[saved.slot]=std::move(saved.view);
                     snapshots.pop_back();
                 }
                 snapshots.pop_back();
@@ -200,6 +199,8 @@ void Machine::run(Id id,unsigned depth) {
             break;
         }
         case Op::Bind: bind(program.transfers[i.a]);break;
+        case Op::FilterAssign: filter_assign(i);break;
+        case Op::FilterSlots: filter_slots(program.transfers[i.a]);break;
         case Op::BindBackBuffer:
             // Present owns the actual swapchain image. Make o0 visible to
             // conditionals without fabricating a readable texture.

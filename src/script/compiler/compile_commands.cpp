@@ -207,6 +207,11 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 code.push_back({Op::Store,resolve(p[0]),resolve(p[1]),expression(p[2])});
             } else if (key=="clear") {
                 code.push_back(clear_command(std::move(value),section.name=="present"));
+            } else if (key.starts_with("filter")) {
+                const auto flags=copy_options(value);
+                if ((!value.starts_with("filter") && value!="null") || flags.description || flags.unlessNull ||
+                    (flags.copy && flags.reference)) throw Fault{"filter assignment"};
+                code.push_back({Op::FilterAssign,resolve(key),resolve(value),u32(flags.copy)});
             } else if (key.starts_with("commandlist") || (key.starts_with("pool") && key.find('[')==string::npos)) {
                 if (!take(value,"ref ")) take(value,"reference ");
                 code.push_back({Op::Alias,resolve(key),resolve(value)});
@@ -262,6 +267,17 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                     value="ref "+value;
                 }
                 auto [copy,description,reference,unlessNull]=copy_options(value);
+                if (key.starts_with("ps-t[") && key.ends_with(']')) {
+                    auto filter=trim(SV(key).substr(5,key.size()-6));
+                    if (filter.starts_with("filter")) {
+                        auto src=address(value,true);
+                        if (src.last || src.offset || description || (copy && reference)) throw Fault{"filter source"};
+                        program.transfers.push_back({{resolve(filter)},src,copy,false,unlessNull});
+                        code.push_back({Op::FilterSlots,Id(program.transfers.size()-1)});
+                        program.stats.textureFiltering=true;
+                        continue;
+                    }
+                }
                 auto dst=address(key,true),src=address(value,true);
                 const bool pool=key.starts_with("pool");
                 if (dst.last || src.last) {

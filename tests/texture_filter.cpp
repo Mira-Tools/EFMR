@@ -50,4 +50,99 @@ int main() {
     CHECK(file_difference(mods/"a.dds",0)==hashA && !file_difference(mods/"a.dds",87));
     dds(mods/"b.dds",b);
     CHECK(file_difference(mods/"b.dds",28)==hashB);
+    std::ofstream(mods/"test.ini")<<R"(namespace=filters
+[FilterEmpty]
+[FilterProxy]
+[FilterA]
+match_format=DXGI_FORMAT_R8G8B8A8_UNORM
+match_dhash=1042084108210420
+match_confidence=1
+[FilterNear]
+match_format=R8G8B8A8_UNORM
+match_dhash=0x1042084108210421
+match_confidence=.984375
+[FilterB]
+match_dhash=8891112222444888
+[ResourceA]
+filename=a.dds
+[ResourceB]
+filename=b.dds
+[TextureOverrideMatch]
+hash=12345678
+match_index_count=3
+$empty=@FilterEmpty
+FilterProxy=ref FilterA
+$alias=@FilterProxy === @FilterA
+$format=FilterProxy->Format
+$confidence=FilterProxy->Confidence
+$file=ResourceA->HammingDistance(FilterProxy)
+$bound=ps-t2->HammingDistance(FilterB)
+$unavailable=ps-t5->HammingDistance(FilterB)
+$missing=ps-t7->HammingDistance(FilterB)
+FilterProxy=null
+$reset=@FilterProxy
+FilterProxy=copy FilterA
+$copy=@FilterProxy !== @FilterA && FilterProxy->Format == 28
+run=SnapshotInitialTextures
+ps-t[FilterNear]=ref ResourceB
+drawindexed=3,0,0
+ps-t[FilterProxy]=ref ResourceA
+ps-t[FilterNear]=ref ResourceB
+drawindexed=3,3,0
+run=RestoreInitialTextures
+drawindexed=3,6,0
+handling=skip
+[TextureOverrideFail]
+hash=12345679
+match_index_count=3
+FilterProxy=copy FilterB
+run=CommandListMissing
+[TextureOverrideRecover]
+hash=1234567a
+match_index_count=3
+handling=skip
+ps-t[FilterProxy]=ResourceA
+drawindexed=3,0,0
+)";
+    Scripts vm;
+    vm.load(mods);
+    CHECK(vm.stats().textureFiltering && !vm.stats().invalid);
+    Input input{0x12345678,3};
+    input.pixelViews=6;
+    input.resolve=[&](std::string_view name) {
+        if (name.size()!=5 || !name.starts_with("ps-t") || name[4]<'1' || name[4]>'5') return View{};
+        const unsigned i=name[4]-'0';
+        View v{std::make_shared<Data>()};
+        v.original=DrawSlots::source_slot(DrawSlots::PixelViews,i);
+        v.data->image=true;v.data->width=9;v.data->height=8;
+        v.data->format=i==4?"dxgi87":"dxgi28";
+        v.data->imageDifference=i==2?hashB:hashA;
+        v.data->differenceFormat=i==5?0:i==4?87:28;
+        return v;
+    };
+    auto result=vm.execute(input);
+    if (result.failed) std::cerr<<result.reason<<'\n';
+    CHECK(result.skip && !result.failed && result.draws.size()==3);
+    CHECK(!vm.value("$\\filters\\empty") && !vm.value("$\\filters\\reset"));
+    CHECK(vm.value("$\\filters\\alias")==1 && vm.value("$\\filters\\copy")==1);
+    CHECK(vm.value("$\\filters\\format")==28 && vm.value("$\\filters\\confidence")==1);
+    CHECK(!vm.value("$\\filters\\file") && !vm.value("$\\filters\\bound"));
+    CHECK(vm.value("$\\filters\\missing")==-2 && vm.value("$\\filters\\unavailable")==-1);
+    auto file=[](const Packet &packet,unsigned slot) {
+        const auto &view=packet.slots.get(DrawSlots::PixelViews,slot);
+        return view.data?view.data->file.filename():std::filesystem::path{};
+    };
+    for (unsigned slot:{1,3}) {
+        CHECK(file(result.draws[0],slot)=="b.dds" && file(result.draws[1],slot)=="a.dds");
+        CHECK(file(result.draws[2],slot).empty());
+    }
+    for (unsigned slot:{0,2,4,5}) CHECK(file(result.draws[0],slot).empty() && file(result.draws[1],slot).empty());
+    input.hash=0x12345679;
+    CHECK(vm.execute(input).failed);
+    input.hash=0x1234567a;
+    auto recovered=vm.execute(input);
+    CHECK(!recovered.failed && recovered.draws.size()==1 && file(recovered.draws[0],3)=="a.dds");
+    std::ofstream(mods/"test.ini")<<"[FilterEmpty]\n[FilterBroken]\nmatch_dhash=xyz\n";
+    vm.load(mods);
+    CHECK(vm.stats().invalid==1 && !vm.stats().textureFiltering);
 }

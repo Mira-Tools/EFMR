@@ -31,7 +31,7 @@ enum class Op : unsigned char {
     ActiveTexture, ActiveParameter, ImportSkeleton, RequirePose, Shape, Proportions, NoFade, Translucent, Preset,
     Abort, ResetLimit, CheckRange, FillPool, CaptureOrOpaque, BindBackBuffer, IdentityQuery,
     DrawIndirect, RenderIndirect, DispatchIndirect, Palette, NativeTranslucent, FollowAnchor, Follow,
-    BranchInstances
+    BranchInstances, FilterAssign, FilterSlots
 };
 struct Instruction {
     Op op;
@@ -87,6 +87,15 @@ struct Shape {
     std::optional<Quantized> quantized;
 };
 struct Transfer { Address to,from; bool copy{},description{},unlessNull{}; };
+struct TextureFilter {
+    struct Metadata {
+        uint64_t difference{};
+        u32 format{};
+        float confidence=.75f;
+        bool configured{},hasDifference{};
+    };
+    Metadata values,previous;
+};
 struct Iteration {u32 count{},input{},output{},instructions{};};
 struct FrameLimit {
     u32 maximum{},frame{},used{};
@@ -251,6 +260,7 @@ struct Program {
     std::vector<Id> constants,afterConstants,present,post;
     std::vector<std::pair<Id,unsigned>> legacyUidFlags;
     std::unordered_map<Id,Decl> declarations;
+    std::unordered_map<Id,TextureFilter> filters;
     std::unordered_map<Id,Pool> pools;
     std::unordered_map<u32,std::vector<Trigger>> triggers;
     // Format-only filters can be numerous. Only actual commands need a

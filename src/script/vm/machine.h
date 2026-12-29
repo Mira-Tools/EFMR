@@ -151,8 +151,17 @@ struct Machine {
     std::shared_ptr<const GraphicsPass> active_graphics(const GraphicsPass &pass,const DrawSlots &bindings);
     // One marker per snapshot, followed by the touched pixel slots. An empty
     // snapshot must still undo bindings introduced by a nested command.
-    struct SavedTexture { u32 slot=SlotTable<128>::size(); View view; };
+    struct SavedTexture {
+        uint16_t slot=SlotTable<128>::size();
+        uint8_t best=65;
+        bool sampled{}; // Lazy game view for a filter, never a slot to restore.
+        View view;
+    };
     std::vector<SavedTexture> snapshots;
+    void snapshot_textures();
+    void filter_slots(const Transfer &transfer);
+    void filter_assign(const Instruction &instruction);
+    float filter_distance(const View &view,Id id);
     bool computeTouched{};
     Compute cs;
     // Operands of the native head and height commands. Constructing all of a

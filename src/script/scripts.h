@@ -2,6 +2,7 @@
 #include "efmi/resources.h"
 #include "efmi/shader_rule.h"
 #include "options.h"
+#include <bitset>
 
 namespace ef {
 namespace rig {struct PoseLinks;}
@@ -125,6 +126,8 @@ struct Statistics {
     bool opaqueTranslucency{};
     bool nativeTranslucency{};
     bool cursorShowing{},cursorHotspot{};
+    bool textureFiltering{};
+    std::bitset<128> differenceFormats;
     uint64_t skeletonImports{},skeletonReuses{},skeletonFallbacks{};
     uint64_t poseKeeps{};
     uint64_t identityOriginal{},identityAmbiguous{},identityRecycled{};

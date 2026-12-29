@@ -134,6 +134,11 @@ struct Compiler::Parser {
         const bool property=poolIndex || eat("->");
         if (property || s.starts_with('(')) {
             const auto method=property?compiler.program.intern(poolIndex?"index":name()):Id(function_of(n));
+            if (property && compiler.program.symbols[method].name=="hammingdistance") {
+                compiler.program.stats.textureFiltering=true;
+                // Explicit distance queries can compare any two formats.
+                compiler.program.stats.differenceFormats.set();
+            }
             std::array<Id,5> a{};
             if (eat("(") && !eat(")")) {
                 size_t i=0;

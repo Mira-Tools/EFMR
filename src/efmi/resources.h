@@ -52,6 +52,7 @@ struct Data {
     std::function<bool(ImagePixels *)> gamePixels;
     std::function<float()> filterLookup;
     u32 identity{},imageHash{};
+    uint64_t imageDifference{};
     uint64_t imageViewSerial{};
     uint64_t texelViewSerial{};
     uint64_t bufferSerial{},bindingOffset{},bindingLength{};
@@ -75,6 +76,8 @@ struct Data {
     // Mapped reads come from the game's own allocation, never from bytes
     // that belong to a single recording.
     bool gameMemory{};
+    // Zero means no comparison data. Zero itself is a valid dHash.
+    uint8_t differenceFormat{};
     bool load();
     void dimensions();
     void before_write();

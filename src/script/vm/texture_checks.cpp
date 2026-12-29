@@ -1,4 +1,5 @@
 #include "machine.h"
+#include "efmi/texture_difference.h"
 #include <algorithm>
 
 namespace ef::script {
@@ -30,6 +31,95 @@ u32 checked_format(const View &v) {
     const SV name=v.data->format;
     return name.starts_with("dxgi")?u32(number(name.substr(4),0)):format_code(name);
 }
+
+std::optional<uint64_t> difference(const View &v,u32 format) {
+    if (!format || format>=128 || !v.data || !v.data->image) return {};
+    auto &d=*v.data;
+    if (d.differenceFormat==format) return d.imageDifference;
+    if (d.file.empty() || d.revision || d.texture || d.differenceFormat==255) return {};
+    const auto bits=file_difference(d.file,format);
+    if (bits) {
+        d.imageDifference=*bits;
+        d.differenceFormat=uint8_t(format);
+    } else if (!v.viewFormat) d.differenceFormat=255;
+    return bits;
+}
+}
+
+float Machine::filter_distance(const View &value,Id id) {
+    if (!value.data) return -2;
+    const auto rule=program.filters.find(target(id));
+    if (rule==program.filters.end() || !rule->second.values.hasDifference) return -1;
+    const auto bits=difference(value,checked_format(value));
+    if (!bits) return -1;
+    return float(difference_distance(*bits,rule->second.values.difference));
+}
+
+void Machine::filter_assign(const Instruction &i) {
+    auto dst=program.filters.find(i.a);
+    if (dst==program.filters.end() || (i.b && !program.filters.contains(i.b))) throw Fault{"unknown filter"};
+    const auto source=target(i.b);
+    if (source==i.a) return; // Ignore cyclic proxy updates.
+    auto &symbol=program.symbols[i.a];
+    if (!symbol.savedValue) dst->second.previous=dst->second.values;
+    remember_value(i.a);
+    if (i.c && i.b) dst->second.values=program.filters.at(i.b).values;
+    else symbol.alias=source; // null drops the proxy and reveals its own metadata.
+}
+
+void Machine::snapshot_textures() {
+    snapshots.emplace_back();
+    slots.ps.each([&](u32 slot,const View &v){snapshots.push_back({uint16_t(slot),65,false,v});});
+}
+
+void Machine::filter_slots(const Transfer &transfer) {
+    const auto rule=program.filters.find(target(transfer.to.name));
+    if (rule==program.filters.end()) throw Fault{"unknown slot filter"};
+    const auto &match=rule->second.values;
+    if (!match.hasDifference) return;
+    if (snapshots.empty()) snapshot_textures();
+    size_t marker=snapshots.size()-1;
+    while (snapshots[marker].slot<slots.ps.size()) --marker;
+    // A snapshot normally saves only touched bindings. Resolve untouched
+    // game slots once, and never restore them as explicit overrides.
+    if (!snapshots[marker].sampled && input && input->resolve) {
+        snapshots[marker].sampled=true;
+        std::bitset<128> seen;
+        for (size_t i=marker+1;i<snapshots.size();++i) seen.set(snapshots[i].slot);
+        for (u32 i=0;i<std::min<u32>(input->pixelViews,slots.ps.size());++i) {
+            if (seen[i]) continue;
+            auto original=input->resolve("ps-t"+std::to_string(i));
+            if (original.data && original.data->image)
+                snapshots.push_back({uint16_t(i),65,true,std::move(original)});
+        }
+    }
+    // Choose all ties for the nearest original image. A later filter
+    // may replace an earlier one only at an equal or smaller distance.
+    std::array<uint8_t,128> distances;
+    distances.fill(65);
+    unsigned best=65;
+    for (size_t i=marker+1;i<snapshots.size();++i) {
+        auto &s=snapshots[i];
+        const auto format=checked_format(s.view);
+        if (match.format && format!=match.format) continue;
+        auto bits=difference(s.view,format);
+        if (!bits) continue;
+        const auto distance=difference_distance(*bits,match.difference);
+        distances[s.slot]=uint8_t(distance);
+        best=std::min(best,distance);
+    }
+    if (best>unsigned((1.f-match.confidence)*64.f)) return;
+    auto value=original_view(transfer.from);
+    if (!value.data) {
+        if (transfer.from.name || transfer.unlessNull) return;
+        value.original=-2;
+    } else if (!value.data->image) return;
+    for (size_t i=marker+1;i<snapshots.size();++i) {
+        auto &s=snapshots[i];
+        if (distances[s.slot]!=best || best>s.best) continue;
+        s.best=uint8_t(best);
+        slots.ps[s.slot]=transfer.copy && value.data?value.copy():value;
+    }
 }
 
 // Resolve a checked slot only when needed. The caller owns the target,

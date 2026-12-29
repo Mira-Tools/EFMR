@@ -40,6 +40,10 @@ void Machine::finish_values(bool failed) {
         if (failed) {
             s.val=previous.value;
             s.alias=previous.alias;
+            if (s.kind==Name::Filter) {
+                auto &filter=program.filters.at(previous.id);
+                filter.values=filter.previous;
+            }
             if (s.persist && !previous.dirty) changedValues.erase(previous.id);
         }
     }

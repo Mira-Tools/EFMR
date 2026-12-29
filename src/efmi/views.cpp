@@ -97,6 +97,7 @@ std::span<const unsigned char> InstanceWindow::read(const View &v) {
 
 void Data::before_write() {
     imageHash=0;
+    differenceFormat=0;
     content=0;
     zeroFrom=SIZE_MAX;
     recorded.reset();

@@ -14,7 +14,7 @@ enum class Name : unsigned char {
     Other, Scalar, Parameter, Resource, Palette, PoseConfig, Material, This,
     Indices, Vertices, VertexConstants, PixelConstants, VertexViews, PixelViews, Output, Depth,
     ComputeViews, ComputeOutputs, ComputeConstants, ComputeOther,
-    CommandList, SaveTextures, RestoreTextures, UnbindTargets,
+    CommandList, SaveTextures, RestoreTextures, UnbindTargets, Filter,
     SlotArray, // A register family without its index, such as ps-t in ps-t[$n].
     DrawType, SourceDrawType, DrawNumber, FrameNumber,
     VertexCount, IndexCount, FirstIndex, FirstVertex, InstanceCount, FirstInstance
@@ -37,6 +37,7 @@ inline NameClass classify(SV n) {
     for (SV family:{"vb","vs-cb","ps-cb","cs-cb","cs-u"}) if (n==family) return {Name::SlotArray,16};
     if (n=="o") return {Name::SlotArray,8};
     if (n.starts_with("commandlist")) return {Name::CommandList};
+    if (n.starts_with("filter\\")) return {Name::Filter};
     if (n=="snapshotinitialtextures") return {Name::SaveTextures};
     if (n=="restoreinitialtextures") return {Name::RestoreTextures};
     if (n=="builtincommandlistunbindallrendertargets") return {Name::UnbindTargets};

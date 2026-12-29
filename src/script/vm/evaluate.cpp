@@ -187,6 +187,19 @@ float Machine::query(const Expr &e) {
     }
     auto &method=program.symbols[e.b].name;
     if (n=="vs" || n=="ps") return shader_query(*this,n,method,a[0]);
+    if (program.symbols[e.a].kind==Name::Filter) {
+        const auto rule=program.filters.find(target(e.a));
+        if (rule==program.filters.end()) return -1;
+        if (method=="format") return float(rule->second.values.format);
+        if (method=="confidence") return rule->second.values.confidence;
+        throw Fault{"filter property"};
+    }
+    if (method=="hammingdistance") {
+        const auto &arg=program.exprs.at(a[0]);
+        if (!a[0] || a[1] || arg.op!=Code::Value || program.symbols[arg.a].kind!=Name::Filter)
+            throw Fault{"expected HammingDistance(filter)"};
+        return filter_distance(view(e.a,Id(e.value)),arg.a);
+    }
     if (method=="index" || (method=="size" && !e.value && n.starts_with("pool"))) {
         const bool current=program.symbols[e.a].kind==Name::This && checkedTexture.id;
         if (current && checkedTexture.element) return float(*checkedTexture.element);
@@ -337,6 +350,12 @@ float Machine::evaluate(const Expr &e) {
     case Code::Or: return eval(e.a) || eval(e.b);
     case Code::Value: return read(e.a);
     case Code::Identity: {
+        if (program.symbols[e.a].kind==Name::Filter) {
+            const auto id=target(e.a);
+            auto rule=program.filters.find(id);
+            return rule!=program.filters.end() && rule->second.values.configured?
+                std::bit_cast<float>(0x50000000u+id):0.f;
+        }
         if (program.symbols[e.a].kind==Name::CommandList) return target(e.a)!=e.a || (program.lists.contains(e.a) && !program.lists.at(e.a).code.empty());
         if (!e.b && program.symbols[e.a].name.starts_with("pool")) {
             const auto id=target(e.a);
