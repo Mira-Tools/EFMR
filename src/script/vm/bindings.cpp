@@ -18,7 +18,7 @@ View &Machine::view(Id id,Id index,Access access) {
     const bool assign=access!=Access::Read;
     id=target(id);
     auto &symbol=program.symbols[id];
-    if (!id) return symbol.resource;
+    if (!id) return symbol.resource();
     switch (symbol.kind) {
     case Name::Palette:
         if (assign || !input || !palette) throw Fault{"missing native palette"};
@@ -42,15 +42,15 @@ View &Machine::view(Id id,Id index,Access access) {
     switch (symbol.kind) {
     case Name::Resource:
         if (!symbol.assigned) init_view(id);
-        return symbol.resource;
+        return symbol.resource();
     case Name::This:
-        if (!checkedTexture.id) return symbol.resource;
+        if (!checkedTexture.id) return symbol.resource();
         if (checkedTexture.element) return pool_item(checkedTexture.id,*checkedTexture.element);
         return view(checkedTexture.id,0,access);
     case Name::ComputeViews: computeTouched=true;return cs.inputs[i];
     case Name::ComputeOutputs: computeTouched=true;return cs.uav[i];
     case Name::ComputeConstants: computeTouched=true;return cs.cb[i];
-    case Name::ComputeOther: computeTouched=true;return symbol.resource;
+    case Name::ComputeOther: computeTouched=true;return symbol.resource();
     case Name::Indices: result=&slots.ib;break;
     case Name::Vertices: result=&slots.vb[i];break;
     case Name::VertexConstants: result=&slots.vsCB[i];break;
@@ -58,7 +58,7 @@ View &Machine::view(Id id,Id index,Access access) {
     case Name::VertexViews: result=&slots.vs[i];break;
     case Name::PixelViews: result=&slots.ps[i];break;
     case Name::Output: case Name::Depth: result=&targets[i];break;
-    default: return symbol.resource;
+    default: return symbol.resource();
     }
     // A whole-slot assignment overwrites the old game view immediately.
     // Region writes and reads still need the currently bound resource.
@@ -104,7 +104,7 @@ void Machine::bind(const Transfer &transfer) {
     if (!transfer.from.name && !to.index && !to.offset) {
         auto &s=program.symbols[to.name];
         if (s.kind==Name::Resource && s.assigned && !s.alias) {
-            if (!transfer.unlessNull) assign_binding(to.name,s.resource,View{nullptr,0,0,-2});
+            if (!transfer.unlessNull) assign_binding(to.name,s.resource(),View{nullptr,0,0,-2});
             return;
         }
     }
@@ -191,7 +191,7 @@ void Machine::assign(const Transfer &transfer,View value,std::optional<int> elem
         program.symbols[to.name].name.starts_with("vb")) && program.symbols[transfer.from.name].kind==Name::Resource &&
         !program.declarations.contains(transfer.from.name)) throw Fault{"unknown geometry resource"};
     View &dst=element?pool_item(to.name,*element):view(to.name,to.index,to.offset?Access::Update:Access::Replace);
-    if (&dst==&program.symbols[none].resource) return;
+    if (&dst==program.symbols[none].binding.get()) return;
     // REF aliases storage, but each declared resource may have its
     // own interpretation of those bytes, including a sampled sRGB view
     // or a differently formatted texel buffer over the same window.
@@ -227,7 +227,7 @@ void Machine::assign(const Transfer &transfer,View value,std::optional<int> elem
 void Machine::assign_binding(Id id,View &dst,View value) {
     if (out) {
         auto &s=program.symbols[target(id)];
-        if (&s.resource==&dst && !s.savedBinding) {
+        if (s.binding.get()==&dst && !s.savedBinding) {
             savedBindings.push_back({&s,std::move(dst),s.assigned});
             s.savedBinding=true;
         }

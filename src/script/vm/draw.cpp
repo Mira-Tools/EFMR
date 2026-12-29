@@ -61,7 +61,7 @@ void Machine::finish_draw(bool failed) {
         auto &s=*previous.symbol;
         s.savedBinding=false;
         if (failed) {
-            s.resource=std::move(previous.view);
+            s.resource()=std::move(previous.view);
             s.assigned=previous.assigned;
         }
     }

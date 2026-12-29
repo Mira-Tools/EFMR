@@ -103,7 +103,7 @@ void Machine::clear_resource(const ClearCommand &c) {
     };
     if (!a.last) {
         auto &dest=view(a.name,a.index);
-        if (&dest==&program.symbols[none].resource) return;
+        if (&dest==program.symbols[none].binding.get()) return;
         if (dest.data && dest.data->image) {
             if (a.offset || c.integer || c.stencil || c.depth) throw Fault{"unsupported image clear"};
             if (!out) {

@@ -139,6 +139,6 @@ void Machine::init_view(Id id) {
         data->bytes=std::make_shared<Bytes>(bytes);
         data->zeroFrom=0;
     }
-    s.resource={std::move(data)};
+    s.resource()={std::move(data)};
 }
 } // namespace ef::script

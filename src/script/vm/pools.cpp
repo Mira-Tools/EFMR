@@ -9,7 +9,7 @@ View &Machine::pool_item(Id id,int n) {
     auto &items=program.pools[id].resources;
     if (!items.contains(n) && program.declarations.contains(id) && program.declarations[id].array) {
         init_view(id);
-        items[n]=std::move(program.symbols[id].resource);
+        items[n]=std::move(program.symbols[id].resource());
     }
     return items[n];
 }

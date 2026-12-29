@@ -62,25 +62,31 @@ inline NameClass classify(SV n) {
     return {n.starts_with("cs-")?Name::ComputeOther:Name::Other};
 }
 
-// The fields that every instruction reads share the first cache line.
+// Most names are scalars or code, not resources. Keep one cache line per
+// symbol and allocate a stable binding only on the first actual view access.
 struct alignas(64) Symbol {
-    float val{};
+    float val{},persistBase{};
     Id alias{};
     uint16_t slot{};
     Name kind{};
-    bool assigned{},persist{};
-    bool savedValue{},savedBinding{},passId{},hasDefault{};
-    View resource;
-    // The command list of this name, once it has run.
+    bool assigned:1{},persist:1{},savedValue:1{},savedBinding:1{},passId:1{},hasDefault:1{};
+    std::unique_ptr<View> binding;
     List *list{};
     string name;
-    float persistBase{};
+    View &resource() {
+        if (!binding) binding=std::make_unique<View>();
+        return *binding;
+    }
     Symbol()=default;
     explicit Symbol(string n):name(std::move(n)) {
         const auto type=classify(name);
         kind=type.kind;slot=type.slot;
     }
 };
+
+#if defined(_MSC_VER) && !defined(_DEBUG)
+static_assert(sizeof(Symbol)==64);
+#endif
 
 // Addresses stay valid while names are added.
 class Symbols {
