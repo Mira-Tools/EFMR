@@ -41,7 +41,7 @@ bool matches(const Interface &s,const VertexSignature &pattern) {
 CrossIBVertex cross_ib_vertex(const Interface &s) {
     using enum CrossIBVertex;
     if (s.stage!=VK_SHADER_STAGE_VERTEX_BIT || !s.position || !s.instanceIndex ||
-        s.complexIO || s.cb.size()!=4 || s.t.size()!=1) return None;
+        s.complexIO || s.cb.size()!=4 || s.t.empty() || s.t.size()>2) return None;
     const auto &t=s.t.front();
     if (!t.readOnly || t.stride!=16 || t.type!=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ||
         t.descriptors!=1) return None;
@@ -71,6 +71,17 @@ CrossIBVertex cross_ib_vertex(const Interface &s) {
     auto io=[&](std::string_view inputs,std::string_view outputs,unsigned paired=0) {
         return s.pairedUV==paired && formats(s.inputFormat,inputs) && formats(s.outputFormat,outputs);
     };
+    if (s.t.size()==2) {
+        const auto &extra=s.t[1];
+        if (block(1,20,false) && block(2,4091,true) && block(3,14,false) &&
+            io("32342244i","2334233u",4) && extra.float2D() && extra.descriptors==1 &&
+            (extra.type==VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+             (extra.type==VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE &&
+              std::count_if(s.bindings.begin(),s.bindings.end(),[](const auto &r) {
+                  return r.type==VK_DESCRIPTOR_TYPE_SAMPLER && r.descriptors==1;
+              })==1))) return TexturedPrepass;
+        return None;
+    }
     if (block(1,4091,true) && block(2,4,false) && block(3,11,false)) {
         if (io("32344i","23333u")) return Pose;
         if (io("323244i","233233u",3)) return PairedPose;
@@ -83,7 +94,9 @@ CrossIBVertex cross_ib_vertex(const Interface &s) {
         if (io("323443344i","233433343u")) return WideMaterial;
         if (io("3234244i","2334233u",4)) return PairedPrepass;
         if (io("323424334i","233423333u",4)) return PairedMaterial;
+        if (io("3234243344i","2334233343u",4)) return PairedWideMaterial;
     }
+    if (block(3,16,false) && io("32342244i","2334233u",4)) return PairedOutline;
     if (io("3234244i","233433u")) {
         if (block(3,14,false)) return Prepass;
         if (block(3,16,false)) return Outline;

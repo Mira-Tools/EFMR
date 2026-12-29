@@ -21,6 +21,9 @@ static CrossIBVertex legacy_interface(uint64_t hash) {
     case 0xd657fd46ea491719ull:return PairedPose;
     case 0x42dd9f741023c301ull:return PairedPrepass;
     case 0x782ce44386acac15ull:return PairedMaterial;
+    case 0x89128ef0a1fae997ull:return TexturedPrepass;
+    case 0x5917c7d5faf324eeull:return PairedWideMaterial;
+    case 0x8303d433a3418033ull:return PairedOutline;
     default:return None;
     }
 }

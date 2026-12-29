@@ -13,6 +13,7 @@
 #include "vulkan/draw/graphics_cache.h"
 #include "reload_report.h"
 #include "scene_report.h"
+#include "crossib_report.h"
 #include "text_report.h"
 #include "brow_report.h"
 struct Probe {
@@ -91,7 +92,8 @@ int wmain(int argc, wchar_t **argv) {
     const auto mode=argc>=3?std::wstring_view(argv[2]):std::wstring_view{};
     const bool scene=mode==L"--scene-probe";
     const bool cached=mode==L"--cache-probe";
-    if (argc<2 || (scene?argc<4:cached?argc!=4:argc>3) || !std::filesystem::is_directory(argv[1])) {
+    const bool cross=mode==L"--crossib-probe";
+    if (argc<2 || (scene?argc<4:(cached || cross)?argc!=4:argc>3) || !std::filesystem::is_directory(argv[1])) {
         std::cerr << "Supply the path to an EFMI Mods directory.\n";
         return 2;
     }
@@ -119,11 +121,12 @@ int wmain(int argc, wchar_t **argv) {
         return 0;
     }
 #ifdef EF_GPU_TEST
-    if (cached || mode==L"--reload-probe" || mode==L"--text-probe" || mode==L"--brow-probe" || scene) {
+    if (cross || cached || mode==L"--reload-probe" || mode==L"--text-probe" || mode==L"--brow-probe" || scene) {
         Probe probe;
         if (!probe.start(cached?std::filesystem::absolute(argv[3]):std::filesystem::path{})) return 3;
         if (mode==L"--text-probe") return ef::audit::text_report(argv[1],probe.kernels);
         if (mode==L"--brow-probe") return ef::audit::brow_report(argv[1],probe.kernels);
+        if (cross) return ef::audit::cross_report(argv[1],probe.kernels,argv[3]);
         if (scene) return ef::audit::scene_report(argv[1],probe.kernels,{argv+3,size_t(argc-3)});
         return ef::audit::reload_report(argv[1],probe.kernels);
     }
@@ -131,7 +134,7 @@ int wmain(int argc, wchar_t **argv) {
     const bool shadow=mode==L"--shadow-probe";
     const bool inspect=shadow || mode==L"--material-probe";
 #ifndef EF_GPU_TEST
-    if (cached || inspect || scene || mode==L"--text-probe" || mode==L"--brow-probe" || mode==L"--warm-probe" || mode==L"--gpu-probe" || mode==L"--reload-probe") {
+    if (cross || cached || inspect || scene || mode==L"--text-probe" || mode==L"--brow-probe" || mode==L"--warm-probe" || mode==L"--gpu-probe" || mode==L"--reload-probe") {
         std::cerr<<"Build ef_audit with EF_GPU_TEST=ON for GPU replay.\n";
         return 3;
     }

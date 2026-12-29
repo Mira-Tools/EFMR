@@ -23,6 +23,14 @@ A fragment group with explicit `SpirvPattern` sections uses those sections in or
 
 For direct 2D samples the compiler tracks which original components reach reads and output stores. Overwriting a lane removes it from later uses while preserving earlier reads. Multiplication and interpolation can forward channels from one sample. Branches must agree on both the sample and the surviving lanes. An unresolved consumer or an ambiguous combination of samples blocks a first-sample decision.
 
+## Legacy vertex filters
+
+For a legacy ShaderOverride, `hash_vulkan` can provide the exact 16-digit SPIR-V identifier in the same INI as the DXBC `hash`. The Vulkan value takes priority. There is no general hash conversion between APIs.
+
+Some CrossIB scripts use a set of known DXBC identifiers only to publish scalar values. For these, EFMR recognizes specific skinned input, output, constant block and palette layouts. A local filter can supply the `vs` operand of an indexed callback in its own directory. An exact Vulkan override wins. The directory's assignment takes precedence over general ShaderRegex filters. Two different indices assigned to an indistinguishable layout disable that local mapping. No projection schedules a shader command, identifies shader code as identical or alters a native pack. Programs with the same interface can still differ internally. Use an exact Vulkan identifier when that distinction matters.
+
+With GPU tests enabled, run `ef_audit.exe <Mods> --crossib-probe <relative-Mod-folder>` on an isolated copy. The tool uses the pack's index ranges with simulated pose, prepass, material and outline interfaces. It observes whether the tagged last CB row reaches compute inputs and checks the padding. Exit 6 means no tagged copy was observed. Only the live game can establish which interfaces are actually bound.
+
 ## Resource and input declarations
 
 A matching ShaderRegex command list can run without an index-buffer hash, a vertex-buffer match or a separate ShaderOverride. The runtime checks the pipeline at creation and relinks on F10. A filter with no commands remains available to slot and shader expressions without scheduling extra draws. Material-specific shadow, fade and translated translucency work stays with its owning material pass.

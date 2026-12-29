@@ -349,11 +349,11 @@ float Machine::evaluate(const Expr &e) {
     case Code::And: return eval(e.a) && eval(e.b);
     case Code::Or: return eval(e.a) || eval(e.b);
     case Code::LegacyVertex:
-        // Projection is only a fallback for an actual indexed mesh. It
-        // cannot schedule a draw or supersede a direct Vulkan filter.
+        // Only a matched mesh may use a directory-local filter. It wins
+        // over a generic ShaderRegex in another pack, never an exact hook.
         if (input && input->hash && input->count && input->vertex.bound &&
             input->legacyVertex!=CrossIBVertex::None && (!input->overrides || !input->overrides->vertex) &&
-            !input->vertex.filterSet && input->vertexFilter==-1.f) {
+            (input->vertex.filterSet || input->vertexFilter==-1.f)) {
             if (auto value=program.vertexFilters[e.b].get(input->legacyVertex)) return float(value);
         }
         return read(e.a);

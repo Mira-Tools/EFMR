@@ -7,7 +7,7 @@ namespace ef {
 // Vulkan interface. A family selects a scalar filter, never a command.
 enum class CrossIBVertex : std::uint8_t {
     None, Pose, Prepass, CompactPrepass, Material, WideMaterial, Outline,
-    PairedPose, PairedPrepass, PairedMaterial, Count
+    PairedPose, PairedPrepass, PairedMaterial, TexturedPrepass, PairedWideMaterial, PairedOutline, Count
 };
 struct CrossIBFilters {
     std::array<std::uint8_t,static_cast<unsigned>(CrossIBVertex::Count)> values{};

@@ -210,5 +210,32 @@ $metadata=(ps->cb_slot_count == 2) && (ps->cb_first_slot == 2) && (ps->cb_last_s
     separate.insert(separate.find("float2 extra"),"noperspective ");
     auto unpaired=project(separate);
     CHECK(unpaired.stage && !unpaired.pairedUV && !match_declarations(unpaired,{},vm.shader_predicates()).vertex);
+    // Use real compiled declarations, not only hand-filled Interface fields.
+    std::string prepass=R"(
+        cbuffer Camera : register(b0) {float4 camera[82];};
+        cbuffer Actor : register(b1) {float4 actor[20];};
+        cbuffer Poses : register(b2) {float4 poses[4091];};
+        cbuffer Surface : register(b3) {float4 tint[14];};
+        StructuredBuffer<float4> rows : register(t0);
+        struct Out {
+            float4 pos:SV_Position;
+            float2 uv:TEXCOORD0; float3 a:TEXCOORD1; float3 b:TEXCOORD2;
+            float4 c:TEXCOORD3; float3 d:TEXCOORD4; float3 e:TEXCOORD5; nointerpolation uint id:TEXCOORD6;
+        };
+        Out main(float3 a:POSITION, float2 b:TEXCOORD0, float3 c:NORMAL, float4 d:TANGENT,
+                 float2 e:TEXCOORD2, float4 f:TEXCOORD4, float4 g:BLENDWEIGHT, uint4 h:BLENDINDICES,
+                 uint i:SV_InstanceID) {
+            Out o;
+            o.pos=camera[81]+actor[19]+poses[i]+tint[13]+rows[i]+float4(a,1);
+            o.uv=b+e; o.a=c; o.b=g.xyz; o.c=d+f; o.d=f.xyz; o.e=g.www; o.id=i+h.x+h.y+h.z+h.w;
+            return o;
+        })";
+    auto compiled=project(prepass);
+    CHECK(cross_ib_vertex(compiled)==CrossIBVertex::Prepass);
+    auto legacyDX=disassemble(prepass,"vs_5_0");
+    CHECK(legacyDX.find("dcl_constantbuffer CB2[4091], dynamicIndexed")!=legacyDX.npos);
+    CHECK(legacyDX.find("dcl_constantbuffer CB3[14], immediateIndexed")!=legacyDX.npos);
+    prepass.replace(prepass.find("tint[14]"),8,"tint[15]");
+    CHECK(cross_ib_vertex(project(prepass))==CrossIBVertex::None);
     std::cout<<"DXBC and SPIR-V declarations match. Slot ranges and missing fields passed.\n";
 }

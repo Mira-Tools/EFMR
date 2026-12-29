@@ -137,12 +137,15 @@ handling=skip
     Input pose{0x10000001,6};
     pose.vertex.bound=true;
     pose.legacyVertex=CrossIBVertex::Pose;
-    auto result=vm.execute(pose);
-    CHECK(result.matched && !result.skip && !result.failed);
+    auto projected=vm.execute(pose);
+    CHECK(projected.matched && !projected.skip && !projected.failed);
     CHECK(vm.value("$\\a\\value")==200 && vm.value("$\\b\\value")==204);
     CHECK(vm.value("$\\c\\value")==0 && vm.value("$\\d\\value")==0 && vm.value("$\\native\\value")==0);
     pose.vertexFilter=23;
     CHECK(vm.execute(pose).matched && vm.value("$\\a\\value")==23 && vm.value("$\\b\\value")==23);
+    pose.vertex.filterSet=true;
+    CHECK(vm.execute(pose).matched && vm.value("$\\a\\value")==200 && vm.value("$\\d\\value")==23);
+    pose.vertex.filterSet=false;
     pose.vertexFilter=-1;
     auto direct=vm.shader_overrides(0x9999999900000001ull,0);
     CHECK(direct && direct->vertex==17);
