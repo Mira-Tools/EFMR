@@ -21,6 +21,8 @@ The default `d3dx.ini` includes `Core\EFMI\main.ini`, scans `Mods` and skips `DI
 
 While the game runs, Mira can reload, hide and operate the mods through a named pipe. See [Manager control pipe](control.md).
 
+For controller settings, Mod shortcuts, outfits and script examples, see [EFMR 使用提示](usage.md).
+
 ## Loader
 
 ```
