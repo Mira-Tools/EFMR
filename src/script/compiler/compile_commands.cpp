@@ -4,6 +4,39 @@
 #include <algorithm>
 
 namespace ef::script {
+struct CopyOptions {
+    bool copy{},description{},reference{},unlessNull{};
+    bool consume(SV word) {
+        if (word=="ref" || word=="reference") reference=true;
+        else if (word=="copy") copy=true;
+        else if (word=="copy_desc" || word=="copy_description") description=true;
+        else if (word=="unless_null") unlessNull=true;
+        // XXMI drops the command's cached D3D view after binding. A VM
+        // transfer only stores addresses and resolves a fresh view each time.
+        else if (word!="no_view_cache") return false;
+        return true;
+    }
+};
+
+static CopyOptions copy_options(string &source) {
+    CopyOptions flags;
+    // Options can appear on either side of the operand. Leave whitespace
+    // inside resource names, pool expressions and ->Region() untouched.
+    SV text=source;
+    while (true) {
+        auto i=text.find_first_of(" \t");
+        if (i==SV::npos || !flags.consume(text.substr(0,i))) break;
+        text.remove_prefix(text.find_first_not_of(" \t",i));
+    }
+    while (true) {
+        auto i=text.find_last_of(" \t");
+        if (i==SV::npos || !flags.consume(text.substr(i+1))) break;
+        text=text.substr(0,text.find_last_not_of(" \t",i)+1);
+    }
+    if (text.size()!=source.size()) source.assign(text);
+    return flags;
+}
+
 static bool implicit_copy(SV dst,SV src) {
     // Unqualified assignments follow the same ownership rules as the
     // D3D command lists: fetch into private storage, bind it by reference.
@@ -83,6 +116,8 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 continue;
             }
             auto [key,value]=pair_of(line);
+            // D3D frame analysis is inactive in the Vulkan interpreter.
+            if (!native && (key=="analyse_options" || key=="dump")) continue;
             if (key=="hash" || key.starts_with("match_") || key=="filter_index" ||
                 key=="allow_duplicate_hash" || key=="priority" || key=="condition" ||
                 (key=="only_when" && section.name.starts_with("shaderoverride"))) continue;
@@ -226,12 +261,7 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                     if (operand.route!=TargetRoute::Resource) continue; // rejected at the invocation boundary
                     value="ref "+value;
                 }
-                bool unlessNull=take(value,"unless_null ");
-                bool copy=take(value,"copy ");
-                const bool description=take(value,"copy_desc ");
-                const bool reference=take(value,"ref ") || take(value,"reference ");
-                unlessNull=take(value,"unless_null ") || unlessNull;
-                if (value.ends_with(" unless_null")) {value.resize(value.size()-12);unlessNull=true;}
+                auto [copy,description,reference,unlessNull]=copy_options(value);
                 auto dst=address(key,true),src=address(value,true);
                 const bool pool=key.starts_with("pool");
                 if (dst.last || src.last) {
@@ -247,7 +277,11 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 code.push_back({Op::Bind,Id(program.transfers.size()-1)});
             } else if (list.custom && (key=="vs" || key=="ps" || key=="hs" || key=="ds" || key=="gs" ||
                                        graphics_state(key))) continue;
-            else if (!key.empty()) bad("unsupported "+key.substr(0,50));
+            // Legacy command lists may contain unmarked headings and
+            // separators. Unknown assignments and native entries stay strict.
+            else if (!key.empty() && (native || line.find('=')!=string::npos || key=="if" ||
+                     key=="elif" || key.starts_with("else") || key.starts_with("endif")))
+                bad("unsupported "+key.substr(0,50));
         } catch (const Fault &e) {
             if (!blocks.empty() && blocks.back().test==code.size()) {
                 code.push_back({Op::Branch,0});

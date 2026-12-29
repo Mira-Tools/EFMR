@@ -4,7 +4,73 @@
 #include <iostream>
 #define CHECK(x) do { if (!(x)) { std::cerr << "Check failed at " << __LINE__ << ": " #x "\n"; return 1; } } while (0)
 namespace fs = std::filesystem;
+static int legacy_commands() {
+    const fs::path mods="legacy-commands-case/Mods";
+    fs::create_directories(mods);
+    std::ofstream(mods/"data.buf",std::ios::binary).write("ABCDEFGH",8);
+    std::ofstream(mods/"model.ini")<<R"([ResourceSource]
+filename=data.buf
+stride=4
+[ResourceResult]
+[ResourceScratch]
+[TextureOverrideModel]
+hash=deadbeef
+match_index_count=3
+analyse_options = deferred_ctx_immediate dump_rt dump_vb
+__________________________
+cloth mesh
+if first_instance == 0
+    ResourceResult = no_view_cache copy ResourceSource
+else
+    ResourceResult = copy_description no_view_cache ResourceSource
+endif
+ResourceScratch = unless_null no_view_cache ref ResourceResult
+ResourceScratch = no_view_cache null unless_null
+run = CustomShaderUpdate
+post dump = txt ResourceResult
+(Marker slide bar)
+handling = skip
+vb0 = reference ResourceResult no_view_cache
+vb1 = ref ResourceSource
+drawindexed = 3,0,0
+[CustomShaderUpdate]
+cs = update.hlsl
+cs-t0 = no_view_cache ref ResourceSource->Region(4, 4)
+cs-u0 = ref no_view_cache ResourceScratch
+dispatch=1,1,1
+)";
+    ef::Scripts vm;
+    unsigned calls=0;
+    vm.set_dispatch([&](const auto &,ef::Compute &cs) {
+        auto in=cs.inputs[0].read();
+        auto out=cs.uav[0].write();
+        if (in.size()!=4 || in[0]!='E' || out.size()!=8) return false;
+        out[1]=in[0];
+        ++calls;
+        return true;
+    });
+    vm.load(mods);
+    CHECK(!vm.stats().invalid);
+    ef::Input input{0xdeadbeef,3};
+    for (unsigned i=0;i<2;++i) {
+        input.start=i;
+        const auto out=vm.execute(input);
+        CHECK(!out.failed && out.skip && out.draws.size()==1 && calls==i+1);
+        auto &vb=out.draws.front().slots.vb;
+        CHECK(vb[0].read()[0]==(i?0:'A') && vb[0].read()[1]=='E' && vb[1].read()[1]=='B');
+    }
+    // Only headings in legacy scripts are tolerated. An unsupported
+    // assignment must still fall back before skipping the original draw.
+    std::ofstream(mods/"model.ini",std::ios::app)
+        <<"[TextureOverrideBad]\nhash=12344321\nmatch_index_count=3\nhandling=skip\nunknown = true\n";
+    vm.load(mods);
+    auto bad=vm.execute({0x12344321,3});
+    CHECK(vm.stats().invalid==1 && bad.failed && !bad.skip);
+    return 0;
+}
+
 int main() {
+    CHECK(legacy_commands()==0);
     fs::path base="script-case", dir=base/"Mods";
     fs::create_directories(dir);
     fs::create_directories(base/"Core/EFMI");
