@@ -11,6 +11,12 @@ void Machine::draw_text(u32 count,u32 start) {
     const auto text=view(program.intern("gs-t113")).read();
     const auto params=view(program.intern("gs-t114")).read();
     if (layout.size()<32 || text.empty() || params.size()<18*4 || !slots.ps[100].data) return;
+    if (drawing->linearText) {
+        auto &font=slots.ps[100].data;
+        font->dimensions();
+        if (font->width!=1024 || font->height!=384 || view(program.intern("gs-t100")).data!=font ||
+            view(program.intern("gs-t114")).data!=slots.ps[114].data) return;
+    }
     struct Line { u32 first,length;float x,y; };
     auto line=[&](size_t i){Line result;memcpy(&result,layout.data()+i*sizeof(Line),sizeof(Line));return result;};
     const auto size=line(0);
@@ -41,6 +47,7 @@ void Machine::draw_text(u32 count,u32 start) {
         v[12]=x+row.x+shift;v[13]=y+row.y;
         v[14]=2*scale/cs.params[0];v[15]=2*scale/cs.params[1];
         v[16]=float(i==1 && start==0);
+        v[17]=float(drawing->linearText);
         for (size_t j=0;j<n;++j) v[20+j]=text[row.first+j];
     }
 }

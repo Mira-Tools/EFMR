@@ -88,6 +88,8 @@ int wmain(int argc,wchar_t **argv) {
     std::string error;
     for (auto stage:{VK_SHADER_STAGE_VERTEX_BIT,VK_SHADER_STAGE_FRAGMENT_BIT}) {
         if (ef::compile_hlsl(ef::textShader,stage,error).empty()) {std::cerr<<error;return 8;}
+        const std::string linear=std::string("#define EFMR_LINEAR_TEXT\n")+ef::textShader;
+        if (ef::compile_hlsl(linear,stage,error).empty()) {std::cerr<<error;return 8;}
     }
     auto test=[&](const std::string &src) {
         auto words=ef::compile_hlsl(src,VK_SHADER_STAGE_COMPUTE_BIT,error);

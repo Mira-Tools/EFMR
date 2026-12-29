@@ -1,4 +1,5 @@
 #include "script/scripts.h"
+#include "script/compiler/verified_shader.h"
 #include "vulkan/frame/activity.h"
 #include <fstream>
 #include <iostream>
@@ -69,6 +70,44 @@ dispatch=1,1,1
     return 0;
 }
 
+static int label_guard() {
+    const fs::path mods="text-signature-case/Mods";
+    fs::create_directories(mods);
+    const auto path=mods/"hover_label_text_printer.hlsl";
+    constexpr std::array<unsigned char,32> expected{
+        0xed,0xea,0xaf,0xf3,0xf1,0x77,0x4a,0xd2,0x88,0x86,0x73,0x77,0x0c,0x6d,0x64,0x09,
+        0x7e,0x39,0x1b,0xc3,0x62,0xd7,0xd6,0xfb,0x34,0x98,0x2d,0xdf,0x0e,0xfd,0x18,0xcb
+    };
+    for (auto text:{"abc\n","abc\r\n"}) {
+        std::ofstream(path,std::ios::binary)<<text;
+        CHECK(ef::script::verified_shader(path,expected));
+    }
+    std::ofstream(path,std::ios::binary)<<"abc\r\nchanged";
+    CHECK(!ef::script::verified_shader(path,expected));
+    // Matching the filename and state is insufficient to replace a GS.
+    std::ofstream(mods/"label.ini")<<R"([Present]
+run=CustomShaderLabel
+[CustomShaderLabel]
+vs=hover_label_text_printer.hlsl
+gs=hover_label_text_printer.hlsl
+ps=hover_label_text_printer.hlsl
+depth_clip_enable=false
+cull=none
+blend=add one inv_src_alpha
+topology=point_list
+run=BuiltInCommandListUnbindAllRenderTargets
+o0=set_viewport no_view_cache bb
+draw=4096,0
+)";
+    ef::Scripts vm;
+    vm.load(mods);
+    vm.present();
+    CHECK(!vm.stats().invalid && !vm.stats().errors && vm.overlay().size()==1);
+    const auto &item=vm.overlay().front();
+    CHECK(!item.textInstances && item.style && item.style->unsupported);
+    return 0;
+}
+
 static int frame_operands() {
     const fs::path mods="frame-operands-case/Mods", pack=mods/"native";
     fs::create_directories(pack);
@@ -110,6 +149,7 @@ $api=stereo_active+stereo_available+sli+dx12
 int main() {
     CHECK(legacy_commands()==0);
     CHECK(frame_operands()==0);
+    CHECK(label_guard()==0);
     fs::path base="script-case", dir=base/"Mods";
     fs::create_directories(dir);
     fs::create_directories(base/"Core/EFMI");
@@ -960,6 +1000,7 @@ draw=4096,0
     if (vm.stats().errors) std::cerr<<vm.diagnostics();
     CHECK(vm.stats().errors==0 && label.size()==2);
     CHECK(label[0].textInstances==3 && label[1].textInstances==3 && label[0].params[16]==1 && label[1].params[16]==0);
+    CHECK(label[0].params[17]==0 && label[1].params[17]==0);
     CHECK(label[0].params[20]=='A' && label[1].params[20]=='C' && label[1].params[13]==.875f);
     CHECK(label[0].params[14]==2*(192.f/120.f)/800);
     CHECK(vm.value("$\\textchecks\\restored")==1 && vm.value("$\\textchecks\\released")==1);

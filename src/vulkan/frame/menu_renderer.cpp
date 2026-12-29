@@ -21,7 +21,10 @@ static const OverlayPipeline &menu_pipeline(Surface &sc,const OverlayItem &item,
     auto make=[&](const fs::path &path,VkShaderStageFlagBits stage)->VkShaderModule {
         std::string src;
         if (item.widget) src=ef::menuShader;
-        else if (item.textInstances) src=ef::textShader;
+        else if (item.textInstances) {
+            if (item.params[17]!=0) src="#define EFMR_LINEAR_TEXT\n";
+            src+=ef::textShader;
+        }
         else if (!include_file(path,src)) return nullptr;
         std::string error;
         auto words=ef::compile_hlsl(src,stage,error);

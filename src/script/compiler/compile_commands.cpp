@@ -1,9 +1,33 @@
 #include "compiler.h"
 #include "post_flow.h"
 #include "target.h"
+#include "verified_shader.h"
 #include <algorithm>
 
 namespace ef::script {
+// The reviewed high-resolution printer has the same line and glyph ABI
+// as EFMI Core, with a 1024 x 384 atlas and four-tap pixel interpolation.
+// Check the complete source including all stages. Only CRLF may vary.
+static bool linear_printer(const fs::path &path) {
+    if (path.filename()!=L"hover_label_text_printer.hlsl") return false;
+    constexpr std::array<unsigned char,32> expected{
+        0x3a,0x33,0x9c,0xb8,0x75,0xcf,0xfa,0x62,0x59,0xe9,0x06,0x7c,0x1a,0x25,0x6c,0xde,
+        0x0b,0xa2,0xb7,0x52,0x45,0xfe,0xa3,0x8f,0x0d,0xec,0xa0,0x72,0xe5,0xb4,0xf2,0xaa
+    };
+    return verified_shader(path,expected);
+}
+
+static bool linear_text_draw(const List &list,const fs::path &gs) {
+    if (list.vertex!=gs || list.pixel!=gs || !list.graphics) return false;
+    const auto &target=list.graphics->target;
+    static const std::vector<std::pair<string,string>> states{
+        {"depth_clip_enable","false"},{"cull","none"},
+        {"blend","add one inv_src_alpha"},{"topology","point_list"}
+    };
+    return target.route==TargetRoute::BackBuffer && target.viewport && !target.references &&
+        !target.secondaryMask && list.graphics->states==states && linear_printer(gs);
+}
+
 struct CopyOptions {
     bool copy{},description{},reference{},unlessNull{};
     bool consume(SV word) {
@@ -231,9 +255,12 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 list.core=inside(root/"Core"/"EFMI"/"Shaders",list.shader);
                 list.kernel=list.core?core_kernel(list.shader):CoreKernel::Unknown;
                 list.textLayout=list.core && lower(utf(list.shader.filename()))=="textprinter.hlsl";
+                if (!expandedDraw && !list.core && linear_printer(list.shader)) list.textLayout=true;
             } else if (key=="gs" && value!="null" && list.custom) {
                 auto shader=asset(root,dir,pair_of(raw).second);
                 list.textDraw=inside(root/"Core"/"EFMI"/"Shaders",shader) && lower(utf(shader.filename()))=="textprinter.hlsl";
+                list.linearText=!expandedDraw && !list.textDraw && linear_text_draw(list,shader);
+                list.textDraw|=list.linearText;
             } else if (key=="draw" || key=="drawinstanced") {
                 code.push_back({Op::Render,arguments(value),u32(key=="drawinstanced")});
             } else if (key.starts_with('$') || key.starts_with("local ") || key.starts_with("global ") ||

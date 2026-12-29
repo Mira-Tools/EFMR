@@ -115,7 +115,7 @@ struct List {
     FrameLimit executions;
     Id post{};
     CoreKernel kernel{};
-    bool custom{},core{},textLayout{},textDraw{},nativeCommand{},inlinePost{};
+    bool custom{},core{},textLayout{},textDraw{},nativeCommand{},inlinePost{},linearText{};
     // A ShaderOverride that only acts while some follow anchor is scaled.
     bool scaledOnly{};
 };

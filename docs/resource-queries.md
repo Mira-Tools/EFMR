@@ -88,6 +88,23 @@ Native packages keep their existing client coordinates for both names.
 `cursor_showing`, `cursor_hotspot_x` and `cursor_hotspot_y` query the
 system pointer only when requested by a loaded script.
 
+## Recognized graphics helpers
+
+Some EFMI CrossIB packages use a 4,096-point draw to copy a vertex
+constant buffer through a pixel UAV. EFMR checks the declarations, entire
+command sequence and both shader bodies before selecting a direct copy.
+The source is the actual b1, b2 or b3 register. A complete 4,091-row
+declaration supplies five zero rows at the end. A complete 4,096-row
+Mod buffer bound by an earlier component keeps all its own rows. A
+truncated mapped range cancels the replacement and rolls back the draw.
+
+The high-resolution hover printer uses the original compute stage to
+lay out text and native quads to render it. The recognized program uses
+one 1,024 by 384 font, four-tap interpolation and premultiplied blending.
+EFMR checks the full shader source and graphics state. The stock Core
+printer retains its own point lookup. A different geometry shader or
+pixel UAV cannot opt into these paths by reusing a filename.
+
 ## Pools
 
 ```ini

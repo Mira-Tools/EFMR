@@ -37,9 +37,26 @@ void main(out V v,uint vertex:SV_VertexID,uint instance:SV_InstanceID) {
 }
 #endif
 #ifdef PIXEL_SHADER
+#ifdef EFMR_LINEAR_TEXT
+float coverage(float2 uv) {
+    uint w,h;
+    atlas.GetDimensions(w,h);
+    float2 edge=float2(w-1,h-1);
+    float2 p=clamp(uv,0,edge);
+    int2 a=int2(p),b=min(a+1,int2(edge));
+    float2 f=frac(p);
+    float upper=lerp(atlas.Load(int3(a,0)).r,atlas.Load(int3(b.x,a.y,0)).r,f.x);
+    float lower=lerp(atlas.Load(int3(a.x,b.y,0)).r,atlas.Load(int3(b,0)).r,f.x);
+    return lerp(upper,lower,f.y);
+}
+#endif
 void main(V v,out float4 result : SV_Target0) {
     if (v.uv.x<0) result=IniParams[1];
+#ifdef EFMR_LINEAR_TEXT
+    else result=coverage(v.uv)*IniParams[0];
+#else
     else result=atlas.Load(int3(v.uv,0)).r*IniParams[0];
+#endif
 }
 #endif
 )";
