@@ -17,7 +17,7 @@ constexpr size_t MaxRequest=1024;
 constexpr size_t MaxReply=size_t(1)<<20;
 constexpr size_t MaxId=64;
 
-enum class Command : uint8_t { Status, Reload, Mods, List, Key, Button, Slider, Hotkeys, Files, Play, Pause, Speed, Diagnostics };
+enum class Command : uint8_t { Status, Reload, Mods, List, Key, Button, Slider, Hotkeys, Files, Play, Pause, Speed, Diagnostics, Stop };
 enum class Error : uint8_t {
     None, Malformed, Version, TooLong, UnknownCommand, NotReady, Stale, NotFound, Unsupported,
     Inactive, Unavailable, Range, MenuDisabled, ModsHidden, Failed, ReloadFailed, TooLarge, Timeout, Closing

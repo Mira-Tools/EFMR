@@ -81,6 +81,7 @@ bool take_control() {
         }
         case control::Command::Play:
         case control::Command::Pause:
+        case control::Command::Stop:
         case control::Command::Speed: {
             const auto error=control::animate(rt->scripts,request);
             note(request,error);

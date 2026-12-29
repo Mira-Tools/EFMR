@@ -198,7 +198,7 @@ void Compiler::load_file(const File &f) {
         }
         if (native && s.name.starts_with("nativeskeleton")) {load_skeleton(s);continue;}
         if (native && s.name.starts_with("nativemenu")) {load_menu(f,s);continue;}
-        if (native && s.name.starts_with("nativeanimation")) {
+        if (native && (s.name.starts_with("nativeanimation") || s.name.starts_with("nativecurve"))) {
             if (mod || modsFolder.empty()) load_animation(f,s);
             continue;
         }

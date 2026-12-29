@@ -66,10 +66,22 @@ void Compiler::check_menu_commands() const {
         if (!s.name.starts_with('$') || s.persist || !published.insert(id).second)
             throw Fault{"menu state needs a distinct nonpersistent variable"};
     }
-    for (const auto &clock:program.animationClocks) for (auto id:{clock.seconds,clock.frame,clock.active}) if (id) {
+    program.animation_outputs([&](Id id) {
+        if (!id) return;
         const auto &s=program.symbols[id];
         if (!s.name.starts_with('$') || s.persist || !published.insert(id).second)
             throw Fault{"animation needs a distinct nonpersistent variable"};
+    });
+    for (const auto &driver:program.animationDrivers)
+        if (published.contains(driver.baseline)) throw Fault{"animation baseline must be independent"};
+    std::unordered_set<Id> weights;
+    for (const auto &curve:program.animationCurves) {
+        if (curve.target) weights.insert(curve.target);
+        for (const auto &point:curve.points) if (point.weight) weights.insert(point.weight);
+    }
+    for (const auto &curve:program.animationCurves) {
+        if (weights.contains(curve.source) || weights.contains(curve.available))
+            throw Fault{"animation curve cannot read a curve output"};
     }
     MenuGraph graph{program};
     for (auto id:program.menuCommands) graph.visit(id);

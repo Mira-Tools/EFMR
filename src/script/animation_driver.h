@@ -18,4 +18,7 @@ struct AnimationCurve {
     Id source{},target{},available{};
     float neutral{};
 };
+struct Program;
+void publish_animation(Program &program,size_t index);
+void sample_curves(Program &program);
 } // namespace ef::script

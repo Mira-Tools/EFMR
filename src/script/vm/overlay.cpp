@@ -124,6 +124,7 @@ void Machine::present_frame(const Frame &f) {
     }
     ++frameNo;
     if (!program.animations.empty()) update_animations();
+    if (!program.animationCurves.empty()) sample_curves(program);
     waiting.clear();
     posePasses.clear();
     serial=0;
@@ -139,6 +140,14 @@ void Machine::present_frame(const Frame &f) {
     else for (auto &action:frame.actions)
         if (action.kind!=ControlAction::Key) action.outcome=ControlAction::NotFound;
     for(auto id:program.post) invoke(id);
+    // An outfit key or a slider may have moved after the pre-present sample.
+    if (!program.animationDrivers.empty()) {
+        for (size_t i=0;i<program.animations.size();++i) {
+            const auto &a=program.animations[i];
+            if (a.driven && (a.stopped || !a.active)) publish_animation(program,i);
+        }
+    }
+    if (!program.animationCurves.empty()) sample_curves(program);
     // Post lists can add a colour wheel above the panel. Draw the pad
     // pointer last, using the same client point as the hit test.
     if (menuPad && menuFocus.owner && menu.size()<4096 && frame.width && frame.height) {
