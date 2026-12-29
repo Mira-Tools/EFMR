@@ -294,6 +294,14 @@ A changed image, a missing copy, a recording reset, an unverified binding or ins
 
 The `TTL replay` line counts armed draws, completed layers (`composed`) and armed draws retained on retirement (`opaque`). The `ineligible`, `pipeline` and `resources` fields count failures before arming. Retirement can occur in a later reporting interval. Use `ttl_live_tests` for lifetime checks and `ttl_replay_tests --gpu` for matched and mismatched depth views, sample counts, pixel coverage and state restoration.
 
+## Compute program caching
+
+The runtime compiles identical expanded compute sources once per device. Up to three low-priority workers prepare independent programs. The first draw waits only for its own program. Reload and device shutdown join the workers before retiring handles. Programs also use the runtime-owned Vulkan pipeline cache.
+
+The disk cache lives in `ShaderCache/EFMR/Compute`. Source changes, including nested includes, select a different entry. A build change, damaged bytes or a failed SPIR-V validation trigger recompilation. The cache stops adding entries at 256 MiB. A read-only or missing cache does not prevent rendering. The `moduleHits` counter reports reuse of compiled modules across starts. `reloadHits` counts live programs reused during F10.
+
+For offline timing, run `ef_audit.exe <Mods> --cache-probe <scratch-folder>` twice with the same scratch folder. This writes the two caches under that folder. Compare `warm_ms` separately from script loading and the asynchronous reload time. `--reload-probe` does not use either disk cache.
+
 ## Replaying a group of Mods
 
 Build `ef_audit` with GPU tests enabled. The scene probe loads the active script tree once and selects distinct index ranges from the given subdirectories in argument order. It dispatches the scripts' compute programs on a separate Vulkan device. Use a trusted Mod library.

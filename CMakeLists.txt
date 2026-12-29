@@ -222,6 +222,7 @@ add_library(efruntime STATIC
   src/compute/input_buffers.cpp
   src/compute/kernels.cpp src/compute/kernels.h
   src/compute/programs.cpp
+  src/compute/module_cache.cpp src/compute/module_cache.h
 
   src/vulkan/api.h
   src/vulkan/analysis/hunting.h src/vulkan/analysis/hunting.cpp
@@ -327,6 +328,9 @@ add_library(efruntime STATIC
 )
 string(SUBSTRING "${REV_COMMIT}" 0 12 REV_SHORT)
 set_source_files_properties(src/vulkan/loader.cpp PROPERTIES COMPILE_DEFINITIONS "EF_BUILD=\"1.1.0.${REVISION} ${REV_SHORT}\"")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/hlsl.cpp")
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/hlsl.cpp" EF_HLSL_REV)
+set_source_files_properties(src/compute/module_cache.cpp PROPERTIES COMPILE_DEFINITIONS "EF_COMPUTE_BUILD=\"${REV_COMMIT}:${EF_HLSL_REV}\"")
 target_compile_definitions(efruntime PRIVATE ENABLE_HLSL VK_NO_PROTOTYPES)
 target_include_directories(efruntime PRIVATE vendor/glslang vendor/SPIRV-Headers/include)
 target_include_directories(efruntime PUBLIC vendor/Vulkan-Headers/include)
@@ -398,6 +402,9 @@ add_executable(variant_tests tests/variants.cpp)
 target_compile_definitions(variant_tests PRIVATE VK_NO_PROTOTYPES)
 target_link_libraries(variant_tests PRIVATE efruntime user32)
 add_test(NAME variants COMMAND variant_tests)
+add_executable(compute_cache_tests tests/compute_cache.cpp)
+target_link_libraries(compute_cache_tests PRIVATE efruntime)
+add_test(NAME compute_cache COMMAND compute_cache_tests)
 add_executable(graphics_cache_tests tests/graphics_cache.cpp)
 target_compile_definitions(graphics_cache_tests PRIVATE VK_NO_PROTOTYPES)
 target_link_libraries(graphics_cache_tests PRIVATE efruntime)

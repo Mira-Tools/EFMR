@@ -219,7 +219,7 @@ void log_frame() {
         out<<"setup interval ms HLSL="<<compute.compileNs/1e6<<" compiled="<<compute.compiled
                <<" shared="<<compute.shared<<" computePipelines="<<compute.pipelineNs/1e6
                <<" firstUse="<<compute.firstUseNs/1e6<<" precompiled="<<compute.precompiled
-               <<" background="<<compute.backgroundNs/1e6
+               <<" moduleHits="<<compute.moduleHits<<" background="<<compute.backgroundNs/1e6
                <<" graphicsSetup="<<rt->metrics.graphicsSetup.per(1)<<" patch(included)="<<rt->metrics.patchCost.per(1)
                <<" textureDecode="<<compute.decodeNs/1e6<<" images="<<compute.decoded
                <<" reducedImages="<<compute.reducedImages<<" reloadHits="<<compute.reloadHits<<std::endl;

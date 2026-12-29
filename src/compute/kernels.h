@@ -27,7 +27,7 @@ struct ComputeStats {
     uint64_t batches{},mergedDispatches{},localBatches{};
     uint64_t samples{},sampledWaitNs{};
     uint64_t compiled{},shared{},compileNs{},pipelineNs{},decodeNs{},decoded{},reducedImages{};
-    uint64_t precompiled{},backgroundNs{},firstUseNs{},reloadHits{};
+    uint64_t precompiled{},backgroundNs{},firstUseNs{},reloadHits{},moduleHits{};
     uint64_t fileBytes{},peakFileBytes{},fileShares{},evictedFiles{},evictedBytes{};
     uint64_t reusedImages{},changedImages{};
     double sampledGpuNs{};
@@ -39,7 +39,8 @@ public:
     Kernels();
     ~Kernels();
     void start(VkDevice device,const VkPhysicalDeviceMemoryProperties &memory, const ComputeQueue &queue,
-        PFN_vkGetDeviceProcAddr get, std::ostream &log);
+        PFN_vkGetDeviceProcAddr get, std::ostream &log,
+        const std::filesystem::path &cacheRoot={},VkPipelineCache cache={});
     void stop();
     void reload();
     void prewarm(std::vector<std::filesystem::path> files);

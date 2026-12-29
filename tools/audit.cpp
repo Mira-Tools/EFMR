@@ -10,6 +10,7 @@
 #include <iostream>
 #ifdef EF_GPU_TEST
 #include "compute/kernels.h"
+#include "vulkan/draw/graphics_cache.h"
 #include "reload_report.h"
 #include "scene_report.h"
 #include "text_report.h"
@@ -18,7 +19,8 @@ struct Probe {
     VkInstance instance{};
     VkDevice d{};
     ef::Kernels kernels;
-    bool start() {
+    ef::vk::GraphicsCache cache;
+    bool start(const std::filesystem::path &cacheRoot={}) {
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         app.apiVersion=VK_API_VERSION_1_2;
         VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
@@ -52,13 +54,17 @@ struct Probe {
             ef::ComputeQueue selected{family,0};
             selected.timestampBits=props[family].timestampValidBits;
             selected.timestampPeriod=p.limits.timestampPeriod;
-            kernels.start(d,memory,selected,vkGetDeviceProcAddr,std::cerr);
+            if (!cacheRoot.empty()) {
+                cache.start(d,vkGetDeviceProcAddr,p,cacheRoot,std::cerr);
+                cache.recorded(cache.handle);
+            }
+            kernels.start(d,memory,selected,vkGetDeviceProcAddr,std::cerr,cacheRoot,cache.handle);
             return true;
         }
         return false;
     }
     ~Probe(){
-        if(d) { kernels.stop(); vkDestroyDevice(d,nullptr); }
+        if(d) { kernels.stop(); cache.close(d,std::cerr); vkDestroyDevice(d,nullptr); }
         if(instance) vkDestroyInstance(instance,nullptr);
     }
 };
@@ -84,7 +90,8 @@ static bool offline_text(const std::filesystem::path &path,ef::Compute &cs) {
 int wmain(int argc, wchar_t **argv) {
     const auto mode=argc>=3?std::wstring_view(argv[2]):std::wstring_view{};
     const bool scene=mode==L"--scene-probe";
-    if (argc<2 || (scene?argc<4:argc>3) || !std::filesystem::is_directory(argv[1])) {
+    const bool cached=mode==L"--cache-probe";
+    if (argc<2 || (scene?argc<4:cached?argc!=4:argc>3) || !std::filesystem::is_directory(argv[1])) {
         std::cerr << "Supply the path to an EFMI Mods directory.\n";
         return 2;
     }
@@ -112,9 +119,9 @@ int wmain(int argc, wchar_t **argv) {
         return 0;
     }
 #ifdef EF_GPU_TEST
-    if (mode==L"--reload-probe" || mode==L"--text-probe" || mode==L"--brow-probe" || scene) {
+    if (cached || mode==L"--reload-probe" || mode==L"--text-probe" || mode==L"--brow-probe" || scene) {
         Probe probe;
-        if (!probe.start()) return 3;
+        if (!probe.start(cached?std::filesystem::absolute(argv[3]):std::filesystem::path{})) return 3;
         if (mode==L"--text-probe") return ef::audit::text_report(argv[1],probe.kernels);
         if (mode==L"--brow-probe") return ef::audit::brow_report(argv[1],probe.kernels);
         if (scene) return ef::audit::scene_report(argv[1],probe.kernels,{argv+3,size_t(argc-3)});
@@ -124,7 +131,7 @@ int wmain(int argc, wchar_t **argv) {
     const bool shadow=mode==L"--shadow-probe";
     const bool inspect=shadow || mode==L"--material-probe";
 #ifndef EF_GPU_TEST
-    if (inspect || scene || mode==L"--text-probe" || mode==L"--brow-probe" || mode==L"--warm-probe" || mode==L"--gpu-probe" || mode==L"--reload-probe") {
+    if (cached || inspect || scene || mode==L"--text-probe" || mode==L"--brow-probe" || mode==L"--warm-probe" || mode==L"--gpu-probe" || mode==L"--reload-probe") {
         std::cerr<<"Build ef_audit with EF_GPU_TEST=ON for GPU replay.\n";
         return 3;
     }

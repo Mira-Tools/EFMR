@@ -40,7 +40,7 @@ inline int reload_report(const std::filesystem::path &mods,Kernels &kernels) {
         auto stats=kernels.take_stats();
         std::cout<<(i?"Reload":"Initial")<<" scripts="<<scripts.stats().files<<" paths="<<count
                  <<" built="<<stats.precompiled<<" reused="<<stats.reloadHits
-                 <<" background_ms="<<build.backgroundMs
+                 <<" moduleHits="<<stats.moduleHits<<" background_ms="<<build.backgroundMs
                  <<" foreground_ms="<<std::chrono::duration<double,std::milli>(warm-start).count()
                  <<" warm_ms="<<std::chrono::duration<double,std::milli>(end-warm).count()<<'\n';
     }

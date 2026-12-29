@@ -71,7 +71,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
     api.GetPhysicalDeviceQueueFamilyProperties(gpu,&familyCount,rt->families.data());
     queue.timestampPeriod=p.limits.timestampPeriod;
     try {
-        rt->kernels.start(*device,rt->memory,queue,api.device,rt->log);
+        rt->kernels.start(*device,rt->memory,queue,api.device,rt->log,rt->base,rt->graphicsCache.handle);
         rt->kernels.advance_images(GetTickCount64());
         rt->scripts.set_dispatch([](const fs::path &path,ef::Compute &cs){
             Timing::Measure measure{rt->metrics.gpuCost};
@@ -96,7 +96,9 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
                 api.GetDeviceQueue(*device,queue.family,queue.index,&rt->privateQueue);
             }
         }
-        rt->kernels.prewarm(rt->scripts.compute_files());
+        auto shaders=rt->scripts.compute_files();
+        if (!shaders.empty()) rt->graphicsCache.recorded(rt->graphicsCache.handle);
+        rt->kernels.prewarm(std::move(shaders));
         if (queue.family!=UINT32_MAX && rt->budget.capacity>=(12ull<<30)) {
             const auto begin=std::chrono::steady_clock::now();
             if (ScriptSetup::prepare_cloth(rt->scripts))

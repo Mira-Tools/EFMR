@@ -128,12 +128,14 @@ ComputeStats Kernels::take_stats() {
     result.evictedFiles=std::exchange(files.evicted,0ull);
     result.evictedBytes=std::exchange(files.freed,0ull);
     result.precompiled=context->precompiled.exchange(0);
+    result.moduleHits=context->modules.take_hits();
     result.reloadHits=context->reloadHits.exchange(0);
     result.backgroundNs=context->backgroundNs.exchange(0);
     return result;
 }
 void Kernels::start(VkDevice device,const VkPhysicalDeviceMemoryProperties &memory,const ComputeQueue &queue,
-        PFN_vkGetDeviceProcAddr get,std::ostream &log) {
+        PFN_vkGetDeviceProcAddr get,std::ostream &log,
+        const std::filesystem::path &cacheRoot,VkPipelineCache cache) {
     stop();
     if (queue.family==UINT32_MAX || !get) return;
     auto p=std::make_unique<Impl>();
@@ -151,6 +153,8 @@ void Kernels::start(VkDevice device,const VkPhysicalDeviceMemoryProperties &memo
     VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     if (p->CreateFence(device,&fi,nullptr,&p->fence)!=VK_SUCCESS) return;
     p->setup_timestamps(get,queue);
+    p->modules.open(cacheRoot);
+    p->pipelineCache=cache;
     context=std::move(p);
 }
 bool Kernels::execute(const std::filesystem::path &path,Compute &cs) {

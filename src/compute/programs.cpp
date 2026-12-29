@@ -9,7 +9,7 @@ bool Kernels::Impl::create(Kernel &k,const std::string &source,bool background) 
     k.small=recognize_kernel(source);
     std::string error;
     const auto compiling=Clock::now();
-    auto words=compile_hlsl(source,VK_SHADER_STAGE_COMPUTE_BIT,error);
+    auto words=modules.compile(source,error);
     if (!background) {stats.compileNs+=elapsed(compiling);++stats.compiled;}
     if (words.empty()) {
         k.error=error.substr(0,250);
@@ -52,7 +52,7 @@ bool Kernels::Impl::create(Kernel &k,const std::string &source,bool background) 
     ci.stage={VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,nullptr,0,VK_SHADER_STAGE_COMPUTE_BIT,module,"main"};
     ci.layout=k.layout;
     const auto building=Clock::now();
-    auto result=CreateComputePipelines(d,nullptr,1,&ci,nullptr,&k.pipeline);
+    auto result=CreateComputePipelines(d,pipelineCache,1,&ci,nullptr,&k.pipeline);
     if (!background) stats.pipelineNs+=elapsed(building);
     DestroyShaderModule(d,module,nullptr);
     return result==VK_SUCCESS;
@@ -93,14 +93,28 @@ void Kernels::Impl::warm(std::vector<std::filesystem::path> files) {
     cancel_prewarm();
     if (files.empty()) return;
     worker=std::jthread([this,files=std::move(files)](std::stop_token stop){
-        SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
-        for (const auto &file:files) {
-            if (stop.stop_requested()) break;
-            try {
-                std::string source;
-                if (include_file(file,source,0) && !stop.stop_requested()) program(std::move(source),true);
-            } catch (...) { break; }
+        // Distinct expanded programs can compile independently. Source
+        // aliases and the first draw still converge on the same once_flag.
+        std::atomic_size_t next{};
+        auto build=[&] {
+            SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
+            while (!stop.stop_requested()) {
+                const auto i=next.fetch_add(1,std::memory_order_relaxed);
+                if (i>=files.size()) return;
+                try {
+                    std::string source;
+                    if (include_file(files[i],source,0) && !stop.stop_requested()) program(std::move(source),true);
+                } catch (...) { return; }
+            }
+        };
+        // All helpers share the outer worker's stop request and join before
+        // the shader registry, pipeline cache or device can be retired.
+        std::array<std::jthread,2> helpers;
+        const auto count=std::min<size_t>(files.size()/12,std::thread::hardware_concurrency()/4);
+        for (size_t i=0;i<helpers.size() && i+1<count;++i) {
+            try {helpers[i]=std::jthread(build);} catch (...) {break;}
         }
+        build();
     });
 }
 } // namespace ef

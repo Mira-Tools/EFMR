@@ -2,6 +2,7 @@
 #include "kernels.h"
 #include "dispatch_cache.h"
 #include "file_textures.h"
+#include "module_cache.h"
 #include "efmi/small_kernels.h"
 #include "shader/shader.h"
 #include "vulkan/resources/images.h"
@@ -93,6 +94,8 @@ struct Kernels::Impl {
     // different Mods can share one compiled kernel on this device.
     std::map<std::filesystem::path,Kernel *> paths;
     std::unordered_map<std::string,Kernel> programs;
+    ComputeModules modules;
+    VkPipelineCache pipelineCache{};
     std::mutex programMutex;
     std::jthread worker;
     std::atomic_uint64_t precompiled{},backgroundNs{},reloadHits{};
