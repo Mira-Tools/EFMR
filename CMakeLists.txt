@@ -160,7 +160,7 @@ add_library(efrules STATIC
   src/script/vm/pools.cpp
   src/script/vm/resources.cpp
 )
-target_link_libraries(efrules PRIVATE windowscodecs ole32 advapi32 pcre2-8-static)
+target_link_libraries(efrules PRIVATE windowscodecs ole32 advapi32 bcrypt pcre2-8-static)
 target_include_directories(efrules PUBLIC src)
 
 add_library(efruntime STATIC
