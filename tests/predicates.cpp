@@ -24,6 +24,14 @@ int main() {
         vs.inputFormat={f3,f2,f3,f4,f2,f4,f4,VK_FORMAT_R32G32B32A32_UINT};
         vs.outputFormat={f2,f3,f3,f4,f3,f3,VK_FORMAT_R32_UINT};
         CHECK(cross_ib_vertex(vs)==CrossIBVertex::Prepass);
+        ShaderPredicate observer{};
+        observer.vertex=true;
+        observer.commands.before=1;
+        auto hit=match_declarations(vs,{},std::span(&observer,1));
+        CHECK(hit.vertex==1 && hit.implicitVertexFilter);
+        observer.filter=1.f;
+        hit=match_declarations(vs,{},std::span(&observer,1));
+        CHECK(hit.vertex==1 && !hit.implicitVertexFilter);
         vs.cb[3].size=15*16;
         CHECK(cross_ib_vertex(vs)==CrossIBVertex::None);
         vs.cb[3].size=16*16;

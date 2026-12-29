@@ -241,6 +241,11 @@ drawindexed=3,0,0
     automatic.legacyVertex=CrossIBVertex::Material;
     CHECK(!vm.execute(automatic).failed && vm.value("$\\sample\\selected")==202);
     automatic.vertex.filterSet=true;
+    automatic.vertexFilter=1;
+    CHECK(!vm.execute(automatic).failed && vm.value("$\\sample\\selected")==1);
+    automatic.vertex.implicitFilter=true;
+    CHECK(!vm.execute(automatic).failed && vm.value("$\\sample\\selected")==202);
+    automatic.vertex.implicitFilter=false;
     automatic.vertexFilter=41;
     CHECK(!vm.execute(automatic).failed && vm.value("$\\sample\\selected")==41);
 }

@@ -24,7 +24,7 @@ struct Input {
     struct Stage {
         std::array<u32,128> type{},stride{},dimension{};
         std::array<u32,16> cbType{};
-        bool declared{},bound{},filterSet{};
+        bool declared{},bound{},filterSet{},implicitFilter{};
     };
     Stage vertex,pixel;
     std::array<u32, 128> imageHashes{};

@@ -29,6 +29,8 @@ For a legacy ShaderOverride, `hash_vulkan` can provide the exact 16-digit SPIR-V
 
 Some CrossIB scripts use a set of known DXBC identifiers only to publish scalar values. For these, EFMR recognizes specific skinned input, output, constant block and palette layouts. A local filter can supply the `vs` operand of an indexed callback in its own directory. An exact Vulkan override wins. The directory's assignment takes precedence over general ShaderRegex filters. Two different indices assigned to an indistinguishable layout disable that local mapping. No projection schedules a shader command, identifies shader code as identical or alters a native pack. Programs with the same interface can still differ internally. Use an exact Vulkan identifier when that distinction matters.
 
+Legacy scripts with no filter library can supply their own routing contract. The compiler requires all three verified constant extraction programs, a consistent pose and prepass switch, and the corresponding palette and material bindings. In that case an observer without a filter index does not mask the route. Explicit filters, even index 1, still win over these inferred defaults. Unsupported effect layouts require their own classifier.
+
 With GPU tests enabled, run `ef_audit.exe <Mods> --crossib-probe <relative-Mod-folder>` on an isolated copy. The tool uses the pack's index ranges with simulated pose, prepass, material and outline interfaces. It observes whether the tagged last CB row reaches compute inputs and checks the padding. Exit 6 means no tagged copy was observed. Only the live game can establish which interfaces are actually bound.
 
 ## Resource and input declarations

@@ -268,7 +268,10 @@ ShaderMatches match_declarations(const Interface &vs,const Interface &ps,std::sp
                 result.commands.push_back(rule.commands);
             }
         }
-        if (callbacks && !filter) filter=1.f;
+        if (callbacks && !filter) {
+            filter=1.f;
+            if (vertex) result.implicitVertexFilter=true;
+        }
     }
     return result;
 }

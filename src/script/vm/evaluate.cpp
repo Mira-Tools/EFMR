@@ -354,7 +354,11 @@ float Machine::evaluate(const Expr &e) {
         if (input && input->hash && input->count && input->vertex.bound &&
             input->legacyVertex!=CrossIBVertex::None && (!input->overrides || !input->overrides->vertex) &&
             (input->vertex.filterSet || input->vertexFilter==-1.f)) {
-            if (auto value=program.vertexFilters[e.b].get(input->legacyVertex,e.c && !input->vertex.filterSet)) return float(value);
+            // An unrelated callback such as a TTL observer supplies an
+            // implicit 1. Preserve explicit filter_index=1, but let a
+            // self-contained provider see its role through that observer.
+            const bool embedded=e.c && (!input->vertex.filterSet || input->vertex.implicitFilter);
+            if (auto value=program.vertexFilters[e.b].get(input->legacyVertex,embedded)) return float(value);
         }
         return read(e.a);
     case Code::Value: return read(e.a);

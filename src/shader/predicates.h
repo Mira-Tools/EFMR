@@ -24,7 +24,7 @@ struct ShaderMatches {
     int shadowSlot=-1;
     std::vector<std::pair<u32,float>> normalChecks;
     std::vector<ShaderCommands> commands;
-    bool compositePoint{};
+    bool compositePoint{},implicitVertexFilter{};
 };
 ShaderMatches match_declarations(const Interface &vs,const Interface &ps,std::span<const ShaderPredicate> rules,
                                  std::span<const TextureSample> samples={},ShadowSample single={},

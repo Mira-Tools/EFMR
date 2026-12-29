@@ -91,7 +91,11 @@ inline int cross_report(const std::filesystem::path &mods,Kernels &kernels,const
             auto input=source.make(vm,layout==Pose?31:3,1,1+turn+4*u32(layout));
             input.vertex.declared=input.vertex.bound=true;
             input.legacyVertex=selected;
-            if (regex.vertex) {input.vertexFilter=*regex.vertex;input.vertex.filterSet=true;}
+            if (regex.vertex) {
+                input.vertexFilter=*regex.vertex;
+                input.vertex.filterSet=true;
+                input.vertex.implicitFilter=regex.implicitVertexFilter;
+            }
             for (u32 i=0;i<4;++i) {
                 input.vsSize[i]=vs.cb[i].used/16;
                 input.vsDeclaredBytes[i]=vs.cb[i].size;

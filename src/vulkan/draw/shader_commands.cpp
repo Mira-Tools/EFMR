@@ -113,7 +113,11 @@ void bind_shader_commands(GraphicsPipeline &pipeline,Input &in) {
         if (matched.single->role==SingleShadow::Diffuse) in.materials[0]=matched.shadowSlot;
         else in.discardSlot=matched.shadowSlot;
     }
-    if (matched.vertex) {in.vertexFilter=*matched.vertex;in.vertex.filterSet=true;}
+    if (matched.vertex) {
+        in.vertexFilter=*matched.vertex;
+        in.vertex.filterSet=true;
+        in.vertex.implicitFilter=matched.implicitVertexFilter;
+    }
     if (matched.pixel && in.pixelFilter==-1.f) {in.pixelFilter=*matched.pixel;in.pixel.filterSet=true;}
 }
 } // namespace ef::vk
