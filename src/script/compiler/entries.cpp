@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <cwctype>
 #include <fstream>
+#include <atomic>
+#include <future>
+#include <thread>
 #include <set>
 
 namespace ef::script {
@@ -195,6 +198,7 @@ Entries scan_directory(const fs::path &directory,bool native,const Exclusions &e
     std::error_code ec;
     if (!fs::is_directory(directory,ec)) return result;
     NativeFiles available;
+    std::set<std::wstring> shadowed;
     std::vector<fs::path> manifests;
     for (fs::recursive_directory_iterator it(directory,fs::directory_options::skip_permission_denied),end;it!=end;++it) {
         auto path=it->path();
@@ -212,19 +216,29 @@ Entries scan_directory(const fs::path &directory,bool native,const Exclusions &e
             available.emplace(key(path),path);
         }
         else if (name.ends_with(".ini") || name.ends_with(".vkini")) {
-            auto sibling=path;
-            if (name.ends_with(".ini") && !exclude.matches(name.substr(0,name.size()-4)+".vkini") &&
-                fs::is_regular_file(sibling.replace_extension(".vkini"),ec)) continue;
+            // The directory walk already sees the enabled sibling. Avoid
+            // an extra (usually negative) filesystem lookup for every INI.
+            if (name.ends_with(".vkini"))
+                shadowed.insert(key(fs::path(path).replace_extension(".ini")));
             if (native) available.emplace(key(path),path);
             result.files.push_back(path);
         }
     }
+    if (!shadowed.empty()) {
+        for (const auto &id:shadowed) available.erase(id);
+        std::erase_if(result.files,[&](const fs::path &path){return shadowed.contains(key(path));});
+    }
     // The nearest manifest owns its subtree. A parent package cannot
     // partially replace a child that chose the legacy fallback.
     for (const auto &path:manifests) result.packages.emplace(key(path.parent_path()),false);
-    for (const auto &path:manifests) {
-        Manifest package;
-        auto reason=package.read(path,available);
+    // Each validation owns its temporary compiler. Wait for the entire
+    // batch before changing ownership, script order or fallback diagnostics.
+    struct Checked {Manifest package;string reason;};
+    std::vector<Checked> checked(manifests.size());
+    auto validate=[&](size_t i) {
+        const auto &path=manifests[i];
+        auto &[package,reason]=checked[i];
+        reason=package.read(path,available);
         for (const auto &script:package.members) {
             auto parent=script.parent_path();
             while (parent!=path.parent_path() && parent.has_relative_path()) {
@@ -234,6 +248,27 @@ Entries scan_directory(const fs::path &directory,bool native,const Exclusions &e
         }
         if (reason.empty()) reason=package.assemble();
         if (reason.empty()) reason=Compiler::check_native(directory.parent_path(),package.scripts,package.features,package.joined);
+    };
+    const auto threads=std::min<size_t>({manifests.size(),4,std::thread::hardware_concurrency()/2});
+    if (threads<2) {
+        for (size_t i=0;i<manifests.size();++i) validate(i);
+    } else {
+        std::atomic_size_t next{};
+        auto work=[&] {
+            for (;;) {
+                const auto i=next.fetch_add(1,std::memory_order_relaxed);
+                if (i>=manifests.size()) return;
+                validate(i);
+            }
+        };
+        std::vector<std::future<void>> jobs;
+        for (size_t i=1;i<threads;++i) jobs.push_back(std::async(std::launch::async|std::launch::deferred,work));
+        work();
+        for (auto &job:jobs) job.get();
+    }
+    for (size_t i=0;i<manifests.size();++i) {
+        const auto &path=manifests[i];
+        auto &[package,reason]=checked[i];
         if (!reason.empty()) {
             result.warnings.push_back(utf(path.lexically_relative(directory))+": "+reason);
             continue;

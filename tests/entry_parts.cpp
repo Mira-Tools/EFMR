@@ -67,4 +67,21 @@ drawindexed=3,$choice,0
     }
     std::ofstream(parts/"a.efpart",std::ios::app)<<"bad_instruction=1\n";
     loadCase("");CHECK(previous());
+
+    // Independent packages can validate in any order. Activation still
+    // follows sorted paths, including the two legacy fallback cases.
+    const auto batch=fs::path("entry-batch-case/Mods");
+    for (int i=6;i>=1;--i) {
+        auto d=batch/std::to_string(i);
+        fs::create_directories(d);
+        std::ofstream(d/"ef-vulkan.mod")<<"version=1\nrequires=base-textures\nentry=body.ini\n";
+        std::ofstream(d/"body.efvk")<<"[Present]\n$\\batch\\order=$\\batch\\order*10+"<<i
+            <<(i==2 || i==4?"\nbad_instruction=1\n":"\n");
+        std::ofstream(d/"body.ini")<<"[Present]\n$\\batch\\order=$\\batch\\order*10+9\n";
+        if (i==2) std::ofstream(d/"body.vkini")<<"[Present]\n$\\batch\\order=$\\batch\\order*10+8\n";
+    }
+    vm.load(batch);
+    vm.present({});
+    CHECK(vm.stats().nativeEntries==4 && vm.stats().fallbackPacks==2);
+    CHECK(vm.value("$\\batch\\order")==183956);
 }
