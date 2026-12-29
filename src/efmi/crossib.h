@@ -16,9 +16,19 @@ struct CrossIBFilters {
         if (!v) v=filter;
         else if (v!=filter) v=1; // An ambiguous family stays disabled.
     }
-    unsigned get(CrossIBVertex layout) const {
+    unsigned get(CrossIBVertex layout,bool embedded=false) const {
         const auto index=static_cast<unsigned>(layout);
-        return index<values.size() && values[index]>1 ? values[index] : 0;
+        if (index>=values.size()) return 0;
+        const auto value=values[index];
+        if (value || !embedded) return value>1?value:0;
+        using enum CrossIBVertex;
+        switch (layout) {
+        case Pose:case PairedPose:return 200;
+        case Prepass:case CompactPrepass:case PairedPrepass:case TexturedPrepass:return 201;
+        case Material:case WideMaterial:case PairedMaterial:case PairedWideMaterial:return 202;
+        case Outline:case PairedOutline:return 203;
+        default:return 0;
+        }
     }
 };
 }

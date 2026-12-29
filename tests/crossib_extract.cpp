@@ -43,7 +43,7 @@ int main() {
     for (unsigned i=1;i<=3;++i)
         write_vertex(mods/("source"+std::to_string(i)+".hlsl"),i,"CB1","cb1_data");
     write_pixel(mods/"bits.hlsl");
-    auto write=[&](unsigned count=4096) {
+    auto write=[&](unsigned count=4096,bool contract=false) {
         std::ofstream out(mods/"test.ini");
         out<<R"(namespace=sample
 [ResourceDumpedCB1_UAV]
@@ -100,6 +100,35 @@ handling=skip
 vs-cb2=ref ResourceDumpedCB1_SRV
 run=CustomShaderSleeve
 vs-t0=ref ResourceDumpedCB1_SRV
+drawindexed=3,0,0
+)";
+        if (contract) out<<R"(
+[TextureOverrideProvider]
+hash=abcdef14
+match_index_count=3
+$selected=vs
+if vs==200 || vs==201 || vs==204 || vs==205
+    if vs==205
+        run=CustomShaderSource3
+    elif vs==201 || vs==204
+        run=CustomShaderSource2
+    elif vs==200
+        run=CustomShaderSource1
+    endif
+    vs-t0=ref ResourceDumpedCB1_SRV
+    if vs==205
+        vs-cb3=ref ResourceDumpedCB1_SRV
+    elif vs==201 || vs==204
+        vs-cb2=ref ResourceDumpedCB1_SRV
+    else
+        vs-cb1=ref ResourceDumpedCB1_SRV
+    endif
+endif
+if vs==202 || vs==203
+    vs-t0=ref ResourceDumpedCB1_SRV
+    vs-cb2=ref ResourceDumpedCB1_SRV
+endif
+handling=skip
 drawindexed=3,0,0
 )";
     };
@@ -192,4 +221,26 @@ drawindexed=3,0,0
     write_vertex(mods/"source1.hlsl",4,"CB1","cb1_data");
     vm.load(mods);
     CHECK(vm.stats().graphicsPasses==1);
+
+    // A verified producer/consumer pair can classify its own reads. A
+    // mismatched extractor must not turn the same guard into a match.
+    write(4096,true);
+    vm.load(mods);
+    CHECK(!vm.stats().legacyVertexFilters);
+    write_vertex(mods/"source1.hlsl",1,"CB1","cb1_data");
+    vm.load(mods);
+    CHECK(vm.stats().legacyVertexFilters==1);
+    auto automatic=in;
+    automatic.hash=0xabcdef14;
+    automatic.vertex.filterSet=false;
+    automatic.vertexFilter=-1;
+    automatic.legacyVertex=CrossIBVertex::Pose;
+    automatic.vsDeclaredBytes[1]=length=65536;
+    slot=0;
+    CHECK(!vm.execute(automatic).failed && slot==1 && vm.value("$\\sample\\selected")==200);
+    automatic.legacyVertex=CrossIBVertex::Material;
+    CHECK(!vm.execute(automatic).failed && vm.value("$\\sample\\selected")==202);
+    automatic.vertex.filterSet=true;
+    automatic.vertexFilter=41;
+    CHECK(!vm.execute(automatic).failed && vm.value("$\\sample\\selected")==41);
 }

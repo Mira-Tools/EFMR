@@ -221,6 +221,8 @@ void Compiler::load_file(const File &f) {
         for (const auto &skip:uidPlan.skips)
             uidSkips.emplace(&f.sections[skip.section].lines[skip.line],unsigned(skip.field));
     }
+    unsigned extractionSlots=0;
+    std::vector<Id> legacyLists;
     const auto firstPredicate=program.predicates.size();
     load_shader_rules(f);
     for (const auto &s:f.sections) {
@@ -256,10 +258,13 @@ void Compiler::load_file(const File &f) {
             }
         } else if (s.name.starts_with("textureoverride")) {
             load_override(s,key,f.dir);
+            if (mod && !expandedDraw) legacyLists.push_back(key);
         } else {
             const auto id=resolve(s.name);
+            if (mod && !expandedDraw && s.name.starts_with("commandlist")) legacyLists.push_back(id);
             if (!expandedDraw && s.name.starts_with("customshader") && !program.lists.contains(id)) {
                 if (const auto slot=extraction_slot(f,s,root)) {
+                    extractionSlots|=1u<<slot;
                     auto &list=program.lists[id];
                     list.custom=true;
                     list.code.push_back({Op::ExtractConstants,resolve("vs-cb"+std::to_string(slot)),
@@ -296,7 +301,10 @@ void Compiler::load_file(const File &f) {
     proportionScope=nullptr;
     const bool owned=program.stats.nativeTranslucency;
     init_translucency(f);
-    if (mod && !expandedDraw) local_vertex_reads(f.dir,firstExpression);
+    if (mod && !expandedDraw) {
+        if (extractionSlots!=14) legacyLists.clear();
+        local_vertex_reads(f.dir,firstExpression,legacyLists);
+    }
     if (mod && firstAnimation==program.animations.size()) script_clock(f,firstExpression);
     if (!owned && program.stats.nativeTranslucency) {
         // The verified translucency program already routes its material

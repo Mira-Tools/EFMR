@@ -354,7 +354,7 @@ float Machine::evaluate(const Expr &e) {
         if (input && input->hash && input->count && input->vertex.bound &&
             input->legacyVertex!=CrossIBVertex::None && (!input->overrides || !input->overrides->vertex) &&
             (input->vertex.filterSet || input->vertexFilter==-1.f)) {
-            if (auto value=program.vertexFilters[e.b].get(input->legacyVertex)) return float(value);
+            if (auto value=program.vertexFilters[e.b].get(input->legacyVertex,e.c && !input->vertex.filterSet)) return float(value);
         }
         return read(e.a);
     case Code::Value: return read(e.a);

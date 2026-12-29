@@ -56,7 +56,7 @@ private:
     std::vector<ShaderPredicate> indexChecks;
     std::map<fs::path,Id> vertexScopes;
     Id vertex_scope(const fs::path &dir);
-    void local_vertex_reads(const fs::path &dir,size_t first);
+    void local_vertex_reads(const fs::path &dir,size_t first,std::span<const Id> lists);
     struct Parser;
     Id resolve(const string &n);
     Id expression(SV text);

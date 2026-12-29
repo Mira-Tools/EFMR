@@ -34,7 +34,82 @@ Id Compiler::vertex_scope(const fs::path &dir) {
     return it->second;
 }
 
-void Compiler::local_vertex_reads(const fs::path &dir,size_t first) {
+namespace {
+// Some packs contain the whole CrossIB dispatch but expect the pass
+// numbers from an external library. Recognize a complete control-flow
+// contract, including the actual CB slots of the verified extractors.
+constexpr unsigned role(unsigned filter) {return 1u<<(filter-200);}
+
+unsigned guard(const Program &p,Id id,unsigned depth=0) {
+    if (depth>3) return 0;
+    const auto &e=p.exprs[id];
+    if (e.op==Code::Or) {
+        const auto a=guard(p,e.a,depth+1),b=guard(p,e.b,depth+1);
+        return a && b ? a|b : 0;
+    }
+    if (e.op!=Code::Eq) return 0;
+    const auto &left=p.exprs[e.a],&right=p.exprs[e.b];
+    if (left.op!=Code::Value || p.symbols[left.a].name!="vs" || right.op!=Code::Num ||
+        !(right.value>=200 && right.value<=205) || right.value!=std::trunc(right.value)) return 0;
+    return role(unsigned(right.value));
+}
+
+bool three_slots(const Program &p,std::span<const Instruction> code,size_t start) {
+    auto test=[&](size_t i,unsigned pass) {
+        return code[i].op==Op::Branch && !code[i].c && guard(p,code[i].a)==pass;
+    };
+    auto extracts=[&](size_t i,unsigned slot) {
+        if (code[i].op!=Op::Call) return false;
+        auto it=p.lists.find(code[i].a);
+        if (it==p.lists.end() || !it->second.custom) return false;
+        auto &body=it->second.code;
+        return body.size()==2 && body[0].op==Op::ExtractConstants && p.symbols[body[0].a].slot==slot;
+    };
+    for (size_t i=start;i+7<=code.size();++i) {
+        if (!test(i,role(205)) || code[i].b!=i+3 || !extracts(i+1,3) ||
+            code[i+2].op!=Op::Jump || !test(i+3,role(201)|role(204)) || code[i+3].b!=i+6 ||
+            !extracts(i+4,2) || code[i+5].op!=Op::Jump) continue;
+        auto last=i+6;
+        if (test(last,role(200)) && code[last].b==last+2) ++last;
+        if (last<code.size() && extracts(last,1) && code[i+2].a==last+1 && code[i+5].a==last+1) return true;
+    }
+    return false;
+}
+
+bool self_contained_cross_ib(const Program &p,std::span<const Id> lists) {
+    bool producer=false,consumer=false;
+    for (auto id:lists) {
+        auto it=p.lists.find(id);
+        if (it==p.lists.end()) continue;
+        const auto &code=it->second.code;
+        for (size_t i=0;i<code.size();++i) {
+            const auto &op=code[i];
+            if (op.op!=Op::Branch || op.c || op.b<=i+1 || op.b>code.size()) continue;
+            const auto modes=guard(p,op.a);
+            constexpr auto record=role(200)|role(201)|role(204)|role(205);
+            constexpr auto transfer=role(202)|role(203);
+            if (modes!=record && modes!=transfer) continue;
+            unsigned slots=0;
+            for (size_t j=i+1;j<op.b;++j) {
+                if (code[j].op!=Op::Bind) continue;
+                const auto &binding=p.transfers[code[j].a];
+                if (p.symbols[binding.from.name].kind!=Name::Resource) continue;
+                const auto &slot=p.symbols[binding.to.name];
+                if (slot.kind==Name::VertexViews && !slot.slot) slots|=1;
+                if (slot.kind==Name::VertexConstants && slot.slot>=1 && slot.slot<=3) slots|=1u<<slot.slot;
+            }
+            if (modes==record && slots==15 && three_slots(p,std::span(code).first(op.b),i+1)) producer=true;
+            if (modes==transfer && (slots&5)==5) consumer=true;
+            if (producer && consumer) return true;
+        }
+    }
+    return false;
+}
+}
+
+void Compiler::local_vertex_reads(const fs::path &dir,size_t first,std::span<const Id> lists) {
+    const bool embedded=self_contained_cross_ib(program,lists);
+    if (embedded) ++program.stats.legacyVertexFilters;
     // Command lists can be called from another file. Bind the read to
     // its declaring directory, including later sibling filter libraries.
     for (size_t i=first;i<program.exprs.size();++i) {
@@ -42,6 +117,7 @@ void Compiler::local_vertex_reads(const fs::path &dir,size_t first) {
         if (e.op==Code::Value && program.symbols[e.a].name=="vs") {
             e.op=Code::LegacyVertex;
             e.b=vertex_scope(dir);
+            e.c=embedded;
         }
     }
 }
