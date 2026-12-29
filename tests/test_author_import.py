@@ -417,6 +417,43 @@ class AuthorImport(unittest.TestCase):
         args["skeleton"].write_bytes(encoded(skeleton))
         self.assertFalse(author.run(self.ini, **args)["bindings"])
 
+        # Give the draw an incomplete palette and add a second verified
+        # component containing the exact missing bone. The opt-in path may
+        # import it, but unverified or incompatible donors remain excluded.
+        import copy
+        space["bindposes"]["data"] = base64.b64encode(matrix).decode()
+        tree["names"].append("base")
+        tree["parents"].append(0)
+        skeleton["components"]["1"] = copy.deepcopy(skeleton["components"]["0"])
+        skeleton["components"]["1"]["mesh_name"] = "donor"
+        space["bone_nodes"] = [2]
+        catalog["components"]["1"] = dict(c, mesh_name="donor")
+        c["bone_names"] = ["base"]
+        catalog["entries"]["bbbb1234"] = 1
+        catalog["entry_identity_evidence"]["1"] = dict(catalog["entry_identity_evidence"]["0"],
+                                                      source_hash="bbbb1234")
+        args["skeleton"].write_bytes(encoded(skeleton))
+        args["catalog"].write_bytes(encoded(catalog))
+        self.assertFalse(author.run(self.ini, rolling_cb=2, **args)["bindings"])
+        with reference.open("a", encoding="utf-8") as stream:
+            stream.write("[TextureOverrideDonor]\nhash=bbbb1234\nmatch_index_count=3\n")
+        self.assertFalse(author.run(self.ini, **args)["bindings"])
+        rolling = author.run(self.ini, rolling_cb=2, **args)
+        route = rolling["bindings"]["ReplaceCoat"]
+        self.assertEqual(route["bones"], ["root/base", "root/arm"])
+        self.assertEqual(route["rolling"]["donors"][0]["indices"], [0])
+        out = self.path / "rolling" / "Mods" / "Demo"
+        report = self.convert(self.ini, rolling, out)
+        self.assertIn("pose-dependencies", report["capabilities"])
+        script = (out / "author.efvk").read_text(encoding="utf-8")
+        self.assertIn("skeleton.require=1", script)
+        self.assertIn("skeleton.observe=", script)
+        self.assertIn("draw=from_caller", script)
+        self.assertIn("instance_count==1 && first_instance==0", script)
+        route["rolling"]["donors"][0]["hash"] = route["hash"]
+        with self.assertRaisesRegex(ValueError, "overlapping pose"):
+            self.convert(self.ini, rolling, self.path / "bad")
+
     def test_cli(self):
         self.bem.write_bytes(bem_file(*bem()))
         out = StringIO()

@@ -49,6 +49,14 @@ python -B -m tools.migration .\Coat\mod.ini --author inspect --catalog .\catalog
 
 The importer accepts an exact mesh and single triangle submesh, the catalog's verified original index evidence, and a matching local IB hash and count. It checks the character identity, version snapshot and layout. EFF also requires identical world and UI bone paths and compatible inverse bind poses, including those of the source snapshots. A target with absent or conflicting evidence stays in `review`. Count-only candidates appear there for investigation. Disabled script subtrees and old bridge-specific files do not supply evidence. A successful check still depends on the catalog and reference being valid for the installed game.
 
+## Cross-component EFF poses
+
+For a confirmed rolling pose layout add `--rolling-cb 2` to the catalog inspection to use VS constant buffer 2 and the matrix stream at VS t0. Set the slot to the actual captured configuration. Omit it for ordinary in-component binding.
+
+For an otherwise compatible target with missing bones, inspection looks for independent suppliers with verified original index evidence and a matching local selector. Both model roots and every referenced bone must agree on its full path and inverse bind. The result lists each donor's IB range and remap under `rolling`. The owner retains its palette prefix. At most 15 donors can supply additional rows and the merged palette has at most 256 bones. If several suppliers own the same bone they must have equivalent bindings.
+
+The output uses EFMR's [spatial identity and pose dependencies](skeleton.md#cross-component-poses). A supplier without a replacement contributes its pose and replays its original draw. The merged replacement requires one instance at first-instance zero, a 65,536-byte configuration with 4,091 declared vector rows, and a 16-byte matrix stride. The original draw stays visible until identity is established and the required poses are available. Multi-instance and inline-palette draws stay on the ordinary game path for that target. Late-pose draws cannot also request translucency.
+
 ## Convert and check
 
 ```powershell

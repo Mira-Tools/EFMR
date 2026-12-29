@@ -19,13 +19,14 @@ def main(argv=None):
     cli.add_argument("--reference", type=Path, help="含已知 IB 选择条件的 EFMI 或 EFMR 文件或目录")
     cli.add_argument("--scripts", type=Path, help="可信的 efmi-rabbitfx-to-native/scripts 目录")
     cli.add_argument("--state", type=Path, help="同卷、Mods 树外的专用事务目录")
+    cli.add_argument("--rolling-cb", type=int, metavar="SLOT", help="已验证的滚动骨骼配置 VS 常量槽，矩阵须在 vs-t0")
     group = cli.add_mutually_exclusive_group()
     for action, help_text in (("apply", "安装已核对且尚不存在的入口"), ("undo", "撤销该 Mod 上次安装"),
                               ("status", "只读核对事务记录"), ("recover", "恢复到中断前的状态")):
         group.add_argument("--" + action, dest="action", action="store_const", const=action, help=help_text)
     cli.set_defaults(action="plan")
     args = cli.parse_args(argv)
-    metadata = args.catalog or args.skeleton or args.reference
+    metadata = args.catalog or args.skeleton or args.reference or args.rolling_cb is not None
     if args.author:
         if metadata and (args.author != "inspect" or not args.catalog):
             cli.error("映射资料只可用于 --author inspect 且需要 --catalog。")
@@ -39,7 +40,7 @@ def main(argv=None):
 
         try:
             result = run(args.mod, args.mapping, args.output, catalog=args.catalog,
-                         skeleton=args.skeleton, reference=args.reference)
+                         skeleton=args.skeleton, reference=args.reference, rolling_cb=args.rolling_cb)
         except (OSError, ValueError, KeyError, TypeError, ImportError) as exc:
             cli.error(str(exc))
         print(json.dumps(result, ensure_ascii=False, indent=2))

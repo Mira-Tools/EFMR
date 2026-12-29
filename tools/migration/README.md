@@ -26,7 +26,7 @@ efvk-migrate .\Coat\mod.ini --author inspect > coat.json
 efvk-migrate .\Model.bem --author inspect > model.json
 ```
 
-先核对 JSON 中 `bindings` 的原绘制 Hash、索引数、起点、顶点步长和骨骼顺序，移除尚未确认的目标。指定 `--catalog` 时还可以用配套的 `--skeleton` 和 `--reference` 核对实际布局及本机的绘制规则。缺少证据的目标单列在 `review`，不会因为索引数相等而自动生效。确认映射后运行以下命令。
+先核对 JSON 中 `bindings` 的原绘制 Hash、索引数、起点、顶点步长和骨骼顺序，移除尚未确认的目标。指定 `--catalog` 时还可以用配套的 `--skeleton` 和 `--reference` 核对实际布局及本机的绘制规则。缺少证据的目标单列在 `review`，不会因为索引数相等而自动生效。已有姿态捕获证据时，可以额外写 `--rolling-cb 2`，核对常量槽 2 和 `vs-t0` 的跨部件供骨。只对同一实例、已确认骨骼路径和逆绑定矩阵的目标生效。确认映射后运行以下命令。
 
 ```powershell
 efvk-migrate .\Coat\mod.ini --author convert --mapping .\coat.json --output .\Trial\Mods\Coat

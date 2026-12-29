@@ -84,7 +84,53 @@ def envelope(source, binding):
                   "inverse bind matrix differs from target")
 
 
-def select(package, plan, catalog_path, skeleton_path, reference):
+def geometry_proof(catalog, cid, entry, observed, reasons, donor=False):
+    count = uint(entry["original_index_count"], 16777216, 3)
+    sub = entry.get("submeshes", [])
+    if not (entry.get("layout_verified") and (donor or entry.get("source_layout_supported")) and len(sub) == 1
+            and sub[0].get("index_count") == count and sub[0].get("topology") == "Triangles"
+            and all(sub[0].get(k) == 0 for k in ("base_vertex", "first_byte", "first_vertex"))):
+        reasons.append("unverified or unsupported vertex layout or submesh")
+    proof = catalog.get("entry_identity_evidence", {}).get(cid, {})
+    digest = proof.get("source_hash", "")
+    if not (re.fullmatch("[a-fA-F0-9]{8}", digest) and int(digest, 16)
+            and str(catalog["entries"].get(digest)) == cid
+            and proof.get("index_count") == count and proof.get("index_size") in (2, 4)
+            and proof.get("byte_width") == count * proof["index_size"]
+            and proof.get("policy") == catalog.get("identity_policy") == "efmi-dx11-region-texture0-fullchain-v1"):
+        reasons.append("no verified original index identity")
+        return ""
+    if (digest.lower(), count, 0) not in observed:
+        reasons.append("IB identity not corroborated by local selectors")
+    return digest
+
+
+def spaces(skeleton, catalog, cid, entry):
+    import numpy as np
+    bones, matrices = skeleton_space(skeleton, catalog["world_resource"], cid, entry)
+    ui_bones, ui_matrices = skeleton_space(skeleton, catalog["ui_resource"], cid, entry)
+    check(bones == ui_bones and np.allclose(matrices, ui_matrices, rtol=0, atol=1e-6),
+          "world and UI bind spaces differ")
+    return bones, matrices
+
+
+def donor_components(skeleton, catalog, observed):
+    result = []
+    for cid, c in catalog["components"].items():
+        rejected = []
+        digest = geometry_proof(catalog, cid, c, observed, rejected, donor=True)
+        if rejected or not c["bone_names"]:
+            continue
+        try:
+            rows = spaces(skeleton, catalog, cid, c)
+        except (KeyError, ValueError):
+            continue
+        route = {"name": c["mesh_name"], "hash": digest, "count": c["original_index_count"], "first": 0}
+        result.append((int(cid), route, *rows))
+    return result
+
+
+def select(package, plan, catalog_path, skeleton_path, reference, rolling_cb=None):
     """Only emit bindings that pass every test. Keep partial evidence outside bindings."""
     catalog = read_json(catalog_path)
     check(catalog["schema"] == 1 and catalog["kind"] == "bem-character-catalog"
@@ -102,6 +148,11 @@ def select(package, plan, catalog_path, skeleton_path, reference):
                                                       "world_resource", "ui_resource", "platform")),
               "skeleton and catalog revisions differ")
     observed = selectors(reference) if reference else set()
+    donors = []
+    if rolling_cb is not None:
+        check(package.kind == "EFF3" and skeleton is not None and reference, "rolling mode requires EFF and all evidence")
+        uint(rolling_cb, 15)
+        donors = donor_components(skeleton, catalog, observed)
     candidates = plan.pop("bindings")
     plan["catalog"] = {"character": catalog["character_id"], "revision": catalog["revision"],
                        "skeleton": skeleton["revision"] if skeleton else None, "selectors": len(observed)}
@@ -125,23 +176,9 @@ def select(package, plan, catalog_path, skeleton_path, reference):
             reasons.append("different BEM resource")
         if any(x["slot"] == candidate["name"] and x["changed"] for x in catalog.get("layer_mappings", [])):
             reasons.append("layer mapping changes the rendered mesh")
-        sub = entry.get("submeshes", [])
-        if not (entry.get("layout_verified") and entry.get("source_layout_supported") and len(sub) == 1
-                and sub[0].get("index_count") == count and sub[0].get("topology") == "Triangles"
-                and not any(sub[0].get(k) != 0 for k in ("base_vertex", "first_byte", "first_vertex"))):
-            reasons.append("unverified or unsupported vertex layout or submesh")
-        proof = catalog.get("entry_identity_evidence", {}).get(cid, {})
-        digest = proof.get("source_hash", "")
-        if not (re.fullmatch("[a-fA-F0-9]{8}", digest) and int(digest, 16)
-                and str(catalog["entries"].get(digest)) == cid
-                and proof.get("index_count") == count and proof.get("index_size") in (2, 4)
-                and proof.get("byte_width") == count * proof["index_size"]
-                and proof.get("policy") == catalog.get("identity_policy") == "efmi-dx11-region-texture0-fullchain-v1"):
-            reasons.append("no verified original index identity")
-        else:
+        digest = geometry_proof(catalog, cid, entry, observed, reasons)
+        if digest:
             status["source_hash"] = digest
-            if (digest.lower(), count, 0) not in observed:
-                reasons.append("IB identity not corroborated by local selectors")
         candidate.update(hash=digest, count=count, strides=entry["strides"], attributes=entry["attributes"])
         if package.kind == "BEM1":
             if package.targets[name]["source_bones"] != entry["bone_names"]:
@@ -160,16 +197,18 @@ def select(package, plan, catalog_path, skeleton_path, reference):
         else:
             import numpy as np
             try:
-                bones, matrices = skeleton_space(skeleton, catalog["world_resource"], cid, entry)
-                ui_bones, ui_matrices = skeleton_space(skeleton, catalog["ui_resource"], cid, entry)
-                check(bones == ui_bones and np.allclose(matrices, ui_matrices, rtol=0, atol=1e-6),
-                      "world and UI bind spaces differ")
+                bones, matrices = spaces(skeleton, catalog, cid, entry)
                 missing = set(package.targets[name]["source_bones"]) - set(bones)
+                candidate["bones"] = bones
                 if missing:
                     status["missing_bones"] = sorted(missing)
-                    reasons.append("bone requires a different component")
-                elif not reasons:
-                    candidate["bones"] = bones
+                    if rolling_cb is None or reasons:
+                        reasons.append("bone requires a different component")
+                    else:
+                        from .rolling import merge_catalog
+                        merged = merge_catalog(candidate, missing, donors, rolling_cb)
+                        matrices = np.concatenate((matrices, merged))
+                if not reasons:
                     envelope(package, {**candidate, "source_id": name, "matrices": matrices})
             except (ValueError, KeyError) as e:
                 reasons.append(str(e))

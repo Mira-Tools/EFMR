@@ -1,15 +1,16 @@
 """Offline, explicit translation of EFF/BEM authoring data into a new EFMR package."""
 
 import os
-import re
 import struct
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
 from .bem import BemPackage
 from .common import Script, check, json_data, uint
 from .eff import EffPackage
+from .rolling import Rigs
 
 
 def source(path):
@@ -52,34 +53,33 @@ def convert(package, mapping, output):
         (root / "data").mkdir(parents=True)
         script = Script(root, package, mapping)
         package.prepare(script)
-        ranges = set()
+        rigs = Rigs(script, package)
         for name, binding in mapping["bindings"].items():
             check(name in package.targets and binding["name"] == package.targets[name]["name"],
                   f"target identity differs: {name}")
-            digest = binding["hash"]
-            check(isinstance(digest, str) and re.fullmatch(r"[a-fA-F0-9]{8}", digest) and int(digest, 16),
-                  f"{name} needs an 8-digit IB hash")
-            count = uint(binding["count"], 16777216, 3)
-            first = uint(binding["first"])
-            match = digest.lower(), count, first
-            check(count % 3 == 0 and first + count <= 1 << 32 and match not in ranges,
-                  f"overlapping or invalid draw binding: {name}")
-            ranges.add(match)
             check(isinstance(binding["strides"], list) and all(uint(n, 256) >= 0 for n in binding["strides"]),
                   "invalid target strides")
             body, parts = package.emit(script, name, binding)
-            section = script.selector(binding, body)
+            section = script.selector(binding, rigs.commands(binding, body))
             script.targets[name] = {"section": section, "mapping": binding, "parts": parts}
         omitted = sorted(package.targets.keys() - mapping["bindings"].keys())
         if omitted:
             script.report["unmapped_targets"] = omitted
             script.issue("unmapped targets keep their original draws")
         report = script.finish()
-        root.rename(output)
+        # Windows may hold newly created files briefly while indexing a large pack.
+        for attempt in range(6):
+            try:
+                root.rename(output)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32) or os.path.lexists(output) or attempt == 5:
+                    raise
+                time.sleep(.05 * (2 ** attempt))
         return report
 
 
-def run(path, mapping=None, output=None, *, catalog=None, skeleton=None, reference=None):
+def run(path, mapping=None, output=None, *, catalog=None, skeleton=None, reference=None, rolling_cb=None):
     try:
         package = source(path)
         if mapping is None:
@@ -87,7 +87,7 @@ def run(path, mapping=None, output=None, *, catalog=None, skeleton=None, referen
             result = plan(package)
             if catalog:
                 from .catalog import select
-                result = select(package, result, catalog, skeleton, reference)
+                result = select(package, result, catalog, skeleton, reference, rolling_cb)
             return result
         check(output is not None, "choose a new output folder")
         mapping = Path(mapping)
