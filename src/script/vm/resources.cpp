@@ -125,6 +125,7 @@ void Machine::init_view(Id id) {
     data->stride=d.stride ? positive(eval(d.stride)) : format_width(d.fmt);
     auto ext=lower(utf(d.path.extension()));
     data->image=d.image || ext==".dds" || ext==".png" || ext==".jpg";
+    if (!data->image && !d.path.empty()) data->fileBuffers=fileBuffers;
     if (d.image && d.path.empty()) data->layers=d.volume?Data::noArray:1;
     texture_desc(*data,d);
     // Only explicit single-layer colour allocations can leave a draw's

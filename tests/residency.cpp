@@ -64,6 +64,49 @@ int reload_meshes() {
     return 0;
 }
 
+int shared_meshes() {
+    struct Mesh { Bytes bytes; };
+    FileMeshes<Mesh> files;
+    auto pool=std::make_shared<FileBuffers>();
+    namespace fs=std::filesystem;
+    const auto dir=fs::absolute("residency-shared");
+    fs::create_directories(dir);
+    auto view=[&](const char *name,unsigned char value) {
+        View v{std::make_shared<Data>()};
+        v.data->file=dir/name;
+        v.data->fileBuffers=pool;
+        std::string s(8192,'a');
+        s[3000]=char(value);
+        std::ofstream(v.data->file,std::ios::binary).write(s.data(),s.size());
+        return v;
+    };
+    auto create=[](const Data &d){return std::make_shared<Mesh>(*d.bytes);};
+    auto a=view("a.buf",4),b=view("b.ib",4),c=view("c.buf",7);
+    auto first=files.get(*a.data,create);
+    CHECK(first && files.get(*b.data,create)==first && a.data->bytes==b.data->bytes);
+    CHECK(files.get(*c.data,create)!=first && c.read()[3000]==7);
+    CHECK(files.shared==1 && files.sharedBytes==8192 && pool->shared==1 && pool->savedBytes==8192);
+    CHECK(files.uploaded==16384);
+    auto recorded=b.record();
+    b.write()[3000]=9;
+    CHECK(recorded.read()[3000]==4 && a.read()[3000]==4 && b.read()[3000]==9);
+    CHECK(!files.get(*b.data,create) && first->bytes[3000]==4);
+    auto single=view("single.buf",1);
+    auto pending=single.write();
+    auto late=view("late.buf",1);
+    CHECK(late.read()[3000]==1);
+    pending[3000]=5;
+    CHECK(late.read()[3000]==1);
+    files.reload(1);
+    pool=std::make_shared<FileBuffers>();
+    auto edited=view("a.buf",6),other=view("b.ib",4);
+    CHECK(files.get(*edited.data,create)!=first && files.get(*other.data,create)==first);
+    CHECK(files.changed==1 && files.reused==1);
+    files.clear();
+    CHECK(files.get(*other.data,create)!=first && files.shared==0);
+    return 0;
+}
+
 int shared_images() {
     FileTextures files;
     const FileVersion version{4,9,8,1,2,3,42};
@@ -280,6 +323,7 @@ int main() {
     CHECK(!independent_images(false));
     CHECK(!reload_images());
     CHECK(!reload_meshes());
+    CHECK(!shared_meshes());
     vk::MemoryBudget budget;
     VkPhysicalDeviceMemoryProperties props{};
     props.memoryHeapCount=3;

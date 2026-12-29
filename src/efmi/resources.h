@@ -13,6 +13,15 @@ using Bytes = std::vector<unsigned char>;
 struct Texture;
 struct ImagePixels;
 
+// Scope deduplication to one script generation. Only weak references to
+// immutable file bytes survive here, never live game or writable buffers.
+class FileBuffers {
+    std::unordered_multimap<uint64_t,std::weak_ptr<Bytes>> buckets;
+public:
+    uint64_t shared{},savedBytes{};
+    void share(std::shared_ptr<Bytes> &bytes);
+};
+
 // Views of game data live only for the current draw. A reference retained
 // by a script owns its bytes, including snapshots used by a later draw.
 struct Data {
@@ -27,6 +36,7 @@ struct Data {
     u32 reducedLimit{},reducedLevels{};
     std::shared_ptr<Texture> uploaded() const {return texture?texture:fileTexture.lock();}
     std::filesystem::path file;
+    std::shared_ptr<FileBuffers> fileBuffers;
     // Script aliases follow this object. Draws pin one snapshot per version,
     // sharing its backing storage until the next write through any alias.
     std::shared_ptr<Bytes> bytes;

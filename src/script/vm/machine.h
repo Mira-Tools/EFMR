@@ -12,6 +12,7 @@
 namespace ef::script {
 struct Machine {
     Program program;
+    std::shared_ptr<FileBuffers> fileBuffers=std::make_shared<FileBuffers>();
     // Built only for the first files request. A reload swaps the entire VM.
     std::optional<std::vector<std::string_view>> loadedFiles;
     NativeOptions options;

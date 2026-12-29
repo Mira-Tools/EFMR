@@ -16,15 +16,25 @@ class FileMeshes {
     // a resident lookup instead of comparing its components at each level.
     using Table=std::unordered_map<std::filesystem::path,Entry>;
     Table current,previous;
+    // Current entries pin the byte storage and remain address-stable on
+    // rehash. Both index and vertex uploads have the same Vulkan usage.
+    std::unordered_map<const Bytes *,Entry *> sources;
     u32 reloadFrame{};
 public:
-    uint64_t reused{},savedBytes{},uploaded{},changed{};
+    uint64_t reused{},savedBytes{},uploaded{},changed{},shared{},sharedBytes{};
 
     std::shared_ptr<Upload> get(Data &data,auto create) {
         if (data.file.empty() || data.revision || data.mapped || data.image) return {};
         auto &entry=current[data.file];
         if (entry.gpu) return entry.gpu;
         if (!data.load()) return {};
+        if (auto same=sources.find(data.bytes.get());same!=sources.end()) {
+            entry=*same->second;
+            previous.erase(data.file);
+            ++shared;
+            sharedBytes+=data.bytes->size();
+            return entry.gpu;
+        }
         if (auto it=previous.find(data.file);it!=previous.end()) {
             auto &old=it->second;
             if (old.gpu && old.source && (old.source==data.bytes || *old.source==*data.bytes)) {
@@ -33,18 +43,21 @@ public:
                 savedBytes+=data.bytes->size();
             } else ++changed;
             previous.erase(it);
-            if (entry.gpu) return entry.gpu;
         }
-        if (auto gpu=create(data)) {
+        if (!entry.gpu) {
+            auto gpu=create(data);
+            if (!gpu) return {};
             entry={data.bytes,std::move(gpu)};
             uploaded+=data.bytes->size();
         }
+        sources.emplace(data.bytes.get(),&entry);
         return entry.gpu;
     }
 
     void reload(u32 frame) {
         // At most one retired generation. Existing recordings pin their
         // buffers independently, even if the file is removed on disk.
+        sources.clear();
         previous.clear();
         previous.swap(current);
         reloadFrame=frame;
@@ -54,8 +67,8 @@ public:
         for (unsigned n=pressure?16:4;n && !previous.empty();--n) previous.erase(previous.begin());
     }
     void clear() {
-        current.clear();previous.clear();
-        reused=savedBytes=uploaded=changed=0;
+        sources.clear();current.clear();previous.clear();
+        reused=savedBytes=uploaded=changed=shared=sharedBytes=0;
     }
 };
 } // namespace ef

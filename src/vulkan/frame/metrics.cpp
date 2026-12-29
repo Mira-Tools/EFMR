@@ -289,6 +289,8 @@ void log_frame() {
            <<" streamedKB/frame="<<std::exchange(mesh.streamed,0ull)*perFrame/1024
            <<" indexHits="<<std::exchange(mesh.indexHits,0ull)<<" scans="<<std::exchange(mesh.indexChecks,0ull)
            <<" fileUploadKB="<<std::exchange(rt->uploads.uploaded,0ull)/1024
+           <<" sharedMeshes="<<std::exchange(rt->uploads.shared,0ull)
+           <<" sharedMeshKB="<<std::exchange(rt->uploads.sharedBytes,0ull)/1024
            <<" reloadHits="<<std::exchange(rt->uploads.reused,0ull)
            <<" reloadSavedKB="<<std::exchange(rt->uploads.savedBytes,0ull)/1024
            <<" reloadChanged="<<std::exchange(rt->uploads.changed,0ull)<<std::endl;

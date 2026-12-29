@@ -33,6 +33,27 @@ void Data::dimensions() {
     if (!layers) layers=1;
     if (format.empty()) format="dxgi"+std::to_string(info.dxgi);
 }
+void FileBuffers::share(std::shared_ptr<Bytes> &bytes) {
+    if (bytes->size()<4096) return;
+    const auto sample=region_sample(bytes->data(),bytes->size());
+    const auto key=(uint64_t(bytes->size())<<32)|crc32c(sample.data(),sample.size());
+    auto [it,end]=buckets.equal_range(key);
+    while (it!=end) {
+        auto original=it->second.lock();
+        if (!original) {it=buckets.erase(it);continue;}
+        // A sample is only a bucket selector. Two animation frames can
+        // differ at a single vertex outside every sampled window.
+        if (*bytes==*original) {
+            ++shared;
+            savedBytes+=bytes->size();
+            bytes=std::move(original);
+            return;
+        }
+        ++it;
+    }
+    buckets.emplace(key,bytes);
+}
+
 bool Data::load() {
     if (bytes) return !bytes->empty();
     if (file.empty() || image) return false;
@@ -42,6 +63,7 @@ bool Data::load() {
     if (length<=0 || length>256ll*1024*1024 || _fseeki64(f.get(),0,SEEK_SET)) return false;
     bytes=std::make_shared<Bytes>(size_t(length));
     if (std::fread(bytes->data(),1,bytes->size(),f.get())!=bytes->size()) {bytes.reset();return false;}
+    if (fileBuffers && !revision) fileBuffers->share(bytes);
     return true;
 }
 size_t View::size() const {
@@ -86,7 +108,11 @@ std::span<unsigned char> View::write() const {
     const auto n=read().size();
     if (!n) return {};
     data->before_write();
-    if (data->bytes.use_count()>1) data->bytes=std::make_shared<Bytes>(*data->bytes);
+    // A weak lookup can reacquire a file's bytes while the caller still
+    // holds the returned writable span. Detach even the last such reader.
+    if (data->fileBuffers || data->bytes.use_count()>1)
+        data->bytes=std::make_shared<Bytes>(*data->bytes);
+    data->fileBuffers.reset();
     return {data->bytes->data()+offset,n};
 }
 View View::record() const {
