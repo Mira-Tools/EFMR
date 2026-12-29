@@ -124,6 +124,7 @@ struct Statistics {
     size_t maskRules{},fadeRules{},singleRules{},materialRules{},normalRules{};
     bool opaqueTranslucency{};
     bool nativeTranslucency{};
+    bool cursorShowing{},cursorHotspot{};
     uint64_t skeletonImports{},skeletonReuses{},skeletonFallbacks{};
     uint64_t poseKeeps{};
     uint64_t identityOriginal{},identityAmbiguous{},identityRecycled{};
@@ -164,6 +165,14 @@ struct Frame {
     bool focused=true;
     std::span<ControlAction> actions;
     bool mouseActivity{}; // device input, independent of the system cursor position
+    float frameTime{},fps{};
+    bool hunting{},frameAnalysis{};
+    struct Cursor {
+        int screenX{},screenY{},windowX{},windowY{};
+        u32 hotspotX{},hotspotY{};
+        bool showing{};
+    };
+    std::optional<Cursor> cursor;
 };
 struct OverlayItem {
     std::filesystem::path vertex,pixel;

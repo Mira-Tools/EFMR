@@ -19,6 +19,29 @@ void sample_focus(uint64_t now) {
     if (auto window=GetForegroundWindow()) GetWindowThreadProcessId(window,&owner);
     rt->transitions.focus(owner==GetCurrentProcessId());
 }
+static void sample_cursor(HWND hwnd,const RECT &rect,ef::Frame &frame) {
+    const auto &stats=rt->scripts.stats();
+    CURSORINFO info{sizeof(CURSORINFO)};
+    const bool queried=(stats.cursorShowing || stats.cursorHotspot) && GetCursorInfo(&info);
+    POINT point=info.ptScreenPos;
+    if (!queried && !GetCursorPos(&point)) return;
+    auto &cursor=frame.cursor.emplace();
+    cursor.screenX=point.x;cursor.screenY=point.y;
+    cursor.showing=queried && (info.flags&CURSOR_SHOWING);
+    // GetIconInfo allocates bitmaps. Don't request them for ordinary menus.
+    if (queried && info.hCursor && stats.cursorHotspot) {
+        ICONINFO icon{};
+        if (GetIconInfo(info.hCursor,&icon)) {
+            cursor.hotspotX=icon.xHotspot;cursor.hotspotY=icon.yHotspot;
+            if (icon.hbmColor) DeleteObject(icon.hbmColor);
+            if (icon.hbmMask) DeleteObject(icon.hbmMask);
+        }
+    }
+    if (ScreenToClient(hwnd,&point)) {
+        cursor.windowX=point.x;cursor.windowY=point.y;
+        frame.cursorX=float(point.x)/rect.right;frame.cursorY=float(point.y)/rect.bottom;
+    }
+}
 static void present_scripts() {
     controllers::connect();
     auto hwnd=GetForegroundWindow();
@@ -36,13 +59,13 @@ static void present_scripts() {
     f.focused=focused;
     f.mouseActivity=menu_mouse_activity();
     f.time=std::chrono::duration<float>(now-rt->started).count();
+    f.frameTime=rt->frameTimes.seconds;
+    f.fps=rt->frameTimes.fps();
     if (focused) {
-        RECT rect{}; POINT p{};
+        RECT rect{};
         if (GetClientRect(hwnd,&rect) && rect.right>0 && rect.bottom>0) {
             rt->windowW=rect.right;rt->windowH=rect.bottom;
-            if (GetCursorPos(&p) && ScreenToClient(hwnd,&p)) {
-                f.cursorX=float(p.x)/rect.right;f.cursorY=float(p.y)/rect.bottom;
-            }
+            sample_cursor(hwnd,rect,f);
         }
         f.dpi=float(GetDpiForWindow(hwnd));
     }
@@ -58,6 +81,8 @@ static void present_scripts() {
     const bool reload=shortcuts.reload.down(keys);
     if (rt->hunting.enabled())
         rt->hunting.advance(rt->frame-1,rt->log,focused,shortcuts.capture.down(keys),shortcuts.skip.down(keys));
+    f.hunting=rt->hunting.enabled();
+    f.frameAnalysis=rt->hunting.capturing();
     // Control requests run here, between frames, on the thread that owns the scripts.
     const bool requested=rt->control.server.waiting() && take_control();
     const auto generation=rt->control.generation;

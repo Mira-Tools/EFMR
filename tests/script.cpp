@@ -69,8 +69,47 @@ dispatch=1,1,1
     return 0;
 }
 
+static int frame_operands() {
+    const fs::path mods="frame-operands-case/Mods", pack=mods/"native";
+    fs::create_directories(pack);
+    std::ofstream(mods/"legacy.ini")<<R"(namespace=legacy
+[Present]
+$dt=frame_time
+$rate=fps
+$capture=hunting*2+frame_analysis
+$visible=cursor_showing
+$screen=cursor_screen_x+cursor_screen_y
+$window=cursor_window_x+cursor_window_y
+$hotspot=cursor_hotspot_x+cursor_hotspot_y
+$normalized=cursor_x+cursor_y
+$api=stereo_active+stereo_available+sli+dx12
+)";
+    std::ofstream(pack/"ef-vulkan.mod")<<"version=1\nrequires=base-textures\nentry=main.ini\n";
+    std::ofstream(pack/"main.efvk")<<"namespace=native\n[Present]\n$screen=cursor_screen_x+cursor_screen_y\n";
+    ef::Scripts vm;
+    vm.load(mods);
+    CHECK(vm.stats().nativeEntries==1 && vm.stats().cursorShowing && vm.stats().cursorHotspot);
+    ef::Frame f;
+    f.width=800;f.height=600;f.cursorX=.25f;f.cursorY=.5f;
+    f.frameTime=.02f;f.fps=50;f.hunting=true;f.frameAnalysis=true;
+    f.cursor=ef::Frame::Cursor{-100,350,200,300,3,4,true};
+    vm.present(f);
+    CHECK(!vm.stats().invalid && !vm.stats().errors);
+    CHECK(vm.value("$\\legacy\\dt")==.02f && vm.value("$\\legacy\\rate")==50);
+    CHECK(vm.value("$\\legacy\\capture")==3 && vm.value("$\\legacy\\visible")==1);
+    CHECK(vm.value("$\\legacy\\screen")==250 && vm.value("$\\native\\screen")==500);
+    CHECK(vm.value("$\\legacy\\window")==500 && vm.value("$\\legacy\\hotspot")==7);
+    CHECK(vm.value("$\\legacy\\normalized")==.75f && vm.value("$\\legacy\\api")==0);
+    f.frameAnalysis=false;f.cursor.reset();
+    vm.present(f);
+    CHECK(vm.value("$\\legacy\\screen")==500 && vm.value("$\\legacy\\window")==500);
+    CHECK(vm.value("$\\legacy\\capture")==2 && !vm.value("$\\legacy\\visible") && !vm.value("$\\legacy\\hotspot"));
+    return 0;
+}
+
 int main() {
     CHECK(legacy_commands()==0);
+    CHECK(frame_operands()==0);
     fs::path base="script-case", dir=base/"Mods";
     fs::create_directories(dir);
     fs::create_directories(base/"Core/EFMI");

@@ -81,6 +81,7 @@ public:
     bool valid() const {return filter.valid;}
     void advance(u32 frame,std::ostream &log,bool focused,bool capture,bool hide);
     bool enabled() const {return filter.enabled;}
+    bool capturing() const {return remaining!=0;}
     bool active() const {return remaining || suppress;}
     bool candidate(u32 count,u32 first,u32 start) const {
         return active() && (!filter.count || *filter.count==count) && (!filter.first || *filter.first==first) &&

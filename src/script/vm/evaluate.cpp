@@ -92,6 +92,11 @@ float Machine::read(Id id) {
     }
     if (n.starts_with("dxgi_format_")) return float(format_code(SV(n).substr(12)));
     if (n=="time") return frame.time;
+    if (n=="frame_time") return frame.frameTime;
+    if (n=="fps") return frame.fps;
+    if (n=="hunting") return frame.hunting;
+    if (n=="frame_analysis") return frame.frameAnalysis;
+    if (n=="sli" || n=="stereo_active" || n=="stereo_available" || n=="dx12") return 0;
     if (n=="effective_dpi") return frame.dpi;
     if ((n=="rt_width" || n=="rt_height") && drawing && drawing->graphics &&
         drawing->graphics->target.viewport && targets[0].data) {
@@ -104,8 +109,13 @@ float Machine::read(Id id) {
     if (n=="res_height" || n=="window_height" || n=="rt_height") return float(input?input->height:frame.height);
     if (n=="cursor_x") return frame.cursorX;
     if (n=="cursor_y") return frame.cursorY;
-    if (n=="cursor_window_x" || n=="cursor_screen_x") return frame.cursorX*frame.width;
-    if (n=="cursor_window_y" || n=="cursor_screen_y") return frame.cursorY*frame.height;
+    if (n=="cursor_window_x") return frame.cursor?float(frame.cursor->windowX):frame.cursorX*frame.width;
+    if (n=="cursor_window_y") return frame.cursor?float(frame.cursor->windowY):frame.cursorY*frame.height;
+    if (n=="cursor_screen_x") return frame.cursor?float(frame.cursor->screenX):frame.cursorX*frame.width;
+    if (n=="cursor_screen_y") return frame.cursor?float(frame.cursor->screenY):frame.cursorY*frame.height;
+    if (n=="cursor_showing") return frame.cursor && frame.cursor->showing;
+    if (n=="cursor_hotspot_x") return frame.cursor?float(frame.cursor->hotspotX):0.f;
+    if (n=="cursor_hotspot_y") return frame.cursor?float(frame.cursor->hotspotY):0.f;
     if (n.starts_with("vb") || n.starts_with("ps-") || n.starts_with("vs-") || n.starts_with("cs-") || n.starts_with("gs-t"))
         return read_filter(id);
     if (n=="nan") return NAN;

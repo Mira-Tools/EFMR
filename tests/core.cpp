@@ -294,6 +294,16 @@ int main() {
     ef::FrameTimes times;
     uint64_t t=1000000;
     times.note(t);
+    CHECK(!times.seconds && !times.fps());
+    times.note(t+=10000000);
+    CHECK(times.seconds==.01f && times.fps()==100.f);
+    times.note(t+=20000000);
+    CHECK(std::abs(times.fps()-1.f/.011f)<.001f);
+    times.note(t+=2000000000);
+    CHECK(times.seconds==2.f && std::abs(times.fps()-1.f/.011f)<.001f);
+    times.note(t);
+    CHECK(!times.seconds && std::abs(times.fps()-1.f/.011f)<.001f);
+    times.report();
     for (int i=100;i>=1;--i) times.note(t+=i*1000000ull);
     auto percentiles=times.report();
     CHECK(percentiles[0]==50 && percentiles[1]==95 && percentiles[2]==99);

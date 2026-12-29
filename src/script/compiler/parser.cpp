@@ -172,6 +172,14 @@ Id Compiler::resolve(const string &n) {
     // Shared INI helpers and native entry points must agree on the same
     // expanded draw. Native commands still require a real .efvk entry.
     if (!expandedDraw && n=="draw_type") return program.intern("source_draw_type");
+    // Existing native menus use the client pixel fallback even for the
+    // screen names. Only a standalone EFMI script requests desktop pixels.
+    if (n.starts_with("cursor_")) {
+        if (expandedDraw && n=="cursor_screen_x") return program.intern("cursor_window_x");
+        if (expandedDraw && n=="cursor_screen_y") return program.intern("cursor_window_y");
+        if (n=="cursor_showing") program.stats.cursorShowing=true;
+        if (n=="cursor_hotspot_x" || n=="cursor_hotspot_y") program.stats.cursorHotspot=true;
+    }
     if (n.starts_with("skeleton.")) {
         if (native && n=="skeleton.pass_id") program.stats.features.posePass=true;
         else if (native && pose_field(n)) program.stats.features.poseStatus=true;

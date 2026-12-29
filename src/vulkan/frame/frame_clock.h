@@ -9,8 +9,19 @@ namespace ef {
 struct FrameTimes {
     uint64_t last{};
     std::vector<uint64_t> intervals;
+    float seconds{},average{};
+    float fps() const {return average>0?1.f/average:0.f;}
     void note(uint64_t now) {
-        if (last && now>last) intervals.push_back(now-last);
+        seconds=0;
+        if (last && now>last) {
+            const auto elapsed=now-last;
+            intervals.push_back(elapsed);
+            seconds=float(double(elapsed)/1e9);
+            // XXMI smooths frame durations, not their reciprocals. Long
+            // pauses still count for frame_time and the hitch statistics.
+            if (elapsed<=1'000'000'000)
+                average=average>0?average+0.1f*(seconds-average):seconds;
+        }
         last=now;
     }
     std::array<double,4> report() {
