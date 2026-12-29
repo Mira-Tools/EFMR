@@ -1,5 +1,6 @@
 #include "shader/predicates.h"
 #include "shader/graphics.h"
+#include "shader/regex.h"
 #include "script/scripts.h"
 #include <d3dcompiler.h>
 #include <fstream>
@@ -35,21 +36,46 @@ float4 main(V i) : SV_Target {
     return c*i.tint+Values[i.id.y];
 })";
 
-std::string reference() {
+std::string disassemble(std::string_view source,const char *stage) {
     ID3DBlob *code{},*assembly{};
-    if (FAILED(D3DCompile(program,sizeof(program)-1,nullptr,nullptr,nullptr,"main","ps_5_0",0,0,&code,nullptr)))
+    if (FAILED(D3DCompile(source.data(),source.size(),nullptr,nullptr,nullptr,"main",stage,0,0,&code,nullptr)))
         return {};
     auto result=D3DDisassemble(code->GetBufferPointer(),code->GetBufferSize(),0,nullptr,&assembly);
     code->Release();
     if (FAILED(result)) return {};
-    std::istringstream in(static_cast<const char *>(assembly->GetBufferPointer()));
+    std::string resultText(static_cast<const char *>(assembly->GetBufferPointer()));
     assembly->Release();
+    return resultText;
+}
+
+std::string reference() {
+    std::istringstream in(disassemble(program,"ps_5_0"));
     std::string out;
     for (std::string line;std::getline(in,line);)
         if (line.starts_with("dcl_resource_") || line.starts_with("dcl_input_ps") || line.starts_with("dcl_output "))
             out+=line+"\n";
     return out;
 }
+
+constexpr char vertex[]=R"(
+    cbuffer Frame : register(b0) {float4 camera;};
+    cbuffer Actor : register(b1) {float4 actor;};
+    cbuffer Poses : register(b2) {float4 poses[4091];};
+    cbuffer Surface : register(b3) {float4 tint[11];};
+    StructuredBuffer<float4> rows : register(t0);
+    struct Varyings {
+        float4 pos:SV_Position;
+        float4 a:TEXCOORD0; float4 b:TEXCOORD1; float4 c:TEXCOORD2; float4 d:TEXCOORD3;
+        float4 normal:TEXCOORD4; float mask:TEXCOORD5;
+    };
+    Varyings main(float4 a:POSITION, float4 b:NORMAL, float4 c:TEXCOORD0, float4 d:TEXCOORD1,
+                  uint i:SV_InstanceID) {
+        Varyings o;
+        o.pos = camera + actor + poses[i] + tint[10] + rows[i];
+        o.a=a; o.b=b; o.c=c; o.d=d;
+        o.normal=normalize(b+d); o.mask=dot(o.normal,o.pos);
+        return o;
+    })";
 }
 
 int main() {
@@ -135,5 +161,22 @@ $metadata=(ps->cb_slot_count == 2) && (ps->cb_first_slot == 2) && (ps->cb_last_s
     CHECK(vm.value("$\\declarations\\ranges")==30109);
     CHECK(vm.value("$\\declarations\\empty")==1);
     CHECK(vm.value("$\\declarations\\metadata")==1);
+    // Verify the same two independent tests on the original DXBC text
+    // and on the SPIR-V produced from this HLSL program.
+    std::string error;
+    auto vsCode=compile_hlsl(vertex,VK_SHADER_STAGE_VERTEX_BIT,error);
+    CHECK(!vsCode.empty());
+    auto vs=reflect(vsCode);
+    auto dx=disassemble(vertex,"vs_5_0");
+    const std::string outputs=R"rx((?s)dcl_constantbuffer CB2\[4\d{3}\], dynamicIndexed\n.*?dcl_constantbuffer CB3\[11\], immediateIndexed\n.*?dcl_output o(?:6|7)\.x\ndcl_temps \d+\n)rx";
+    const std::string inputs=R"rx(dcl_resource_structured t0, 16\n(?:dcl_[^\n]*\n)*?dcl_input v2\.xyzw\ndcl_input v3\.xyzw\n)rx";
+    CHECK(apply_pattern(dx,outputs,{}) && apply_pattern(dx,inputs,{}));
+    std::ofstream(mods/"test.ini")<<"[ShaderRegexVertex]\nshader_model=vs_5_0\nfilter_index=43\n"
+        "[ShaderRegexVertex.Pattern]\n"<<outputs<<"\n[ShaderRegexVertex.Pattern2]\n"<<inputs<<"\n";
+    vm.load(mods);
+    CHECK(vm.stats().shaderPredicates==1 && !vm.stats().unsupportedRegex);
+    CHECK(match_declarations(vs,{},vm.shader_predicates()).vertex==43);
+    vs.outputFormat[7]=VK_FORMAT_R32_SFLOAT;
+    CHECK(!match_declarations(vs,{},vm.shader_predicates()).vertex);
     std::cout<<"DXBC and SPIR-V declarations match. Slot ranges and missing fields passed.\n";
 }

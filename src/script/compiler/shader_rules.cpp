@@ -7,6 +7,21 @@
 
 namespace ef::script {
 namespace {
+// In a skinned vertex signature, an unconstrained temp count immediately
+// after an output marks the last varying. SPIR-V has no DXBC temp count.
+// Preserve the adjacency with an absolute end anchor, never a dummy count.
+bool vertex_boundary(string &pattern) {
+    constexpr SV tail=R"(dcl_temps \d+\n)";
+    if (!pattern.ends_with(tail)) return false;
+    const auto start=pattern.size()-tail.size(),output=pattern.rfind("dcl_output o",start);
+    const auto dynamic=pattern.find(R"(, dynamicIndexed\n)");
+    if (output==string::npos || pattern.find("dcl_temps")!=start ||
+        pattern.find(R"(\n)",output)!=start-2 || dynamic>=output ||
+        pattern.find("dcl_constantbuffer CB")>=dynamic) return false;
+    pattern.replace(start,tail.size(),R"(\z)");
+    return true;
+}
+
 // Match a scalar multiply with a positive decimal literal prefix. Require
 // a full instruction pattern. A literal alone could belong to another op.
 std::optional<ShaderPredicate::Factor> product_interval(SV text) {
@@ -204,13 +219,21 @@ void Compiler::load_shader_rules(const File &f) {
                 continue;
             }
             const bool inputs=pattern.find("dcl_input")!=string::npos;
-            if (inputs && (vertex || !fragment || pattern.find("dcl_input_ps")==string::npos)) {rewrite=true;break;}
+            const bool vertexIO=vertex && !fragment && (inputs || pattern.find("dcl_output")!=string::npos);
+            if (inputs) {
+                // System-value registers need a dedicated signature. Their
+                // positions cannot be read from ordinary Vulkan locations.
+                const bool supported=vertexIO ? pattern.find("dcl_input_")==string::npos :
+                    fragment && !vertex && pattern.find("dcl_input_ps")!=string::npos;
+                if (!supported) {rewrite=true;break;}
+            }
             auto checked=pattern;
             if (inputs) for (size_t i=0;(i=checked.find(" sample ",i))!=string::npos;)
                 checked.erase(i+1,6);
             if (pattern.empty() || pattern.find("dcl_")==string::npos ||
-                checked.find("sample")!=string::npos || pattern.find("dcl_temps")!=string::npos) {rewrite=true;break;}
-            predicate.inputs|=inputs;
+                checked.find("sample")!=string::npos || (pattern.find("dcl_temps")!=string::npos &&
+                !(vertexIO && vertex_boundary(pattern)))) {rewrite=true;break;}
+            predicate.inputs|=inputs || vertexIO;
             predicate.patterns.emplace_back(std::move(pattern));
         }
         if (rewrite) {unsupported("DXBC predicate");continue;}

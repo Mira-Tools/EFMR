@@ -108,8 +108,11 @@ Interface reflect(std::span<const u32> words) {
     }
     auto io=[&](const SpvReflectInterfaceVariable &var,auto &formats) {
         if (var.decoration_flags&SPV_REFLECT_DECORATION_BUILT_IN) return;
+        // A single format cannot describe a location split over multiple
+        // variables, or a value starting after the first component.
         if (var.location>=formats.size() || var.array.dims_count || var.member_count ||
-            var.numeric.matrix.column_count || var.format==SPV_REFLECT_FORMAT_UNDEFINED) {
+            var.numeric.matrix.column_count || var.format==SPV_REFLECT_FORMAT_UNDEFINED ||
+            formats[var.location]!=VK_FORMAT_UNDEFINED || (var.component && var.component!=UINT32_MAX)) {
             out.complexIO=true;
             return;
         }
