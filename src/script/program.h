@@ -227,8 +227,10 @@ struct NativeMenu {
 struct Program {
     Statistics stats;
     fs::path userConfig;
-    std::unordered_map<string,Id> names;
     Symbols symbols;
+    // Symbols live in fixed blocks. Even short names stay at a stable
+    // address when an indexed register is interned during a draw.
+    std::unordered_map<SV,Id> names;
     std::vector<Expr> exprs{Expr{}};
     std::vector<Transfer> transfers;
     std::vector<Address> textureChecks;
@@ -304,13 +306,14 @@ struct Program {
     // First expression read of each $ variable: source file index and line.
     struct Source { string path; std::vector<std::pair<u32,string>> parts; };
     std::vector<Source> sources;
-    std::unordered_map<Id,std::pair<u32,u32>> reads;
     std::vector<UnprovidedRead> unprovided;
 
     Id intern(string n) {
-        auto [it,added]=names.try_emplace(n,Id(symbols.size()));
-        if (added) symbols.push_back(std::move(n));
-        return it->second;
+        if (auto it=names.find(n);it!=names.end()) return it->second;
+        const auto id=Id(symbols.size());
+        symbols.push_back(std::move(n));
+        names.emplace(symbols[id].name,id);
+        return id;
     }
     // One member of a register family, for an index known only at run time.
     std::unordered_map<Id,std::vector<Id>> elements;

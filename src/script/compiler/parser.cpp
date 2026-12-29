@@ -10,8 +10,42 @@ static string qualify(SV space, SV name) {
     if (name.front()=='$') kind="$";
     else for (auto k:kinds) if (name.starts_with(k)) {kind=k;break;}
     if (kind.empty() || name.substr(kind.size()).starts_with('\\')) return string(name);
-    return string(kind)+"\\"+string(space)+"\\"+string(name.substr(kind.size()));
+    string result;
+    result.reserve(name.size()+space.size()+2);
+    result.append(kind).append("\\").append(space).append("\\").append(name.substr(kind.size()));
+    return result;
 }
+
+Id Compiler::literal(float value) {
+    if (value>=0 && value<smallNumbers.size() && float(int(value))==value) {
+        auto &id=smallNumbers[int(value)];
+        if (!id) id=program.expr({Code::Num,0,0,0,value});
+        return id;
+    }
+    return program.expr({Code::Num,0,0,0,value});
+}
+
+Id Compiler::reference(Id id,bool proportion) {
+    // A proportion read can freeze at its declared value. Never let that
+    // rewrite touch an ordinary read, or share file-specific time clocks.
+    const auto &name=program.symbols[id].name;
+    if (name.starts_with('$') || name.starts_with('#')) {
+        if (scalarReads.size()<=id) scalarReads.resize(size_t(id)+1);
+        auto &read=scalarReads[id];
+        if (name.starts_with('$') && read.first.file==UINT32_MAX) read.first={sourceFile,sourceLine};
+        if (!proportion) {
+            if (!read.expression) read.expression=program.expr({Code::Value,id});
+            return read.expression;
+        }
+    }
+    const auto result=program.expr({Code::Value,id});
+    if (proportion) {
+        program.proportionReads.push_back(result);
+        program.stats.features.proportionControls=true;
+    }
+    return result;
+}
+
 struct Operator { SV token; int priority; Code code; };
 constexpr Operator ops[]={
     {"||",1,Code::Or},{"&&",2,Code::And},{"===",6,Code::Identical},{"!==",6,Code::Different},
@@ -69,7 +103,7 @@ struct Compiler::Parser {
                 s.remove_prefix(r.ptr-s.data());
                 if (s.starts_with('f')) s.remove_prefix(1);
             }
-            return compiler.program.expr({Code::Num,0,0,0,value});
+            return compiler.literal(value);
         }
         bool exists=eat("@");
         const bool poolIndex=!exists && eat("#");
@@ -81,11 +115,7 @@ struct Compiler::Parser {
             const auto id=compiler.resolve(source);
             auto &program=compiler.program;
             if (!program.symbols[id].name.starts_with('$')) throw Fault{"local proportion source"};
-            const auto reference=program.expr({Code::Value,id});
-            compiler.note_read(id);
-            program.proportionReads.push_back(reference);
-            program.stats.features.proportionControls=true;
-            return reference;
+            return compiler.reference(id,true);
         }
         Id index=0;
         if (eat("[")) {
@@ -116,14 +146,9 @@ struct Compiler::Parser {
             compiler.program.args.push_back(a);
             return compiler.program.expr({property?Code::Query:Code::Func,id,method,Id(compiler.program.args.size()-1),float(index)});
         }
-        const auto reference=compiler.program.expr({index?Code::Index:Code::Value,id,index});
-        if (!index) compiler.note_read(id);
-        if (!index && compiler.proportionScope &&
-            compiler.proportionScope->contains(compiler.program.symbols[id].name)) {
-            compiler.program.proportionReads.push_back(reference);
-            compiler.program.stats.features.proportionControls=true;
-        }
-        return reference;
+        if (index) return compiler.program.expr({Code::Index,id,index});
+        return compiler.reference(id,compiler.proportionScope &&
+            compiler.proportionScope->contains(compiler.program.symbols[id].name));
     }
     Id parse(int priority=1) {
         if (++depth>64) throw Fault{"expression depth"};

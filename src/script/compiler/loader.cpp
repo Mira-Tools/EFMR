@@ -227,9 +227,9 @@ void Compiler::check_reads() {
     }
     for (const auto &[id,_]:program.legacyUidFlags) give(id);
     program.unprovided.clear();
-    for (const auto &[id,site]:program.reads) {
-        if (provided[id]) continue;
-        auto [file,line]=site;
+    for (Id id=0;id<scalarReads.size();++id) {
+        auto [file,line]=scalarReads[id].first;
+        if (file==UINT32_MAX || provided[id]) continue;
         UnprovidedRead read{program.symbols[id].name,{},line};
         if (file<program.sources.size()) {
             const auto &source=program.sources[file];

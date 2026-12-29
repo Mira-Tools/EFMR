@@ -91,9 +91,12 @@ private:
     void load_override(const Section &section,Id key,const fs::path &dir);
     void find_compute_inputs();
     void check_reads();
-    void note_read(Id id) {
-        if (program.symbols[id].name.starts_with('$')) program.reads.try_emplace(id,sourceFile,sourceLine);
-    }
+    // Keep first-use diagnostics and expression interning out of the live VM.
+    struct ScalarRead { Id expression{}; SectionSource first{UINT32_MAX,0}; };
+    std::vector<ScalarRead> scalarReads;
+    std::array<Id,256> smallNumbers{};
+    Id literal(float value);
+    Id reference(Id id,bool proportion);
     void find_iterations();
     void link_phases();
 };
