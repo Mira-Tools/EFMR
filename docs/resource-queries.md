@@ -24,6 +24,70 @@ Reading the buffer through a pipeline slot returns `-4` for `->Array`.
 The upload path supports single-layer 2D Mod images. Querying a game
 texture's layer count does not enable array uploads.
 
+## EFMI resource filters
+
+```ini
+[FilterSleeve]
+match_format = BC7_UNORM_SRGB
+match_dhash = 1042084108210420
+match_confidence = 0.90
+
+[FilterChoice]
+
+[CommandListReplaceSleeve]
+FilterChoice = ref FilterSleeve
+run = SnapshotInitialTextures
+ps-t[FilterChoice] = ref ResourceSleeve
+drawindexed = 300, 0, 0
+run = RestoreInitialTextures
+FilterChoice = null
+```
+
+Use the difference hash of the original texture in the sampled view's colour
+space. A filter compares the original pixel shader bindings, including when
+an earlier rule has already replaced them. All slots tied for the nearest
+match qualify. A later rule needs an equal or smaller distance to replace a
+slot again. The inclusive limit is `floor((1 - match_confidence) * 64)`.
+The default confidence is 0.75. A zero and a nonzero hash have distance 64.
+
+`@FilterChoice` returns zero for an empty filter. A reference follows the
+selected filter's identity, format and confidence. Use `copy` for an
+independent copy of the metadata. Assigning `null` clears a reference.
+`FilterChoice->Format` and `FilterChoice->Confidence` read the selected
+metadata. `ps-t0->HammingDistance(FilterSleeve)` returns a distance from 0
+to 64, `-1` for unavailable comparison data and `-2` for an empty binding.
+Slot replacement requires a valid `match_dhash`. A format alone cannot
+select every texture in that format.
+
+EFMR samples a 9 by 8 grid from a full upload of a read-only, single-layer
+2D texture. It prefers the smallest available mip with both dimensions at
+least 256, falling back to the top level. It samples only the needed texels
+and BC blocks, with separate linear and sRGB results. It skips swizzled
+views, missing upload data and GPU-written levels. After F10 a newly
+enabled filter may need the game to upload the texture again if the
+staging bytes have already changed. There is no GPU readback for matching.
+File queries accept a selected DDS level or decoded WIC image up to 64 MiB.
+
+## EFMI commands and frame values
+
+`no_view_cache` works with `ref`, `copy`, `copy_description` and
+`unless_null`. The script VM resolves each transfer's bindings again
+on execution. Legacy `analyse_options` and `dump` directives have no
+effect on the Vulkan capture configuration.
+
+`frame_time` is the last game-frame interval in seconds. `fps` uses
+the reciprocal of a smoothed interval with 10% weight on each new sample,
+ignoring zero intervals and pauses longer than a second. Both start at
+zero. `hunting` reports whether draw capture is enabled. `frame_analysis`
+reports whether it is recording.
+
+For EFMI menus, `cursor_screen_x` and `cursor_screen_y` are desktop pixel
+coordinates. `cursor_window_x` and `cursor_window_y` are client pixels.
+Native packages keep their existing client coordinates for both names.
+`cursor_x` and `cursor_y` are normalized client coordinates.
+`cursor_showing`, `cursor_hotspot_x` and `cursor_hotspot_y` query the
+system pointer only when requested by a loaded script.
+
 ## Pools
 
 ```ini

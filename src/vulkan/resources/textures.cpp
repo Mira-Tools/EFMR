@@ -2,6 +2,7 @@
 #include "vulkan/hooks.h"
 #include "textures.h"
 #include "vulkan/analysis/hunting.h"
+#include "efmi/texture_difference.h"
 #include <bit>
 #include <algorithm>
 #include <cstring>
@@ -12,7 +13,8 @@ namespace ef::vk {
 struct RetainedPixels {
     const size_t size;
     std::unique_ptr<unsigned char[]> pixels;
-    explicit RetainedPixels(size_t n):size(n),pixels(std::make_unique_for_overwrite<unsigned char[]>(n)) {}
+    const bool cpuSource;
+    RetainedPixels(size_t n,bool cpu):size(n),pixels(std::make_unique_for_overwrite<unsigned char[]>(n)),cpuSource(cpu) {}
 
     u32 copy(const unsigned char *source,size_t offset,size_t length,u32 seed=0) {
         // Checksum the copy while it is still hot, including on large uploads.
@@ -153,6 +155,65 @@ bool original_pixels(VkImageView handle,uint64_t serial,uint64_t revision,ef::Im
     ++rt->metrics.gameImagesRead;
     return true;
 }
+
+using ImageInfo=DescriptorState::ImageInfo;
+static bool wants_difference(const ImageInfo &image) {
+    if (!image.sampledUpload) return false;
+    const auto &formats=rt->scripts.stats().differenceFormats;
+    const auto [linear,srgb]=difference_pair(image.format);
+    return linear<formats.size() && (formats[linear] || (srgb && formats[srgb]));
+}
+static void sample_difference(ImageInfo &image,u32 mip,std::span<const unsigned char> pixels) {
+    const auto width=std::max(1u,image.width>>mip),height=std::max(1u,image.height>>mip);
+    const auto [linear,srgb]=difference_pair(image.format);
+    auto &sample=image.difference;
+    if (!sample) sample=std::make_unique<ImageInfo::Difference>();
+    sample->level=mip;
+    sample->linear=texture_difference(pixels,linear,width,height);
+    if (srgb) sample->srgb=texture_difference(pixels,srgb,width,height);
+}
+
+// A newly enabled filter may reference a texture uploaded before F10.
+// Try the retained pixels or a verified staging range once. Never wait
+// for the GPU, and never interpret a recycled allocation as the old mip.
+static void recover_difference(ImageInfo &image) {
+    image.difference=std::make_unique<ImageInfo::Difference>();
+    for (auto n=difference_level(image.width,image.height,image.mips)+1;n;--n) {
+        const u32 mip=n-1;
+        const auto &level=image.uploads[mip];
+        if (!level.buffer) continue;
+        if (auto saved=level.retained.lock()) {
+            if (!saved->cpuSource) continue;
+            sample_difference(image,mip,{saved->pixels.get(),saved->size});
+            return;
+        }
+        const auto source=rt->buffers.find(level.buffer);
+        if (source==rt->buffers.end() || source->second.serial!=level.serial || source->second.gpuWritable ||
+            source->second.transferDst) continue;
+        const auto size=image_bytes(image_format(image.format),image.width>>mip,image.height>>mip);
+        auto data=mapped_bytes({level.buffer,level.offset},size);
+        if (size && data.size()==size && mapped_crc(data.data(),size)==level.crc) {
+            sample_difference(image,mip,data);
+            return;
+        }
+    }
+}
+void bind_difference(ImageInfo &image,const DescriptorState::ViewInfo &view,Data &out) {
+    if (!wants_difference(image) || image.uploads.empty()) return;
+    const auto &c=view.components;
+    if ((c.r && c.r!=VK_COMPONENT_SWIZZLE_R) || (c.g && c.g!=VK_COMPONENT_SWIZZLE_G) ||
+        (c.b && c.b!=VK_COMPONENT_SWIZZLE_B) || (c.a && c.a!=VK_COMPONENT_SWIZZLE_A)) return;
+    if (!image.difference) recover_difference(image);
+    const auto &sample=*image.difference;
+    if (sample.level<view.level || sample.level>=image.mips || sample.level-view.level>=view.levels) return;
+    const auto [linear,srgb]=difference_pair(image.format);
+    const auto format=view.format?view.format:image.format;
+    if (format!=linear && format!=srgb) return;
+    if (const auto &bits=format==linear?sample.linear:sample.srgb;bits) {
+        out.imageDifference=*bits;
+        out.differenceFormat=uint8_t(format);
+    }
+}
 static void track_texture_upload(VkBuffer buffer,VkImage image,u32 count,const auto *copies) {
     if (!active.load()) return;
     std::unique_lock lock(rt->guard);
@@ -161,6 +222,11 @@ static void track_texture_upload(VkBuffer buffer,VkImage image,u32 count,const a
     auto &im=found->second;
     auto source=rt->buffers.find(buffer);
     ++im.revision;
+    const bool cpuSource=source!=rt->buffers.end() && !source->second.gpuWritable && !source->second.transferDst;
+    const bool compare=cpuSource && rt->scripts.stats().textureFiltering && wants_difference(im);
+    const auto preferred=compare?difference_level(im.width,im.height,im.mips):0u;
+    std::span<const unsigned char> candidate;
+    u32 chosen{};
     // A streamed view can start at a matching sublevel. Retain that level
     // and its tail, without copying the larger levels of the backing image.
     u32 keepFrom=im.mips;
@@ -176,6 +242,8 @@ static void track_texture_upload(VkBuffer buffer,VkImage image,u32 count,const a
         const auto level=c.imageSubresource.mipLevel;
         if (level>=im.mips) continue;
         if (!level) im.hash=0;
+        if (im.difference && (!compare || im.difference->level==level)) im.difference.reset();
+        if (compare && chosen==level) candidate={};
         if (!im.uploads.empty()) invalidate(im.uploads[level]);
         if (level && !im.sampledUpload) continue;
         const auto width=std::max(1u,im.width>>level),height=std::max(1u,im.height>>level);
@@ -192,7 +260,7 @@ static void track_texture_upload(VkBuffer buffer,VkImage image,u32 count,const a
         const auto prefix=level?size:std::min<size_t>(size_t(width)*height,size);
         rt->metrics.textureHashBytes+=im.sampledUpload?size:prefix;
         std::shared_ptr<RetainedPixels> saved;
-        if (level>=keepFrom && size<=retentionBudget) saved=std::make_shared<RetainedPixels>(size);
+        if (level>=keepFrom && size<=retentionBudget) saved=std::make_shared<RetainedPixels>(size,cpuSource);
         auto crc=saved?saved->copy(data.data(),0,prefix):ef::mapped_crc(data.data(),prefix);
         if (!level) {
             const u32 desc[]{width,height,im.mips,1,im.format,1,0,0,8,0,0};
@@ -205,7 +273,13 @@ static void track_texture_upload(VkBuffer buffer,VkImage image,u32 count,const a
         auto &upload=im.uploads[level];
         upload={buffer,source->second.serial,c.bufferOffset,crc};
         if (saved) retain_upload(image,level,upload,std::move(saved));
+        if (compare && level<=preferred && (candidate.empty() || level>chosen)) {
+            candidate=data;
+            chosen=level;
+        }
     }
+    if (!candidate.empty() && (!im.difference || im.difference->level==UINT32_MAX || chosen>im.difference->level))
+        sample_difference(im,chosen,candidate);
 }
 void VKAPI_CALL onCmdCopyBufferToImage(VkCommandBuffer cmd,VkBuffer buffer,VkImage image,VkImageLayout layout,
         u32 count,const VkBufferImageCopy *copies) {
@@ -233,6 +307,8 @@ static void discard_image_upload(VkImage image,u32 count,const auto *regions) {
         if constexpr (requires {region.dstSubresource;}) first=region.dstSubresource.mipLevel;
         else {first=region.baseMipLevel;levels=region.levelCount;}
         if (!first) im.hash=0;
+        if (im.difference && im.difference->level>=first && im.difference->level-first<levels)
+            im.difference.reset();
         if (first>=im.uploads.size()) continue;
         levels=std::min(levels,u32(im.uploads.size())-first);
         for (u32 j=0;j<levels;++j) invalidate(im.uploads[first+j]);

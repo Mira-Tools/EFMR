@@ -1,5 +1,7 @@
 #include "vulkan/runtime_state.h"
 #include "vulkan/draw/packet.h"
+#include "vulkan/hooks.h"
+#include <fstream>
 #include <iostream>
 
 using namespace ef;
@@ -10,6 +12,104 @@ template<class T> T handle(uintptr_t n){return reinterpret_cast<T>(n);}
 u32 writes{},copies{},allocated{};
 VkImageView image{};
 VkDescriptorBufferInfo uniform{};
+
+int filtered_upload() {
+    auto runtime=std::make_unique<Runtime>();
+    rt=runtime.get();
+    active=handle<VkDevice>(1);
+    api.CmdCopyBufferToImage=[](VkCommandBuffer,VkBuffer,VkImage,VkImageLayout,u32,const VkBufferImageCopy *){};
+    auto pixels=Bytes(8*8*4,128);
+    for (size_t i=3;i<pixels.size();i+=4) pixels[i]=255;
+    const auto cmd=handle<VkCommandBuffer>(3);
+    const auto buffer=handle<VkBuffer>(4);
+    const auto memory=handle<VkDeviceMemory>(5);
+    auto &region=rt->buffers[buffer];
+    region.memory=memory;region.serial=42;region.size=pixels.size();
+    rt->mapped[memory]={pixels.data(),0,pixels.size()};
+    const auto texture=handle<VkImage>(6),stale=handle<VkImage>(7);
+    for (auto img:{texture,stale}) {
+        auto &info=rt->desc.images[img];
+        info={8,8,1,28,0,55};info.sampledUpload=true;info.layers=1;
+    }
+    VkBufferImageCopy copy{};
+    copy.imageExtent={8,8,1};
+    copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+    auto upload=[&](VkImage image){
+        onCmdCopyBufferToImage(cmd,buffer,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
+    };
+    upload(texture);upload(stale);
+    CHECK(!rt->desc.images.at(texture).difference);
+
+    CommandState state;
+    GraphicsPipeline layout;
+    const auto set=state.sets[0].set=handle<VkDescriptorSet>(8);
+    auto &src=rt->desc.sets[set];
+    src.shape=std::make_shared<SetShape>();
+    src.shape->bindings.push_back({0,VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,1,0});
+    auto view=src.values[0].image.imageView=handle<VkImageView>(9);
+    auto &descriptor=rt->desc.imageViews[view];
+    descriptor={texture,28,0,71,0,1,1,{}};
+    layout.ps.t.push_back({0,0,VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE});
+    layout.ps.t[0].sampled2D=true;
+    auto read=[&]{return binding_view(state,layout,"ps-t0");};
+    auto initial=read();
+    CHECK(initial.data && !initial.data->differenceFormat);
+    const auto mods=std::filesystem::path("filter-upload-case/Mods");
+    std::filesystem::create_directories(mods);
+    std::ofstream(mods/"test.ini")<<R"([FilterGray]
+match_dhash=00ff00ff00ffffff
+match_confidence=1
+[TextureOverrideBody]
+hash=11223344
+match_index_count=3
+ps-t[FilterGray]=ref ResourceRed
+drawindexed=3,0,0
+[ResourceRed]
+type=Texture2D
+width=2
+height=2
+)";
+    rt->scripts.load(mods);
+    auto recovered=read();
+    CHECK(recovered.data && recovered.data->differenceFormat==28 &&
+          recovered.data->imageDifference==0x00ff00ff00ffffffull);
+    Input request{0x11223344,3};
+    request.pixelViews=1;
+    request.resolve=[&](std::string_view name){return binding_view(state,layout,name);};
+    auto result=rt->scripts.execute(request);
+    CHECK(!result.failed && result.draws.size()==1);
+    auto &replacement=result.draws[0].slots.get(DrawSlots::PixelViews,0);
+    CHECK(replacement.data && replacement.data->width==2);
+
+    // The same upload also supports an sRGB view. Component swizzles and
+    // a staging range reused before a filter was enabled cannot be trusted.
+    descriptor.format=29;
+    CHECK(read().data->imageDifference==0x000700070007ffffull);
+    descriptor.components.r=VK_COMPONENT_SWIZZLE_B;
+    CHECK(!read().data->differenceFormat);
+    descriptor.components={};descriptor.format=28;
+    std::fill(pixels.begin(),pixels.end(),255);
+    descriptor.image=stale;
+    CHECK(!read().data->differenceFormat);
+    descriptor.image=texture;
+    upload(texture);
+    CHECK(read().data->imageDifference==UINT64_MAX);
+    copy.imageExtent.width=4;
+    upload(texture);
+    CHECK(!read().data->differenceFormat);
+    copy.imageExtent.width=8;
+    upload(texture);
+    CHECK(read().data->imageDifference==UINT64_MAX);
+    VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+    onCmdClearColorImage([](VkCommandBuffer,VkImage,VkImageLayout,const VkClearColorValue *,u32,
+                            const VkImageSubresourceRange *){},cmd,texture,VK_IMAGE_LAYOUT_GENERAL,nullptr,1,&range);
+    CHECK(!read().data->differenceFormat);
+    region.transferDst=true;
+    upload(texture);
+    CHECK(!read().data->differenceFormat);
+    active=nullptr;
+    return 0;
+}
 
 int packet_bindings() {
     CommandState state;
@@ -65,6 +165,7 @@ int packet_bindings() {
 }
 
 int main() {
+    CHECK(filtered_upload()==0);
     auto runtime=std::make_unique<Runtime>();
     rt=runtime.get();
     api.AllocateDescriptorSets=[](VkDevice,const VkDescriptorSetAllocateInfo *,VkDescriptorSet *out){

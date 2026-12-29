@@ -175,6 +175,12 @@ struct DescriptorState {
         u32 layers{};
         uint64_t revision{};
         std::vector<Level> uploads;
+        // Only populated for read-only textures requested by EFMI filters.
+        struct Difference {
+            u32 level=UINT32_MAX;
+            std::optional<uint64_t> linear,srgb;
+        };
+        std::unique_ptr<Difference> difference;
     };
     std::unordered_map<VkImage,ImageInfo> images;
     struct Retained {

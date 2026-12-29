@@ -41,6 +41,7 @@ ef::View binding_view(const CommandState &s,const GraphicsPipeline &layout,std::
         image->format="dxgi"+std::to_string(vi->second.format?vi->second.format:meta->second.format);
         image->mips=std::min(view.levels,meta->second.mips-view.level);
         image->layers=meta->second.layers;
+        if (rt->scripts.stats().textureFiltering) bind_difference(meta->second,view,*image);
         image->gamePixels=[handle=entry->image.imageView,id=view.serial,revision=meta->second.revision](ef::ImagePixels *out) {
             return original_pixels(handle,id,revision,out);
         };
