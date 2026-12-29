@@ -3,6 +3,7 @@
 #include "draw_match.h"
 #include "efmi/core_kernels.h"
 #include "symbols.h"
+#include "animation_driver.h"
 #include "rig/identity.h"
 #include "menu/controller.h"
 #include "palette.h"
@@ -277,10 +278,25 @@ struct Program {
     struct AnimationClock {
         Id seconds{},frame{},active{};
         bool original{}; // Unmodified time/frame_number of an existing script.
+        Id driver{}; // One-based for tracks with an explicit playback duration.
         std::optional<float> previous;
     };
     std::vector<Animation> animations;
     std::vector<AnimationClock> animationClocks;
+    std::vector<AnimationDriver> animationDrivers;
+    std::vector<AnimationCurve> animationCurves;
+    void animation_outputs(auto visit) const {
+        for (const auto &clock:animationClocks) {
+            visit(clock.seconds);visit(clock.frame);visit(clock.active);
+        }
+        for (const auto &driver:animationDrivers) {
+            visit(driver.phase);visit(driver.value);visit(driver.finished);
+        }
+        for (const auto &curve:animationCurves) {
+            visit(curve.target);
+            for (const auto &point:curve.points) visit(point.weight);
+        }
+    }
     std::unordered_map<Id,PaletteBindings> palettes;
     std::vector<Id> menuCommands;
     std::vector<MaterialRule> materials;

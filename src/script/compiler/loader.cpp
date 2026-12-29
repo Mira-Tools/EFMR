@@ -119,6 +119,7 @@ string Compiler::check_native(const fs::path &base,const std::vector<fs::path> &
             if (candidate.stats.features.cameraFade && !features.cameraFade) return "missing camera-fade capability";
             if (candidate.stats.features.followScale && !features.followScale) return "missing follow-scale capability";
             if (candidate.stats.features.animation && !features.animation) return "missing animation capability";
+            if (candidate.stats.features.animationDrivers && !features.animationDrivers) return "missing animation-drivers capability";
             if (candidate.stats.invalid) return "unsupported commands in "+utf(path.filename());
         } catch (const Fault &e) { return utf(path.filename())+": "+e.what; }
     }
@@ -217,9 +218,7 @@ void Compiler::check_reads() {
         for (auto id:menu.variables) give(id);
         for (auto id:menu.outputs) give(id);
     }
-    for (const auto &clock:program.animationClocks) {
-        give(clock.seconds);give(clock.frame);give(clock.active);
-    }
+    program.animation_outputs(give);
     for (const auto &[_,palette]:program.palettes) for (auto id:palette.ids) give(id);
     for (const auto &op:program.follows) give(op.moved);
     for (const auto &q:program.identityQueries) {

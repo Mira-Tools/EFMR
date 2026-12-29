@@ -112,7 +112,7 @@ struct MaterialFeatures {
     bool identityConfig{},identityOnly{},poseStatus{},menuActions{},menuInput{},menuVisuals{},screenOpener{};
     bool sparseShape{},bindCorrection{},poseDependencies{},posePass{},menuPalette{},translucentDraws{},proportionControls{};
     bool identityComponents{},menuState{},wideIdentity{},quantizedShape{},identityQuery{},identityConfirmed{},weightedBones{};
-    bool followScale{},animation{};
+    bool followScale{},animation{},animationDrivers{};
 };
 struct Statistics {
     size_t files{}, sections{}, actions{}, overrides{}, selectors{}, callbacks{}, shaders{}, keys{}, invalid{};
@@ -154,6 +154,7 @@ struct Animation {
     bool active=true,paused=false;
     float speed=1;
     double seconds{},frame{};
+    bool driven{},stopped{},finished{};
 };
 struct Frame {
     float time{}, cursorX{}, cursorY{};
@@ -200,6 +201,7 @@ public:
     // Frame thread only. Indices and views expire at the next reload.
     std::span<const Animation> animations() const;
     bool play_animation(u32 index);
+    bool stop_animation(u32 index);
     bool pause_animation(u32 index,bool paused);
     bool speed_animation(u32 index,float speed);
     const std::vector<OverlayItem> &overlay() const;
