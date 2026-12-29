@@ -38,6 +38,7 @@ function build({ output = path.join(__dirname, 'out'), work = path.join(__dirnam
     pack(path.posix.join('Core/EFMI', ...path.relative(core, source).split(path.sep)), source);
   }
   pack('LICENSE', path.join(__dirname, 'LICENSE'));
+  pack('licenses/bcdec.txt', path.join(__dirname, 'vendor/bcdec/LICENSE'));
   pack('licenses/EFMI-Package.txt', path.join(__dirname, 'vendor/efmi-package/LICENSE'));
   pack('licenses/MinHook.txt', path.join(__dirname, 'vendor/minhook/LICENSE.txt'));
   pack('licenses/PCRE2.md', path.join(__dirname, 'vendor/pcre2/LICENCE.md'));

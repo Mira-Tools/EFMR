@@ -68,6 +68,7 @@ add_library(efrules STATIC
   src/efmi/shape_key.cpp src/efmi/shape_key.h
   src/efmi/quantized_shape.cpp src/efmi/quantized_shape.h
   src/efmi/image_file.cpp src/efmi/image_file.h src/efmi/binary_file.h
+  src/efmi/texture_difference.cpp src/efmi/texture_difference.h
   src/efmi/resources.h
   src/efmi/rules.cpp src/efmi/rules.h
   src/efmi/shader_rule.h
@@ -493,6 +494,9 @@ add_test(NAME head_field COMMAND head_field_tests)
 add_executable(script_tests tests/script.cpp)
 target_link_libraries(script_tests PRIVATE efrules)
 add_test(NAME script COMMAND script_tests)
+add_executable(texture_filter_tests tests/texture_filter.cpp)
+target_link_libraries(texture_filter_tests PRIVATE efrules)
+add_test(NAME texture_filter COMMAND texture_filter_tests)
 add_executable(wardrobe_start_tests tests/wardrobe_start.cpp)
 target_link_libraries(wardrobe_start_tests PRIVATE efrules)
 add_test(NAME wardrobe_start COMMAND wardrobe_start_tests)
