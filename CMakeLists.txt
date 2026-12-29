@@ -70,7 +70,7 @@ add_library(efrules STATIC
   src/efmi/image_file.cpp src/efmi/image_file.h src/efmi/binary_file.h
   src/efmi/texture_difference.cpp src/efmi/texture_difference.h
   src/efmi/resources.h
-  src/efmi/rules.cpp src/efmi/rules.h
+  src/efmi/rules.cpp src/efmi/rules.h src/efmi/crossib.h
   src/efmi/shader_rule.h
   src/efmi/small_kernels.cpp src/efmi/small_kernels.h
   src/efmi/text_layout.cpp src/efmi/text_layout.h
@@ -88,7 +88,7 @@ add_library(efrules STATIC
   src/script/virtual_key.cpp src/script/virtual_key.h
   src/script/key_latch.cpp src/script/key_latch.h
   src/script/reload.cpp src/script/reload.h
-  src/script/syntax.h
+  src/script/syntax.h src/script/text_lines.h src/script/setup.h
   src/control/protocol.cpp src/control/protocol.h
   src/control/pipe.cpp src/control/pipe.h
 
@@ -104,7 +104,7 @@ add_library(efrules STATIC
   src/script/compiler/menu.cpp
   src/script/compiler/menu_palette.cpp
   src/script/compiler/menu_actions.cpp
-  src/script/compiler/compiler.h
+  src/script/compiler/compiler.h src/script/compiler/parallel.h src/script/compiler/verified_shader.h
   src/script/compiler/entries.cpp src/script/compiler/entries.h
   src/script/draw_match.h src/script/draw_match.cpp
   src/script/compiler/recursive.cpp src/script/compiler/recursive.h
@@ -268,7 +268,7 @@ add_library(efruntime STATIC
   src/vulkan/draw/pose_gate.cpp src/vulkan/draw/pose_gate.h
   src/vulkan/draw/indirect.cpp src/vulkan/draw/indirect.h
   src/vulkan/draw/materials.cpp
-  src/vulkan/draw/mesh_cache.h
+  src/vulkan/draw/mesh_cache.h src/vulkan/draw/file_meshes.h
   src/vulkan/draw/packet.cpp src/vulkan/draw/packet.h
   src/vulkan/draw/pipelines.cpp
   src/vulkan/draw/pipeline_snapshot.cpp src/vulkan/draw/pipeline_snapshot.h
@@ -577,6 +577,7 @@ add_executable(scene_motion_tests tests/scene_motion.cpp)
 target_link_libraries(scene_motion_tests PRIVATE efrules)
 add_test(NAME scene_motion COMMAND scene_motion_tests)
 add_executable(ef_audit EXCLUDE_FROM_ALL tools/audit.cpp tools/material_report.h tools/shader_report.h
+  tools/load_report.h tools/crossib_report.h
   tools/reload_report.h tools/scene_inputs.h tools/scene_motion.h tools/scene_report.h tools/text_report.h)
 target_link_libraries(ef_audit PRIVATE efruntime)
 add_executable(loader_game_stub tests/loader/game_stub.cpp)
