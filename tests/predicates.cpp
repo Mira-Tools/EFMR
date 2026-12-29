@@ -1,5 +1,6 @@
 #include "script/scripts.h"
 #include "shader/predicates.h"
+#include "shader/regex.h"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -205,5 +206,24 @@ dcl_input v2\.xyzw\n
     CHECK(!filter());
     vs.complexIO=false;vs.position=false;
     CHECK(!filter());
+
+    // Reuse declaration and expression IDs across both hits and misses.
+    // A substitution must still run after a positive predicate.
+    std::string subject="vs_5_0\ndcl_output o1.x\n";
+    const std::string scalar=R"(dcl_output o1\.x\n)";
+    CHECK(apply_pattern(subject,scalar,{}));
+    CHECK(apply_pattern(subject,scalar,"dcl_output o2.x\n"));
+    CHECK(subject=="vs_5_0\ndcl_output o2.x\n" && !apply_pattern(subject,scalar,{}));
+    for (int i=0;i<70;++i) {
+        subject="vs_5_0\ndcl_output o"+std::to_string(i)+".x\n";
+        CHECK(apply_pattern(subject,scalar,{})==(i==1));
+    }
+    subject="ps_5_0\ndcl_output o1.x\n";
+    for (int i=0;i<260;++i) {
+        const bool hit=i%3==0;
+        const auto pattern=scalar+"(?#"+std::to_string(i)+")"+(hit?"":"extra");
+        CHECK(apply_pattern(subject,pattern,{})==hit);
+        CHECK(apply_pattern(subject,pattern,{})==hit);
+    }
     return 0;
 }
