@@ -74,6 +74,7 @@ bool fade_default(GraphicsPipeline &pipeline) {
 // selectors. A filter index alone is queried by other command lists.
 void Runtime::link_shaders(GraphicsPipeline &pipeline) {
     pipeline.sharedPoseConfigs=shared_pose_configs(pipeline);
+    pipeline.legacyVertex=scripts.stats().legacyVertexFilters?cross_ib_vertex(pipeline.vs):CrossIBVertex::None;
     pipeline.translucentLit=scripts.stats().features.translucentDraws &&
         translucent_lighting(pipeline.vs,pipeline.ps);
     pipeline.translucentShadow=scripts.stats().features.translucentDraws &&
@@ -96,6 +97,7 @@ void Runtime::link_shaders(GraphicsPipeline &pipeline) {
 
 void bind_shader_commands(GraphicsPipeline &pipeline,Input &in) {
     in.sharedPoseConfigs=pipeline.sharedPoseConfigs;
+    in.legacyVertex=pipeline.legacyVertex;
     in.translucentLit=pipeline.translucentLit;
     in.translucentShadow=pipeline.translucentShadow && in.knownTargets && !in.outputs && in.depth;
     if (rt->scripts.options().noFade && rt->scripts.stats().nativeEntries) in.fadeFamily=fade_default(pipeline);

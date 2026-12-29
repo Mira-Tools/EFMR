@@ -282,6 +282,7 @@ void Compiler::load_file(const File &f) {
     proportionScope=nullptr;
     const bool owned=program.stats.nativeTranslucency;
     init_translucency(f);
+    if (mod && !expandedDraw) local_vertex_reads(f.dir,firstExpression);
     if (mod && firstAnimation==program.animations.size()) script_clock(f,firstExpression);
     if (!owned && program.stats.nativeTranslucency) {
         // The verified translucency program already routes its material

@@ -118,6 +118,7 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
             auto [key,value]=pair_of(line);
             // D3D frame analysis is inactive in the Vulkan interpreter.
             if (!native && (key=="analyse_options" || key=="dump")) continue;
+            if (!native && section.name.starts_with("shaderoverride") && (key=="hash_vulkan" || key=="hash_dx12")) continue;
             if (key=="hash" || key.starts_with("match_") || key=="filter_index" ||
                 key=="allow_duplicate_hash" || key=="priority" || key=="condition" ||
                 (key=="only_when" && section.name.starts_with("shaderoverride"))) continue;

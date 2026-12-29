@@ -16,7 +16,7 @@ constexpr Id none = 0;
 enum class Code : unsigned char {
     Num,Value,Index,Query,FloorDiv,Identity,Neg,Not,Inv,Add,Sub,Mul,Div,Rem,Pow,
     Eq,Ne,Identical,Different,Lt,Le,Gt,Ge,Or,And,Bor,Band,Bxor,Shl,Shr,Func,Scalar,
-    ScalarEq,ScalarNe,ScalarLt,ScalarLe,ScalarGt,ScalarGe
+    ScalarEq,ScalarNe,ScalarLt,ScalarLe,ScalarGt,ScalarGe,LegacyVertex
 };
 struct Expr {
     Code op{};
@@ -275,6 +275,7 @@ struct Program {
         unsigned share{};
     };
     std::unordered_map<uint64_t,ShaderGroup> shaderOverrides;
+    std::vector<CrossIBFilters> vertexFilters;
     std::unordered_map<u32,std::vector<DrawRange>> ranges;
     std::vector<DrawRange> anyCount;
     std::unordered_map<u32,std::vector<DrawRange>> vertexRanges;

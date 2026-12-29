@@ -1,5 +1,6 @@
 #pragma once
 #include "efmi/shader_rule.h"
+#include "efmi/crossib.h"
 #include "shader.h"
 #include "single_shadow.h"
 
@@ -11,6 +12,7 @@ struct TextureSample {
 };
 std::vector<TextureSample> direct_samples(std::span<const u32> words,const Interface &ps);
 bool direct_lod_copy(std::span<const u32> words,const Interface &ps);
+CrossIBVertex cross_ib_vertex(const Interface &vs);
 bool translucent_lighting(const Interface &vs,const Interface &ps);
 bool translucent_shadow(const Interface &vs,const Interface &ps);
 // The depth and single-target passes of the legacy fade rules.

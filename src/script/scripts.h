@@ -1,6 +1,7 @@
 #pragma once
 #include "efmi/resources.h"
 #include "efmi/shader_rule.h"
+#include "efmi/crossib.h"
 #include "options.h"
 #include <bitset>
 
@@ -61,6 +62,7 @@ struct Input {
     // Full SPIR-V declaration of the first vertex constant buffers, in
     // bytes. vsSize is the number of rows actually referenced by the shader.
     std::array<u32,4> vsDeclaredBytes{};
+    CrossIBVertex legacyVertex{};
 };
 struct Glow {
     View texture;
@@ -124,7 +126,7 @@ struct Statistics {
     size_t privatePasses{};
     size_t shaderOverrides{},shaderConflicts{};
     size_t vertexSelectors{};
-    size_t shaderPredicates{},unsupportedRegex{};
+    size_t shaderPredicates{},unsupportedRegex{},legacyVertexFilters{};
     size_t maskRules{},fadeRules{},singleRules{},materialRules{},normalRules{};
     bool opaqueTranslucency{};
     bool nativeTranslucency{};

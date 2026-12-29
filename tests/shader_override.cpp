@@ -116,5 +116,40 @@ handling=skip
     CHECK(!vm.shader_overrides(vs,ps) && !vm.shader_overrides(0,0x11111111abcdef01ULL));
     hooks=vm.shader_overrides(0,0x4444444444444444ULL);
     CHECK(hooks && hooks->pixel==17 && hooks->skipOnly);
-    std::cout<<"Exact shader filters, command phases, rollback, duplicate detection and reload passed\n";
+    // A DXBC-only filter translates locally. Multiple packs can disagree
+    // on one projection without changing each other's command lists.
+    const auto legacy=std::filesystem::absolute("shader-filter-case/Mods");
+    for (auto sub:{"A","B","C","D","Native"}) std::filesystem::create_directories(legacy/sub);
+    for (auto sub:{"A","B","C","D","Native"})
+        std::ofstream(legacy/sub/"read.ini")<<"namespace="<<sub<<"\n[TextureOverrideIB]\nhash=10000001\n"
+            "match_index_count=6\n$value=vs\n";
+    std::ofstream(legacy/"A"/"vs.ini")<<"[ShaderOverridePose]\nhash=f11c7e1dbf876a69\nfilter_index=200\n";
+    std::ofstream(legacy/"B"/"vs.ini")<<"[ShaderOverridePose]\nhash=bbc56f5c4a535c8e\nfilter_index=204\n";
+    std::ofstream(legacy/"C"/"vs.ini")<<"[ShaderOverridePose]\nhash=f11c7e1dbf876a69\nfilter_index=200\n"
+        "[ShaderOverrideAlt]\nhash=bbc56f5c4a535c8e\nfilter_index=204\n";
+    std::ofstream(legacy/"D"/"vs.ini")<<"[ShaderOverrideHook]\nhash=f11c7e1dbf876a69\nfilter_index=200\nhandling=skip\n"
+        "[ShaderOverrideDirect]\nhash=303f45d5266d0369\nhash_vulkan=0x9999999900000001\nfilter_index=17\n";
+    std::ofstream(legacy/"Native"/"ef-vulkan.mod")<<"version=1\nrequires=base-textures\nentry=n.ini\n";
+    std::ofstream(legacy/"Native"/"n.efvk")<<"[ShaderOverrideNative]\nhash=f11c7e1dbf876a69\nfilter_index=200\n";
+    vm.load(legacy);
+    CHECK(vm.stats().invalid==0 && vm.stats().legacyVertexFilters==4);
+    CHECK(!vm.shader_overrides(0x303f45d5266d0369ull,0));
+    Input pose{0x10000001,6};
+    pose.vertex.bound=true;
+    pose.legacyVertex=CrossIBVertex::Pose;
+    auto result=vm.execute(pose);
+    CHECK(result.matched && !result.skip && !result.failed);
+    CHECK(vm.value("$\\a\\value")==200 && vm.value("$\\b\\value")==204);
+    CHECK(vm.value("$\\c\\value")==0 && vm.value("$\\d\\value")==0 && vm.value("$\\native\\value")==0);
+    pose.vertexFilter=23;
+    CHECK(vm.execute(pose).matched && vm.value("$\\a\\value")==23 && vm.value("$\\b\\value")==23);
+    pose.vertexFilter=-1;
+    auto direct=vm.shader_overrides(0x9999999900000001ull,0);
+    CHECK(direct && direct->vertex==17);
+    pose.overrides=direct.get();
+    CHECK(vm.execute(pose).matched && vm.value("$\\a\\value")==17);
+    pose.overrides=nullptr;
+    pose.legacyVertex=CrossIBVertex::None;
+    CHECK(vm.execute(pose).matched && vm.value("$\\a\\value")==0);
+    std::cout<<"Exact shader filters, scoped vertex projection and reload passed\n";
 }

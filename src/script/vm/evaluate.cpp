@@ -348,6 +348,15 @@ float Machine::evaluate(const Expr &e) {
     case Code::ScalarGe: return program.symbols[e.a].val>=e.value;
     case Code::And: return eval(e.a) && eval(e.b);
     case Code::Or: return eval(e.a) || eval(e.b);
+    case Code::LegacyVertex:
+        // Projection is only a fallback for an actual indexed mesh. It
+        // cannot schedule a draw or supersede a direct Vulkan filter.
+        if (input && input->hash && input->count && input->vertex.bound &&
+            input->legacyVertex!=CrossIBVertex::None && (!input->overrides || !input->overrides->vertex) &&
+            !input->vertex.filterSet && input->vertexFilter==-1.f) {
+            if (auto value=program.vertexFilters[e.b].get(input->legacyVertex)) return float(value);
+        }
+        return read(e.a);
     case Code::Value: return read(e.a);
     case Code::Identity: {
         if (program.symbols[e.a].kind==Name::Filter) {

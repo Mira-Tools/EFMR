@@ -9,6 +9,34 @@
 using namespace ef;
 static int vertex_filters(const std::filesystem::path &root);
 int main() {
+    {
+        Interface vs;
+        vs.stage=VK_SHADER_STAGE_VERTEX_BIT;
+        vs.position=vs.instanceIndex=true;
+        for (auto rows:{82u,20u,4091u,14u}) {
+            const auto i=u32(vs.cb.size());
+            vs.cb.push_back({0,i,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,16*rows,0});
+            vs.cb.back().indexed=i==2;
+        }
+        vs.t.push_back({1,0,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,0,16});
+        vs.t[0].readOnly=true;
+        constexpr auto f2=VK_FORMAT_R32G32_SFLOAT,f3=VK_FORMAT_R32G32B32_SFLOAT,f4=VK_FORMAT_R32G32B32A32_SFLOAT;
+        vs.inputFormat={f3,f2,f3,f4,f2,f4,f4,VK_FORMAT_R32G32B32A32_UINT};
+        vs.outputFormat={f2,f3,f3,f4,f3,f3,VK_FORMAT_R32_UINT};
+        CHECK(cross_ib_vertex(vs)==CrossIBVertex::Prepass);
+        vs.cb[3].size=15*16;
+        CHECK(cross_ib_vertex(vs)==CrossIBVertex::None);
+        vs.cb[3].size=16*16;
+        CHECK(cross_ib_vertex(vs)==CrossIBVertex::Outline);
+        vs.cb[2].indexed=false;
+        CHECK(cross_ib_vertex(vs)==CrossIBVertex::None);
+        vs.cb[2].indexed=true;
+        vs.inputFormat[7]=f4;
+        CHECK(cross_ib_vertex(vs)==CrossIBVertex::None);
+        vs.inputFormat[7]=VK_FORMAT_R32G32B32A32_UINT;
+        vs.t[0].readOnly=false;
+        CHECK(cross_ib_vertex(vs)==CrossIBVertex::None);
+    }
     const auto root=std::filesystem::path("predicate-case/Mods");
     std::filesystem::create_directories(root);
     std::ofstream(root/"mods.ini")<<R"(namespace=Predicate
