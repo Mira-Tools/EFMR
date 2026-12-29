@@ -58,6 +58,9 @@ struct Input {
     // VS constant slots that the fragment stage reads alongside the same
     // rolling VS t0 descriptor. Zero for independent stage bindings.
     u32 sharedPoseConfigs{};
+    // Full SPIR-V declaration of the first vertex constant buffers, in
+    // bytes. vsSize is the number of rows actually referenced by the shader.
+    std::array<u32,4> vsDeclaredBytes{};
 };
 struct Glow {
     View texture;

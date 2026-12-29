@@ -58,6 +58,8 @@ bool scripted_draw(VkCommandBuffer cmd,CommandState &s,u32 hash,const DrawArgs &
         }
     }
     material_bindings(s,layout,in);
+    for (size_t i=0;i<layout.vs.cb.size() && i<in.vsDeclaredBytes.size();++i)
+        in.vsDeclaredBytes[i]=layout.vs.cb[i].size;
     bind_shader_commands(layout,in);
     auto declare=[](auto &shader,auto &sizes,auto &stage) {
         stage.declared=true;
