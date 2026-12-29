@@ -5,7 +5,6 @@
 #include <cwctype>
 #include <fstream>
 #include <set>
-#include <sstream>
 
 namespace ef::script {
 namespace {
@@ -160,14 +159,6 @@ struct Manifest {
         return {};
     }
 };
-}
-
-std::unique_ptr<std::istream> entry_stream(const fs::path &path,const JoinedEntries &joined) {
-    if (!joined.empty()) {
-        auto it=joined.find(path);
-        if (it!=joined.end()) return std::make_unique<std::istringstream>(it->second.text);
-    }
-    return std::make_unique<std::ifstream>(path);
 }
 
 Entries::Path Entries::select(const Path &logical) const {

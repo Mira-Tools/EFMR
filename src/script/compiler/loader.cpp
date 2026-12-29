@@ -1,6 +1,7 @@
 #include "compiler.h"
 #include "entries.h"
 #include "recursive.h"
+#include "script/text_lines.h"
 #include "script/functions.h"
 #include "script/vm/machine.h"
 #include <algorithm>
@@ -35,25 +36,26 @@ File read_file(const fs::path &path,const fs::path &base,const JoinedEntries &jo
     const bool native=lower(utf(path.extension()))==".efvk";
     if (native) logical.replace_extension(".ini");
     File f{lower(utf(logical)),utf(path.lexically_relative(base)),{},path.parent_path(),{},native};
-    if (auto found=joined.find(path);found!=joined.end())
+    const auto found=joined.find(path);
+    if (found!=joined.end())
         for (const auto &[line,part]:found->second.parts) f.parts.emplace_back(line,utf(part.lexically_relative(base)));
-    auto in=entry_stream(path,joined);
+    TextLines in(path,found==joined.end()?nullptr:&found->second.text);
     u32 number=0;
-    for (string line;std::getline(*in,line);) {
+    for (SV line;in.next(line);) {
         ++number;
-        if (line.starts_with("\xef\xbb\xbf")) line.erase(0,3);
+        if (line.starts_with("\xef\xbb\xbf")) line.remove_prefix(3);
         auto comment=line.find(';');
         if (comment!=line.npos && line.find('"')<comment) {
             const auto end=line.find('"',line.find('"')+1);
             if (end!=line.npos && end>comment) comment=line.find(';',end+1);
         }
-        line=trim(SV(line).substr(0,comment));
+        line=trimmed(line.substr(0,comment));
         if (line.empty()) continue;
         if (line.front()=='[' && line.back()==']') {
             f.sections.push_back({lower(trim(SV(line).substr(1,line.size()-2)))});
             f.sections.back().header=number;
         } else if (!f.sections.empty()) {
-            f.sections.back().lines.emplace_back(std::move(line));
+            f.sections.back().lines.emplace_back(line);
             f.sections.back().numbers.push_back(number);
         }
         else {

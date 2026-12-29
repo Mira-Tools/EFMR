@@ -3,7 +3,6 @@
 #include <map>
 #include <memory>
 #include <set>
-#include <istream>
 #include <string>
 #include <vector>
 
@@ -17,7 +16,6 @@ struct JoinedEntry {
 using JoinedEntries=std::map<std::filesystem::path,JoinedEntry>;
 using ProportionSections=std::map<std::string,std::set<std::string>>;
 using ProportionFiles=std::map<std::wstring,ProportionSections>;
-std::unique_ptr<std::istream> entry_stream(const std::filesystem::path &path,const JoinedEntries &joined);
 // Selected files use the legacy logical name, even for a standalone native
 // package. This keeps sort order and implicit script namespaces stable.
 struct Entries {

@@ -19,10 +19,11 @@ inline string utf(const fs::path &p) {
     auto u=p.u8string();
     return {u.begin(),u.end()};
 }
-inline string trim(SV s) {
+inline SV trimmed(SV s) {
     const auto i=s.find_first_not_of(" \r\n\t");
-    return i==SV::npos ? string{} : string(s.substr(i,s.find_last_not_of(" \r\n\t")-i+1));
+    return i==SV::npos ? SV{} : s.substr(i,s.find_last_not_of(" \r\n\t")-i+1);
 }
+inline string trim(SV s) {return string(trimmed(s));}
 inline bool take(string &s,SV prefix) {
     if (!s.starts_with(prefix)) return false;
     s=trim(SV(s).substr(prefix.size()));

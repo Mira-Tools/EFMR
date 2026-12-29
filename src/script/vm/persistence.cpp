@@ -1,7 +1,7 @@
 #include "machine.h"
 #include "script/replace_file.h"
 #include <algorithm>
-#include <fstream>
+#include "script/text_lines.h"
 #include <sstream>
 
 namespace ef {
@@ -15,6 +15,25 @@ fs::path script::Machine::legacy_file(const fs::path &root) const {
     return program.userConfig.empty()?root/"d3dx_user.ini":program.userConfig;
 }
 
+// Reuse the key buffer across assignments and parse numbers from the input.
+// Duplicate keys must reach the caller in file order.
+static bool settings(const fs::path &path,auto &&apply) {
+    script::TextLines input(path);
+    std::string key;
+    for (std::string_view line;input.next(line);) {
+        auto eq=line.find('=');
+        if (eq==line.npos) continue;
+        auto value=script::trimmed(line.substr(eq+1));
+        if (value.empty()) continue;
+        float num;
+        if (std::from_chars(value.data(),value.data()+value.size(),num).ec!=std::errc{} || !std::isfinite(num)) continue;
+        key.assign(script::trimmed(line.substr(0,eq)));
+        for (auto &c:key) if (c>='A' && c<='Z') c+='a'-'A';
+        apply(key,num);
+    }
+    return input.complete();
+}
+
 // The shared legacy file can be many megabytes. Parse only declared
 // persistent variables, retaining file order and the last assignment.
 std::optional<script::Machine::LegacyValues> script::Machine::preload_legacy(const fs::path &root) const {
@@ -22,16 +41,12 @@ std::optional<script::Machine::LegacyValues> script::Machine::preload_legacy(con
     LegacyValues out;
     out.version=file_version(file);
     if (!out.version) return {};
-    std::ifstream input(file);
-    for (string line;std::getline(input,line);) {
-        auto [key,value]=pair_of(line);
+    const bool complete=settings(file,[&](const string &key,float num) {
         auto it=program.names.find(key);
-        if (it==program.names.end() || !program.symbols[it->second].persist) continue;
-        float num;
-        if (std::from_chars(value.data(),value.data()+value.size(),num).ec==std::errc{} && std::isfinite(num))
+        if (it!=program.names.end() && program.symbols[it->second].persist)
             out.values.emplace_back(it->second,num);
-    }
-    if (!input.eof() || !out.current(file)) return {};
+    });
+    if (!complete || !out.current(file)) return {};
     return out;
 }
 
@@ -69,17 +84,12 @@ void script::Machine::initialize(const fs::path &root,const LegacyValues *legacy
             continue;
         }
         if (native) for(auto &s:program.symbols) if (s.persist) s.persistBase=s.val;
-        std::ifstream f(file);
-        for (string line;std::getline(f,line);) {
-            auto [k,v]=pair_of(line);
+        settings(file,[&](const string &k,float num) {
             auto it=program.names.find(k);
             const bool active=it!=program.names.end() && program.symbols[it->second].persist;
-            if (!active && (!native || !k.starts_with('$'))) continue;
-            float num;
-            if (std::from_chars(v.data(),v.data()+v.size(),num).ec!=std::errc{} || !std::isfinite(num)) continue;
-            if (native) saved[k]=num;
+            if (native && (active || k.starts_with('$'))) saved[k]=num;
             if (active) program.symbols[it->second].val=num;
-        }
+        });
     }
     for (auto id:program.afterConstants) {
         budget=500000;

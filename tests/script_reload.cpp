@@ -109,6 +109,27 @@ dispatch=1,1,1
     CHECK(wait(mods)==Status::Idle);
     CHECK(draw()==30 && vm.persist(values) && fs::last_write_time(custom)==savedTime);
 
+    // A settings line can straddle several input blocks. A final value
+    // without a newline still overrides earlier spellings of the same key.
+    {
+        std::ofstream out(custom,std::ios::binary);
+        out<<"[Constants]\r\n$\\case\\fallback=1\r\n$\\Case\\Fallback"
+           <<std::string(48000,' ')<<"= 47";
+    }
+    CHECK(reload.poll(mods,true)==Status::Working && wait(mods)==Status::Ready);
+    CHECK(reload.activate(vm,build) && vm.value("$\\case\\fallback")==47);
+    CHECK(wait(mods)==Status::Idle);
+    {
+        std::ofstream out(mods/"boundary.ini",std::ios::binary);
+        out<<"\xef\xbb\xbfnamespace=Boundary\r\n[Constants]\r\n"
+           <<";"<<std::string(32768,'-')<<"\r\nglobal $first = 8\r\n"
+           <<"[Present]\r\n$result = $first + 7\x1a\r\n$result = 0\r\n";
+    }
+    CHECK(reload.poll(mods,true)==Status::Working && wait(mods)==Status::Ready);
+    CHECK(reload.activate(vm,build));
+    vm.present(Frame{6});
+    CHECK(vm.value("$\\boundary\\result")==15 && wait(mods)==Status::Idle);
+
     // A failed scan and a failed save both leave the live VM untouched.
     auto missing=root/"missing";
     CHECK(reload.poll(missing,true)==Status::Working);
