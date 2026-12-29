@@ -258,6 +258,20 @@ void Compiler::load_file(const File &f) {
             load_override(s,key,f.dir);
         } else {
             const auto id=resolve(s.name);
+            if (!expandedDraw && s.name.starts_with("customshader") && !program.lists.contains(id)) {
+                if (const auto slot=extraction_slot(f,s,root)) {
+                    auto &list=program.lists[id];
+                    list.custom=true;
+                    list.code.push_back({Op::ExtractConstants,resolve("vs-cb"+std::to_string(slot)),
+                                         resolve("resourcedumpedcb1_uav"),resolve("resourcedumpedcb1_srv")});
+                    // The source pass unbinds its pixel UAV before returning.
+                    program.transfers.push_back({{resolve("ps-u7")},{}});
+                    list.code.push_back({Op::Bind,Id(program.transfers.size()-1)});
+                    ++program.stats.shaders;
+                    program.stats.actions+=2;
+                    continue;
+                }
+            }
             const bool unique=native && s.name.starts_with("commandlist") && !program.lists.contains(id);
             compile(id,s,f.dir);
             program.lists.at(id).nativeCommand=unique;

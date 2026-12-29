@@ -20,6 +20,7 @@ struct File {
     const ProportionSections *proportionSections{};
 };
 File read_file(const fs::path &path,const fs::path &base,const JoinedEntries &joined);
+unsigned extraction_slot(const File &file,const Section &section,const fs::path &root);
 bool graphics_state(SV key);
 std::optional<MaskRule> mask_rule(const ShaderRule &rule,SV replacement);
 std::optional<FadeRule> fade_rule(const ShaderRule &rule,SV replacement);

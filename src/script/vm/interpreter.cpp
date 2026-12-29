@@ -7,6 +7,53 @@
 #include <cstring>
 
 namespace ef::script {
+static void extract_constants(Machine &vm,const Instruction &op) {
+    if (!vm.input || !vm.out) throw Fault{"CrossIB extraction outside draw"};
+    const auto &in=*vm.input;
+    const auto slot=vm.program.symbols[op.a].slot;
+    constexpr size_t rows=4096,rowBytes=16;
+    const auto declared=in.vsDeclaredBytes.at(slot);
+    if (!in.vertex.declared || !in.vertex.bound || in.vertex.cbType[slot]!=2 ||
+        (declared!=4091*rowBytes && declared!=rows*rowBytes) ||
+        !in.vsSize[slot] || in.vsSize[slot]>declared/rowBytes)
+        throw Fault{"CrossIB constant layout"};
+    // A second component in the same draw can already be using a redirected
+    // Mod buffer. Its 4096th row is real even on a 4091-row game pipeline.
+    const bool rebound=vm.slots.vsCB[slot].data && vm.slots.vsCB[slot].original==-1;
+    const auto &source=vm.view(op.a);
+    if (!source.data || source.data->image || source.data->stride!=rowBytes || source.offset%rowBytes)
+        throw Fault{"CrossIB constant source"};
+    const auto bytes=source.read();
+    const bool fullCopy=rebound && !source.data->mapped && !source.data->gameMemory &&
+        source.data->bytes && bytes.size()==rows*rowBytes;
+    if (bytes.size()!=declared && !fullCopy) throw Fault{"CrossIB constant range"};
+    for (auto id:{op.b,op.c}) {
+        auto it=vm.program.declarations.find(id);
+        if (it==vm.program.declarations.end() || vm.program.symbols[id].alias ||
+            vm.program.copyLimits.contains(id)) throw Fault{"CrossIB output declaration"};
+        const auto &d=it->second;
+        if (d.image || !d.fmt.empty() || !d.initial.empty() || !d.path.empty() ||
+            d.structured!=(id==op.b) || vm.eval(d.stride)!=rowBytes || vm.eval(d.array)!=rows)
+            throw Fault{"CrossIB output layout"};
+    }
+    // asuint preserves every bit. DX11 reads zero only beyond a complete
+    // shorter declaration, never to compensate for missing mapped bytes.
+    View output{std::make_shared<Data>()};
+    output.data->stride=rowBytes;
+    output.data->structured=true;
+    output.data->bytes=std::make_shared<Bytes>(rows*rowBytes);
+    auto *dst=output.data->bytes->data();
+    if (source.data->mapped) copy_mapped(dst,bytes.data(),bytes.size());
+    else std::memcpy(dst,bytes.data(),bytes.size());
+    output.data->zeroFrom=bytes.size();
+    // The shader writes its UAV and then copies it into a separate SRV.
+    // Publish only after both versions are ready, using the draw journal.
+    auto copy=output.copy();
+    copy.data->structured=false;
+    vm.assign_binding(op.b,vm.program.symbols[op.b].resource(),std::move(output));
+    vm.assign_binding(op.c,vm.program.symbols[op.c].resource(),std::move(copy));
+}
+
 void Machine::dispatch_shader(const List &list,const Instruction &i) {
     computeTouched=true;
     if (i.op==Op::DispatchIndirect) {
@@ -199,6 +246,7 @@ void Machine::run(Id id,unsigned depth) {
             break;
         }
         case Op::Bind: bind(program.transfers[i.a]);break;
+        case Op::ExtractConstants: extract_constants(*this,i);break;
         case Op::FilterAssign: filter_assign(i);break;
         case Op::FilterSlots: filter_slots(program.transfers[i.a]);break;
         case Op::BindBackBuffer:

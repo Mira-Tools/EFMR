@@ -93,6 +93,7 @@ add_library(efrules STATIC
   src/control/pipe.cpp src/control/pipe.h
 
   src/script/compiler/compile_commands.cpp
+  src/script/compiler/constant_extract.cpp
   src/script/compiler/clear.cpp
   src/script/compiler/graphics_pass.cpp
   src/script/compiler/skeleton.cpp
@@ -504,6 +505,9 @@ add_test(NAME script COMMAND script_tests)
 add_executable(texture_filter_tests tests/texture_filter.cpp)
 target_link_libraries(texture_filter_tests PRIVATE efrules)
 add_test(NAME texture_filter COMMAND texture_filter_tests)
+add_executable(crossib_extract_tests tests/crossib_extract.cpp)
+target_link_libraries(crossib_extract_tests PRIVATE efrules)
+add_test(NAME crossib_extract COMMAND crossib_extract_tests)
 add_executable(wardrobe_start_tests tests/wardrobe_start.cpp)
 target_link_libraries(wardrobe_start_tests PRIVATE efrules)
 add_test(NAME wardrobe_start COMMAND wardrobe_start_tests)
