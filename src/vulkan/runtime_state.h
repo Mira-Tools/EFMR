@@ -82,6 +82,8 @@ struct Runtime {
     ef::View transparent,opaque;
     std::unordered_map<VkSwapchainKHR,Surface> surfaces;
     std::shared_ptr<PrivateRenderer> offscreen;
+    std::shared_ptr<class ProjectionRenderer> projection;
+    bool geometryShader{},geometryPointSize{};
     std::shared_ptr<uint64_t> privateBytes;
     VkQueue privateQueue{};
     u32 privateFamily=UINT32_MAX;

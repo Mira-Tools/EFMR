@@ -8,6 +8,7 @@
 namespace ef {
 namespace rig {struct PoseLinks;}
 class RedirectBatch;
+class PositionProjector;
 using Dispatch = std::function<bool(const std::filesystem::path &, Compute &)>;
 struct DrawArgs {
     u32 count{},first{};
@@ -63,6 +64,15 @@ struct Input {
     // bytes. vsSize is the number of rows actually referenced by the shader.
     std::array<u32,4> vsDeclaredBytes{};
     CrossIBVertex legacyVertex{};
+    // This recorder lives only for the current invocation. A following
+    // compute pass can sample the output before this draw returns.
+    PositionProjector *projector{};
+};
+class PositionProjector {
+public:
+    virtual bool project(const Input &,const DrawSlots &,const Draw &,const View &target,u32 offset) noexcept=0;
+protected:
+    ~PositionProjector()=default;
 };
 struct Glow {
     View texture;
@@ -80,6 +90,7 @@ struct GraphicsPass {
     bool redirected{},unsupported{};
     std::optional<std::array<u32,4>> blendExpressions;
     TargetBinding target;
+    bool projectPosition{};
     bool vertex_only() const {
         return !vertex.empty() && pixel.empty() && states.empty() && !redirected && !unsupported;
     }
@@ -123,7 +134,7 @@ struct MaterialFeatures {
 struct Statistics {
     size_t files{}, sections{}, actions{}, overrides{}, selectors{}, callbacks{}, shaders{}, keys{}, invalid{};
     size_t nativeEntries{},fallbackPacks{},graphicsPasses{};
-    size_t privatePasses{};
+    size_t privatePasses{},projectionPasses{};
     size_t shaderOverrides{},shaderConflicts{};
     size_t vertexSelectors{};
     size_t shaderPredicates{},unsupportedRegex{},legacyVertexFilters{};
