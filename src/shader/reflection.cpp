@@ -85,6 +85,31 @@ struct Accesses {
         }
     }
 };
+
+// The DX11 compiler can place a second UV in the upper half of o1.
+// Only project the unambiguous skinned layout: every other float value
+// needs at least three lanes and the final integer has its own register.
+unsigned char paired_uv(const Interface &vs) {
+    if (!vs.position || !vs.instanceIndex || vs.complexIO || vs.cb.size()<3 || !vs.cb[2].indexed ||
+        vs.t.empty() || vs.t.front().type!=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER || !vs.t.front().readOnly ||
+        vs.t.front().stride!=16 || vs.t.front().descriptors!=1 ||
+        vs.outputFormat[0]!=VK_FORMAT_R32G32_SFLOAT) return 0;
+    size_t end=vs.outputFormat.size();
+    while (end && vs.outputFormat[end-1]==VK_FORMAT_UNDEFINED) --end;
+    if (end<3 || vs.outputFormat[end-1]!=VK_FORMAT_R32_UINT) return 0;
+    unsigned char second=0;
+    for (unsigned char i=1;i+1<end;++i) {
+        switch (vs.outputFormat[i]) {
+        case VK_FORMAT_R32G32_SFLOAT:
+            if (second) return 0;
+            second=i;
+            break;
+        case VK_FORMAT_R32G32B32_SFLOAT:case VK_FORMAT_R32G32B32A32_SFLOAT:break;
+        default:return 0;
+        }
+    }
+    return second;
+}
 }
 Interface reflect(std::span<const u32> words) {
     Interface out;
@@ -121,6 +146,7 @@ Interface reflect(std::span<const u32> words) {
     for (u32 i=0;i<module.input_variable_count;++i) io(*module.input_variables[i],out.inputFormat);
     for (u32 i=0;i<module.output_variable_count;++i) io(*module.output_variables[i],out.outputFormat);
     bool deterministic=module.shader_stage==SPV_REFLECT_SHADER_STAGE_COMPUTE_BIT;
+    bool pairUV=out.stage==VK_SHADER_STAGE_VERTEX_BIT;
     if (module.shader_stage==SPV_REFLECT_SHADER_STAGE_FRAGMENT_BIT) {
         for (u32 i=0;i<module.input_variable_count;++i) {
             const auto &input=*module.input_variables[i];
@@ -134,7 +160,11 @@ Interface reflect(std::span<const u32> words) {
         }
     }
     for (u32 i=0;i<module.output_variable_count;++i) {
-        auto location=module.output_variables[i]->location;
+        const auto &output=*module.output_variables[i];
+        auto location=output.location;
+        if (output.format==SPV_REFLECT_FORMAT_R32G32_SFLOAT &&
+            (output.decoration_flags&(SPV_REFLECT_DECORATION_FLAT|SPV_REFLECT_DECORATION_NOPERSPECTIVE)))
+            pairUV=false;
         if (!location && module.output_variables[i]->format==SPV_REFLECT_FORMAT_R32G32B32A32_SFLOAT) out.color0=true;
         if (location<8) out.outputs|=1u<<location;
     }
@@ -157,6 +187,9 @@ Interface reflect(std::span<const u32> words) {
         // include resources never used by the current game pass.
         const u32 op=words[pos]&65535;
         if (out.stage==VK_SHADER_STAGE_VERTEX_BIT) {
+            if ((op==SpvOpDecorate && n>=3 && (words[pos+2]==SpvDecorationCentroid ||
+                words[pos+2]==SpvDecorationSample || words[pos+2]==SpvDecorationComponent)) ||
+                op==SpvOpGroupDecorate || op==SpvOpGroupMemberDecorate) pairUV=false;
             if (op==SpvOpTypeFloat && n==3 && words[pos+2]==32) scalarFloat=words[pos+1];
             if (op==SpvOpFMul && n==5 && words[pos+1]==scalarFloat) {
                 auto left=access.constants.find(words[pos+3]),right=access.constants.find(words[pos+4]);
@@ -274,6 +307,7 @@ Interface reflect(std::span<const u32> words) {
         }
         out.replayable=deterministic && writable==1;
     }
+    if (pairUV) out.pairedUV=paired_uv(out);
     spvReflectDestroyShaderModule(&module);
     if (out.stage==VK_SHADER_STAGE_FRAGMENT_BIT && out.outputs==1 && out.t.size()==1)
         out.lodCopy=direct_lod_copy(words,out);

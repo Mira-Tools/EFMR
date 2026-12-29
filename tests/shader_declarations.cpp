@@ -178,5 +178,37 @@ $metadata=(ps->cb_slot_count == 2) && (ps->cb_first_slot == 2) && (ps->cb_last_s
     CHECK(match_declarations(vs,{},vm.shader_predicates()).vertex==43);
     vs.outputFormat[7]=VK_FORMAT_R32_SFLOAT;
     CHECK(!match_declarations(vs,{},vm.shader_predicates()).vertex);
+    // DXBC stores the second UV as o1.zw even when it follows several
+    // other semantics. SPIR-V still has separate locations 0 and 4.
+    std::string packed(vertex);
+    packed.resize(packed.find("struct Varyings"));
+    packed+=R"(
+        struct Varyings {
+            float4 pos:SV_Position;
+            float2 uv:TEXCOORD0; float3 a:TEXCOORD1; float3 b:TEXCOORD2;
+            float4 c:TEXCOORD3; float2 extra:TEXCOORD4;
+            float3 d:TEXCOORD5; float3 e:TEXCOORD6; nointerpolation uint id:TEXCOORD7;
+        };
+        Varyings main(float4 a:POSITION, float4 b:NORMAL, float4 c:TEXCOORD0, float4 d:TEXCOORD1,
+                      uint i:SV_InstanceID) {
+            Varyings o;
+            o.pos=camera+actor+poses[i]+tint[10]+rows[i];
+            o.uv=a.xy; o.a=a.xyz; o.b=b.xyz; o.c=c; o.extra=d.zw;
+            o.d=d.xyz; o.e=(a+b+c+d).xyz; o.id=i;
+            return o;
+        })";
+    dx=disassemble(packed,"vs_5_0");
+    CHECK(dx.find("dcl_output o1.xy\ndcl_output o1.zw\n")!=dx.npos);
+    CHECK(apply_pattern(dx,outputs,{}) && apply_pattern(dx,inputs,{}));
+    auto project=[&](const std::string &source) {
+        return reflect(compile_hlsl(source,VK_SHADER_STAGE_VERTEX_BIT,error));
+    };
+    auto pair=project(packed);
+    CHECK(pair.pairedUV==4 && pair.outputFormat[7]==VK_FORMAT_R32_UINT);
+    CHECK(match_declarations(pair,{},vm.shader_predicates()).vertex==43);
+    auto separate=packed;
+    separate.insert(separate.find("float2 extra"),"noperspective ");
+    auto unpaired=project(separate);
+    CHECK(unpaired.stage && !unpaired.pairedUV && !match_declarations(unpaired,{},vm.shader_predicates()).vertex);
     std::cout<<"DXBC and SPIR-V declarations match. Slot ranges and missing fields passed.\n";
 }

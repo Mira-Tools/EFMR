@@ -121,7 +121,7 @@ std::string shader_declarations(const Interface &s,bool pixelInputs,std::span<co
     return text;
 }
 
-static std::string vertex_declarations(const Interface &vs) {
+static std::string vertex_declarations(const Interface &vs,bool projectUV=false) {
     if (!vs.position || vs.complexIO) return {};
     auto result=shader_declarations(vs);
     for (u32 i=0;i<vs.inputFormat.size();++i) {
@@ -130,10 +130,14 @@ static std::string vertex_declarations(const Interface &vs) {
         if (!width.empty()) result+="dcl_input v"+std::to_string(i)+"."+std::string(width)+"\n";
     }
     result+="dcl_output_siv o0.xyzw, position\n";
+    const auto paired=projectUV?vs.pairedUV:0;
     for (u32 i=0;i<vs.outputFormat.size();++i) {
+        if (paired && i==paired) continue;
         auto width=components(vs.outputFormat[i]);
         if (width.empty() && vs.outputFormat[i]!=VK_FORMAT_UNDEFINED) return {};
-        if (!width.empty()) result+="dcl_output o"+std::to_string(i+1)+"."+std::string(width)+"\n";
+        const auto slot=paired && i>paired?i:i+1;
+        if (!width.empty()) result+="dcl_output o"+std::to_string(slot)+"."+std::string(width)+"\n";
+        if (!i && paired) result+="dcl_output o1.zw\n";
     }
     return result;
 }
@@ -144,10 +148,10 @@ ShaderMatches match_declarations(const Interface &vs,const Interface &ps,std::sp
     for (bool vertex:{true,false}) {
         const auto &shader=vertex?vs:ps;
         if (shader.stage!=(vertex?VK_SHADER_STAGE_VERTEX_BIT:VK_SHADER_STAGE_FRAGMENT_BIT)) continue;
-        std::string evidence;
+        std::string evidence,normalHeader;
         std::optional<std::string> inputHeader;
         auto io=[&]() -> std::string & {
-            if (!inputHeader) inputHeader=vertex?vertex_declarations(shader):
+            if (!inputHeader) inputHeader=vertex?vertex_declarations(shader,true):
                 pixelCode.empty()?std::string{}:shader_declarations(shader,true,pixelCode);
             return *inputHeader;
         };
@@ -157,7 +161,8 @@ ShaderMatches match_declarations(const Interface &vs,const Interface &ps,std::sp
             if (!(vertex?rule.vertex:rule.pixel)) continue;
             if (rule.normal) {
                 if (!vertex) continue;
-                if (!io().empty() && apply_pattern(io(),rule.normal->header,{}))
+                if (normalHeader.empty()) normalHeader=vertex_declarations(shader);
+                if (!normalHeader.empty() && apply_pattern(normalHeader,rule.normal->header,{}))
                     result.normalChecks.emplace_back(rule.normal->parameter,rule.normal->value);
                 continue;
             }

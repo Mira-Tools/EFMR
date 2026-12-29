@@ -51,6 +51,9 @@ struct Interface {
     bool instanceIndex{},position{};
     bool cameraFade{},flatInput{},linearXYZ{},sampled3D{},fragCoord{};
     bool lodCopy{};
+    // A second float2 varying sharing o1 with UV0 in the DXBC projection.
+    // Vulkan interfaces and the actual game pipeline keep both locations.
+    unsigned char pairedUV{};
     std::vector<float> scalarProducts;
 };
 bool include_file(const std::filesystem::path &path,std::string &out,unsigned nesting=0);
