@@ -1,5 +1,6 @@
 #include "recursive.h"
 #include "compiler.h"
+#include "parallel.h"
 #include <algorithm>
 #include <cwctype>
 #include <iterator>
@@ -124,51 +125,85 @@ void RecursiveIncludes::walk(const std::function<void(const File &)> &visit,std:
     // Explicit includes are relative to the referring file. Follow the
     // active bridge list rather than scanning state for disabled Mods.
     std::set<std::wstring> loaded;
-    auto include=[&](auto &&self,fs::path path,unsigned depth)->void {
-        if (stop.stop_requested() || depth>48 || !inside(root,path)) return;
+    struct Input {
+        Path path;
+        std::wstring key;
+        File file;
+    };
+    auto read=[&](Path path,unsigned depth)->std::optional<Input> {
+        if (stop.stop_requested() || !inside(root,path)) return {};
+        std::error_code ec;
         if (depth) {
             const auto extension=lower(utf(path.extension()));
-            if (extension==".efvk" || extension==".efpart") return;
+            if (extension==".efvk" || extension==".efpart") return {};
+            auto sibling=path;
+            if (extension==".ini" && fs::is_regular_file(sibling.replace_extension(".vkini"),ec))
+                path=std::move(sibling);
         }
         path=entries.select(path);
-        std::error_code ec;
-        if (!fs::is_regular_file(path,ec)) return;
-        auto key=path.native();
-        std::transform(key.begin(),key.end(),key.begin(),::towlower);
-        if (!loaded.insert(key).second) return;
+        auto key=folded(path).native();
+        if (loaded.contains(key) || !fs::is_regular_file(path,ec)) return {};
         auto file=read_file(path,root,entries.joined);
-        file.nativePackage=entries.native_package(key);
-        if (file.nativePackage && !file.native) {
-            auto selected=entries.proportionFiles.find(key);
-            if (selected!=entries.proportionFiles.end()) file.proportionSections=&selected->second;
-        }
-        if (!file.enabled) invalidConditions.push_back(utf(path.lexically_relative(root)));
-        if (!file.enabled.value_or(false)) return;
-        for (const auto &section:file.sections) {
-            if (!section.name.starts_with("include")) continue;
-            for (const auto &line:section.lines) {
-                auto [k,value]=pair_of(line);
-                if (k=="include_recursive") {
-                    if (depth || path!=root/"d3dx.ini") add(file.dir,value);
-                    continue;
-                }
-                if (k!="include") continue;
-                auto child=asset(root,file.dir,value);
-                if (child.empty()) continue;
-                auto sibling=child;
-                if (lower(utf(child.extension()))==".ini" && fs::is_regular_file(sibling.replace_extension(".vkini"),ec))
-                    child=std::move(sibling);
-                self(self,std::move(child),depth+1);
-            }
-        }
-        if (depth || path!=root/"d3dx.ini") visit(file);
+        return Input{std::move(path),std::move(key),std::move(file)};
     };
-    include(include,root/"d3dx.ini",0);
-    for (auto *set:{&core,&entries})
-        for (size_t i=0;i<set->files.size();++i) {
+    // Read a bounded window of siblings concurrently. Only this thread
+    // follows includes, commits the first visit or calls the compiler.
+    // A child can introduce a new recursive root and change the selected
+    // native file for a later sibling. Discard stale work in that case.
+    constexpr size_t window=24;
+    auto include=[&](auto &&self,const std::vector<Path> &batch,unsigned depth)->void {
+        if (depth>48 || batch.empty() || stop.stop_requested()) return;
+        const auto roots=visited.size();
+        std::vector<std::optional<Input>> ready(batch.size());
+        const bool parallel=batch.size()>=8 && depth<=3;
+        if (parallel)
+            parallel_for(batch.size(),[&](size_t i){ready[i]=read(batch[i],depth);});
+        for (size_t i=0;i<batch.size();++i) {
             if (stop.stop_requested()) return;
-            // A file may append a nested recursive include during this visit.
-            include(include,set->files[i],0);
+            auto &input=ready[i];
+            if (!parallel || roots!=visited.size()) input=read(batch[i],depth);
+            if (!input || !loaded.insert(input->key).second) continue;
+            auto &[path,key,file]=*input;
+            file.nativePackage=entries.native_package(key);
+            if (file.nativePackage && !file.native) {
+                auto selected=entries.proportionFiles.find(key);
+                if (selected!=entries.proportionFiles.end()) file.proportionSections=&selected->second;
+            }
+            if (!file.enabled) invalidConditions.push_back(utf(path.lexically_relative(root)));
+            if (!file.enabled.value_or(false)) continue;
+            std::vector<Path> children;
+            auto flush=[&] {
+                if (!children.empty()) self(self,children,depth+1);
+                children.clear();
+            };
+            for (const auto &section:file.sections) {
+                if (!section.name.starts_with("include")) continue;
+                for (const auto &line:section.lines) {
+                    auto [k,value]=pair_of(line);
+                    if (k=="include_recursive") {
+                        flush();
+                        if (depth || path!=root/"d3dx.ini") add(file.dir,value);
+                    } else if (k=="include") {
+                        auto child=asset(root,file.dir,value);
+                        if (!child.empty()) children.push_back(std::move(child));
+                        if (children.size()==window) flush();
+                    }
+                }
+            }
+            flush();
+            if (depth || path!=root/"d3dx.ini") visit(file);
+            input.reset();
+        }
+    };
+    include(include,std::vector<Path>{root/"d3dx.ini"},0);
+    for (auto *set:{&core,&entries})
+        for (size_t i=0;i<set->files.size();) {
+            if (stop.stop_requested()) return;
+            // Copy paths because a recursive include can grow the list.
+            const auto end=std::min(i+window,set->files.size());
+            std::vector<Path> batch(set->files.begin()+i,set->files.begin()+end);
+            include(include,batch,0);
+            i=end;
         }
 }
 

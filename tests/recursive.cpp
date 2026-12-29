@@ -97,5 +97,26 @@ include_recursive=..\outside
     CHECK(vm.diagnostics(3).find("invalid include condition")!=std::string::npos);
     const auto selected=ef::load(mods);
     CHECK(selected.by_hash.size()==1 && selected.by_hash.contains(0x55000003));
+
+    // The first file recursively selects a later sibling and explicitly
+    // includes a duplicate. The prefetched legacy version must never run.
+    const auto tree=fs::absolute("include-batch-case");
+    fs::create_directories(tree/"Mods");
+    {
+        std::ofstream main(tree/"d3dx.ini");
+        main<<"[Include]\ninclude_recursive=Mods\ninclude=first.ini\n";
+        for (int i=0;i<48;++i) {
+            auto name=std::to_string(i)+".ini";
+            main<<"include=other/"<<name<<"\n";
+            rule(tree/"other"/name,0x61000000+i);
+        }
+    }
+    write(tree/"first.ini","[Include]\ninclude_recursive=other\ninclude=other/1.ini\n");
+    write(tree/"other"/"ef-vulkan.mod","version=1\nrequires=base-textures\nentry=2.ini\n");
+    rule(tree/"other"/"2.efvk",0x62000002);
+    vm.load(tree/"Mods");
+    CHECK(vm.stats().nativeEntries==1 && vm.stats().files==49);
+    CHECK(!vm.interested(0x61000002,3,0) && vm.interested(0x62000002,3,0));
+    CHECK(vm.interested(0x6100002f,3,0) && !vm.stats().fallbackPacks);
     return 0;
 }

@@ -4,9 +4,7 @@
 #include <algorithm>
 #include <cwctype>
 #include <fstream>
-#include <atomic>
-#include <future>
-#include <thread>
+#include "parallel.h"
 #include <set>
 
 namespace ef::script {
@@ -249,23 +247,7 @@ Entries scan_directory(const fs::path &directory,bool native,const Exclusions &e
         if (reason.empty()) reason=package.assemble();
         if (reason.empty()) reason=Compiler::check_native(directory.parent_path(),package.scripts,package.features,package.joined);
     };
-    const auto threads=std::min<size_t>({manifests.size(),4,std::thread::hardware_concurrency()/2});
-    if (threads<2) {
-        for (size_t i=0;i<manifests.size();++i) validate(i);
-    } else {
-        std::atomic_size_t next{};
-        auto work=[&] {
-            for (;;) {
-                const auto i=next.fetch_add(1,std::memory_order_relaxed);
-                if (i>=manifests.size()) return;
-                validate(i);
-            }
-        };
-        std::vector<std::future<void>> jobs;
-        for (size_t i=1;i<threads;++i) jobs.push_back(std::async(std::launch::async|std::launch::deferred,work));
-        work();
-        for (auto &job:jobs) job.get();
-    }
+    parallel_for(manifests.size(),validate);
     for (size_t i=0;i<manifests.size();++i) {
         const auto &path=manifests[i];
         auto &[package,reason]=checked[i];
