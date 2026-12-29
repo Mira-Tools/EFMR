@@ -5,6 +5,7 @@
 
 namespace ef {
 std::unique_ptr<Kernels::Impl::DecodedImage> Kernels::Impl::DecodedImage::read(const std::filesystem::path &file) {
+    const auto begin=Clock::now();
     auto image=std::make_unique<DecodedImage>();
     image->probe.open(file);
     if (!image->probe.stream) return {};
@@ -16,6 +17,7 @@ std::unique_ptr<Kernels::Impl::DecodedImage> Kernels::Impl::DecodedImage::read(c
         image->storage=std::make_unique_for_overwrite<unsigned char[]>(bytes);
         return std::span(image->storage.get(),bytes);
     })) return {};
+    image->probe.workerNs=elapsed(begin);
     return image;
 }
 
@@ -44,6 +46,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     // Capture before reading. An edit during decoding must invalidate
     // the upload on the next reload even if the file length is unchanged.
     FileTextures::Probe probe;
+    const auto started=Clock::now();
     if (fromFile && !fromGame && !write) {
         if (decoded) probe=std::move(decoded->probe);
         else probe.open(data->file);
@@ -162,7 +165,8 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,0,nullptr,0,nullptr,1,&barrier);
     if (!finish(stats.imageWaitNs)) return {};
     ++stats.images;
-    if (fromFile && !write && !fromGame) files.add(*data,t,probe.version,limit,probe.stamp);
+    if (fromFile && !write && !fromGame)
+        files.add(*data,t,probe.version,limit,probe.stamp,probe.workerNs+elapsed(started));
     else {
         data->fileTexture.reset();
         data->texture=t;

@@ -70,6 +70,7 @@ bool FileTextures::insert(Data &d,u32 limit,Entry entry) {
 }
 
 void FileTextures::Probe::open(const std::filesystem::path &path) {
+    workerNs=0;
     stream.reset(_wfsopen(path.c_str(),L"rb",_SH_DENYWR));
     version=file_version(path);
     stamp.reset();

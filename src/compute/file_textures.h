@@ -14,7 +14,13 @@ class FileTextures {
     // A nonzero size limit keys a reduced material copy of the same file.
     using Key=std::tuple<std::filesystem::path,int,u32>;
     using Stamp=std::array<unsigned char,32>;
-    struct Resident {std::shared_ptr<Texture> texture;};
+    struct Resident {
+        std::shared_ptr<Texture> texture;
+        // Set only for inexpensive uploads. A later use, including through
+        // another path, changes lastSampleMs and protects the whole image.
+        std::optional<uint64_t> uploadedMs;
+        bool single_use() const {return uploadedMs==texture->lastSampleMs;}
+    };
     struct Entry {
         std::shared_ptr<Resident> resident;
         uint64_t generation;
@@ -30,7 +36,9 @@ class FileTextures {
     std::multimap<Source,const Table::value_type *> sources;
     std::multimap<Content,const Table::value_type *> contents;
     std::vector<Table::iterator> cold;
-    uint64_t now{},remaining{},generation=1;
+    uint64_t now{},remaining{},generation=1,nextTrim{};
+    bool idle{};
+    static constexpr uint64_t inactiveMs=180'000;
     static int format(const Data &d) {
         // Only these two overrides alter the uploaded format. A view's
         // linear/sRGB selection is handled separately by Texture::sampled.
@@ -112,12 +120,14 @@ public:
         BinaryFile stream;
         FileVersion version;
         std::optional<Stamp> stamp;
+        uint64_t workerNs{};
         void open(const std::filesystem::path &path);
     };
     std::shared_ptr<Texture> alias(Data &d,Probe &probe,u32 limit=0);
     void add(Data &d,const std::shared_ptr<Texture> &t,FileVersion version={},u32 limit=0,
-             std::optional<Stamp> stamp={}) {
-        if (!insert(d,limit,{std::make_shared<Resident>(t),generation,version,stamp})) return;
+             std::optional<Stamp> stamp={},uint64_t uploadNs=0) {
+        const auto first=uploadNs<=12'000'000?std::optional(now):std::nullopt;
+        if (!insert(d,limit,{std::make_shared<Resident>(t,first),generation,version,stamp})) return;
         bytes+=t->allocation;
         peak=std::max(peak,bytes);
     }
@@ -127,7 +137,7 @@ public:
         sources.clear();
         contents.clear();
         files.clear();
-        bytes=remaining=0;
+        bytes=remaining=nextTrim=0;
     }
     // Validate lazily on the next actual use. Expire files unused for a
     // full script generation, while recordings keep their own references.
@@ -150,10 +160,21 @@ public:
         const auto target=limit?limit-headroom:heap/6;
         const auto used=limit?usage:bytes;
         remaining=used>target?std::min(used-target,bytes):0;
-        if (!remaining || !target) return;
+        if (!target) return;
+        // One-shot merge inputs can outlive the character that needed
+        // them. Keep the working set, small icons and expensive decodes.
+        // The normal pressure policy takes precedence.
+        idle=!remaining;
+        if (idle) {
+            constexpr uint64_t keep=512*MiB;
+            if (bytes<=keep || now<nextTrim) return;
+            nextTrim=now+15'000;
+            remaining=bytes-keep;
+        }
         for (auto it=files.begin();it!=files.end();++it) {
             auto &t=it->second.resident->texture;
-            if (t.use_count()==1 && now-t->lastSampleMs>=2000) cold.push_back(it);
+            if (idle && (!it->second.version || t->allocation<8*MiB || !it->second.resident->single_use())) continue;
+            if (t.use_count()==1 && now-t->lastSampleMs>=(idle?inactiveMs:2000)) cold.push_back(it);
         }
         std::sort(cold.begin(),cold.end(),[](auto a,auto b) {
             return a->second.resident->texture->lastSampleMs>b->second.resident->texture->lastSampleMs;
@@ -163,11 +184,20 @@ public:
         now=time;
         // Spread driver destruction over multiple frames. A candidate can
         // have become visible again since the budget sample.
-        for (unsigned n=0;remaining && !cold.empty() && n<4;) {
+        const unsigned checks=idle?1:16;
+        for (unsigned n=0,i=0;remaining && !cold.empty() && n<4 && i<checks;++i) {
             auto it=cold.back();
             cold.pop_back();
             auto &t=it->second.resident->texture;
-            if (t.use_count()!=1 || now-t->lastSampleMs<2000) continue;
+            if (t.use_count()!=1 || now-t->lastSampleMs<(idle?inactiveMs:2000)) continue;
+            if (idle) {
+                if (t->allocation>remaining || !it->second.resident->single_use()) continue;
+                // A changed, missing or locked path cannot reproduce this
+                // upload. Check at most one path per frame when idle.
+                Probe source;
+                source.open(std::get<0>(it->first));
+                if (!source.stream || source.version!=it->second.version) continue;
+            }
             if (unlink(*it)) {
                 ++evicted;
                 freed+=t->allocation;

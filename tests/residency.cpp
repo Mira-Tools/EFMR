@@ -173,6 +173,52 @@ int independent_images(bool journal) {
     return 0;
 }
 
+int idle_images() {
+    namespace fs=std::filesystem;
+    const auto root=fs::absolute("residency-idle");
+    fs::create_directories(root);
+    FileTextures files;
+    files.frame(100);
+    std::array<Data,11> data;
+    bool journal=true;
+    for (size_t i=0;i<data.size();++i) {
+        auto &d=data[i];
+        d.file=root/(std::to_string(i)+".dds");
+        std::ofstream(d.file)<<"original";
+        const auto version=file_version(d.file);
+        journal=journal && bool(version);
+        auto t=image();
+        if (i==6) t->allocation=4*MiB;
+        files.add(d,t,i==8?FileVersion{}:version,0,{},i==7?12'000'001:1'000'000);
+    }
+    auto pinned=data[4].uploaded();
+    files.frame(300);
+    CHECK(files.get(data[5])); // used again in a different frame
+    const auto sample=[&] {files.budget(3000*MiB,12000*MiB,16000*MiB);};
+    files.frame(170000);
+    sample();
+    files.frame(170001);
+    CHECK(!files.evicted && files.bytes==644*MiB);
+
+    files.frame(200000);
+    sample();
+    std::ofstream(data[2].file)<<"changed";
+    fs::remove(data[3].file);
+    CHECK(files.get(data[9])); // reused between sample and release
+    auto late=data[10].uploaded();
+    for (unsigned f=1;f<=20;++f) {
+        const auto before=files.evicted;
+        files.frame(200000+f);
+        CHECK(files.evicted<=before+1 && files.bytes>=512*MiB);
+    }
+    if (journal) {
+        CHECK(files.evicted==2 && files.freed==128*MiB && files.bytes==516*MiB);
+        CHECK(!data[0].uploaded() && !data[1].uploaded());
+    }
+    for (size_t i=2;i<data.size();++i) CHECK(data[i].uploaded());
+    return 0;
+}
+
 int reload_images() {
     FileTextures files;
     // An F10 that only changes menu scripts should not upload an
@@ -321,6 +367,7 @@ int main() {
     CHECK(!shared_images());
     CHECK(!independent_images(true));
     CHECK(!independent_images(false));
+    CHECK(!idle_images());
     CHECK(!reload_images());
     CHECK(!reload_meshes());
     CHECK(!shared_meshes());
