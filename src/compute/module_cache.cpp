@@ -10,7 +10,6 @@ namespace ef {
 namespace fs=std::filesystem;
 namespace {
 using Digest=std::array<unsigned char,32>;
-constexpr uint64_t budget=256ull<<20;
 constexpr u32 maxBytes=8u<<20;
 constexpr u32 magic=0x31434645; // EFC1
 // The compiler and the SPIR-V postprocessing rules are part of the key.
@@ -56,37 +55,37 @@ std::vector<u32> read(const fs::path &file,const Digest &key) {
     return words;
 }
 
-void publish(const fs::path &file,const Digest &key,const std::vector<u32> &words) {
+bool publish(const fs::path &file,const Digest &key,const std::vector<u32> &words) {
     const auto n=u32(words.size()*sizeof(u32));
     const Header h{magic,build(),n,crc32c(words.data(),n),key};
     auto temp=file;
     temp+=L"."+std::to_wstring(GetCurrentProcessId())+L"."+std::to_wstring(GetCurrentThreadId())+L".tmp";
     const auto out=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
-    if (out==INVALID_HANDLE_VALUE) return;
+    if (out==INVALID_HANDLE_VALUE) return false;
     DWORD written{};
     bool ok=WriteFile(out,&h,sizeof(h),&written,nullptr) && written==sizeof(h) &&
             WriteFile(out,words.data(),n,&written,nullptr) && written==n;
-    if (!CloseHandle(out) || !ok || !MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING))
-        DeleteFileW(temp.c_str());
+    if (CloseHandle(out) && ok && MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING))
+        return true;
+    DeleteFileW(temp.c_str());
+    return false;
 }
 }
 
-void ComputeModules::open(const fs::path &base) noexcept {
+void ComputeModules::open(const fs::path &base,uint64_t budget) noexcept {
     folder.clear();
-    remaining=0;
+    used=0;
+    capacity=budget;
     if (base.empty()) return;
     try {
         auto dir=base/"ShaderCache"/"EFMR"/"Compute";
         fs::create_directories(dir);
-        uint64_t left=budget;
         for (const auto &item:fs::directory_iterator(dir)) {
-            if (!left) break;
             if (!item.is_regular_file() || item.path().extension()!=L".efspv") continue;
-            auto bytes=item.file_size();
-            left=bytes>=left?0:left-bytes;
+            const auto bytes=item.file_size();
+            used=bytes>UINT64_MAX-used?UINT64_MAX:used+bytes;
         }
         folder=std::move(dir);
-        remaining=left;
     } catch (...) { /* Caching is optional, including on read-only installations. */ }
 }
 
@@ -106,12 +105,18 @@ std::vector<u32> ComputeModules::compile(std::string_view source,std::string &er
     auto words=compile_hlsl(source,VK_SHADER_STAGE_COMPUTE_BIT,error);
     if (!file.empty() && !words.empty() && words.size()<=maxBytes/sizeof(u32)) {
         const auto bytes=sizeof(Header)+sizeof(u32)*words.size();
-        auto left=remaining.load();
-        while (left>=bytes) {
-            if (!remaining.compare_exchange_weak(left,left-bytes)) continue;
-            try {publish(file,key,words);} catch (...) {}
-            break;
-        }
+        // A version update or damaged entry must be replaceable even at
+        // capacity. Serialize only publication and charge its net growth
+        // after a successful rename. Reads and compilation remain parallel.
+        try {
+            std::lock_guard lock(writer);
+            std::error_code ec;
+            const auto size=fs::file_size(file,ec);
+            const auto previous=ec?0:std::min<uint64_t>(size,used);
+            const auto retained=used-previous;
+            if ((bytes<=previous || (bytes<=capacity && retained<=capacity-bytes)) &&
+                publish(file,key,words)) used=retained+bytes;
+        } catch (...) {}
     }
     return words;
 }

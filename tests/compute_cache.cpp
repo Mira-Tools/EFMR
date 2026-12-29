@@ -32,6 +32,14 @@ void main(){ outputData[0]=VALUE; }
     ComputeModules warm;
     warm.open(dir);
     CHECK(warm.compile(first,error)==a && warm.compile(second,error)==b && warm.take_hits()==2);
+    // The existing entries exactly fill the budget. A same-size repair
+    // still works, but a third source must not displace either of them.
+    uint64_t full=0;
+    for (const auto &f:fs::directory_iterator(cache))
+        if (f.path().extension()==".efspv") full+=f.file_size();
+    warm.open(dir,full);
+    const auto third=source(13);
+    CHECK(!warm.compile(third,error).empty() && !warm.compile(third,error).empty() && warm.take_hits()==0);
     // On-disk bytes must never substitute another program or a partial write.
     for (const auto &f:fs::directory_iterator(cache)) {
         if (f.path().extension()!=".efspv") continue;
@@ -44,6 +52,7 @@ void main(){ outputData[0]=VALUE; }
     CHECK(warm.compile(first,error)==a && warm.take_hits()==1);
     for (const auto &f:fs::directory_iterator(cache))
         if (f.path().extension()==".efspv") std::ofstream(f.path(),std::ios::binary)<<"short";
+    warm.open(dir);
     CHECK(warm.compile(second,error)==b && warm.take_hits()==0);
     CHECK(warm.compile("not a shader",error).empty());
     // A regular file cannot contain an application cache.
