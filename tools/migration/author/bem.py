@@ -1,0 +1,303 @@
+"""Project BEM resource and option identities onto verified Vulkan draws."""
+
+from .bem_source import Source, deformation, vertex_data
+from .common import check, fmt, identity, lookup, number, switch, uint
+from .mesh import indexed, sparse_target, streams, texture_dds
+
+
+def all_of(values):
+    return "(" + "&&".join(values) + ")" if values else "1"
+
+
+class BemPackage(Source):
+    kind = "BEM1"
+
+    def __init__(self, path):
+        super().__init__(path)
+        m, target = self.manifest, self.manifest["target"]
+        self.package = identity(m["package_id"])
+        check(m["schema"] == 1 and target["platform"] == "windows-x64", "expected BEM v1 Windows target")
+        self.parts = target["components"]
+        check(1 <= len(self.parts) <= 64, "invalid BEM component count")
+        resources = {identity(r["id"]): r for r in target.get("resources", [])}
+        self.targets = {}
+        self.options = {}
+        self.parameters = {}
+        self.dynamic = {}
+        self.material_drivers = {}
+        self.rules = {}
+        self.slots = {identity(s["id"]): s["candidates"] for s in m.get("texture_slots", [])}
+        for i, c in enumerate(self.parts):
+            check(c["id"] == i and uint(c["original_index_count"], minimum=3) % 3 == 0,
+                  "invalid BEM component id or index count")
+            if resources:
+                r = resources[c["resource"]]
+                if "windows-x64" not in r["platforms"]:
+                    continue
+                resource = r["name"]
+            else:
+                resource = target["world_resource"]
+            self.targets[str(i)] = {"name": c["mesh_name"], "count": c["original_index_count"],
+                                    "resource": resource, "kind": c.get("renderer_kind", "skinned"),
+                                    "source_bones": c.get("bone_names", []), "materials": c["materials"]}
+
+    def component(self, index):
+        return lookup(self.parts, index)
+
+    def inspect(self):
+        result = {k: len(self.manifest.get(k, [])) for k in ("meshes", "textures", "appearances", "option_groups",
+                                                               "component_rules", "mesh_deformations", "drivers")}
+        return {**result, "minor": self.minor, "capabilities": self.manifest.get("required_capabilities", [])}
+
+    def condition(self, condition, depth=0):
+        """Return a runtime expression and its value for the declared defaults."""
+        if type(condition) is bool:
+            return str(int(condition)), condition
+        check(depth < 16 and isinstance(condition, dict) and len(condition) == 1, "invalid BEM condition")
+        op, args = next(iter(condition.items()))
+        if op == "eq":
+            group, choice = args
+            variable, choices, start, available, initial = self.options[group]
+            selected = choices.index(choice)
+            return f"({available} && {variable}=={selected})", initial and start == selected
+        if op == "not":
+            expr, result = self.condition(args, depth + 1)
+            return f"!({expr})", not result
+        check(op in ("all", "any") and 1 <= len(args) <= 32, "invalid BEM condition operator")
+        values = [self.condition(arg, depth + 1) for arg in args]
+        join = "&&" if op == "all" else "||"
+        return "(" + join.join(v for v, _ in values) + ")", (all if op == "all" else any)(ok for _, ok in values)
+
+    def prepare(self, script):
+        m = self.manifest
+        required = set(m["required_capabilities"])
+        known = {"native-materials", "palette-u8", "indices-u32", "fixed-appearances", "composable-options",
+                 "keep-material-textures", "texture-slots", "resource-bone-aliases", "body-parameters",
+                 "mesh-position-deltas", "multi-resource-targets", "static-meshes", "dynamic-drivers-v1",
+                 "material-overrides-v1", "material-render-state-v1", "root-offset-v1"}
+        check({"native-materials", "palette-u8", "indices-u32"} <= required, "missing BEM base capabilities")
+        check(not required - known, f"unsupported BEM capabilities: {sorted(required - known)}")
+        if m.get("root_offset"):
+            script.issue("root offset needs a verified game-space transform")
+        if m.get("ui") is not None:
+            script.issue("embedded Web UI not executed")
+        groups = m.get("option_groups", [])
+        if "appearances" in m:
+            check(not groups and "component_rules" not in m, "mixed BEM option formats")
+            groups = [{"id": "appearance", "default": m["default_appearance_id"], "choices": m["appearances"]}]
+            for appearance in m["appearances"]:
+                components = appearance["components"]
+                check(sorted(c["target"] for c in components) == list(range(len(self.parts))), "incomplete appearance")
+                for candidate in components:
+                    self.rules.setdefault(candidate["target"], []).append(
+                        {**candidate, "when": {"eq": ["appearance", appearance["id"]]}})
+        else:
+            for rule in m["component_rules"]:
+                index = uint(rule["target"], len(self.parts) - 1)
+                check(index not in self.rules and rule["candidates"], "invalid BEM component rule")
+                self.rules[index] = rule["candidates"]
+        check(len(groups) <= 64 and len(self.rules) == len(self.parts), "incomplete BEM component coverage")
+        for group in groups:
+            name = identity(group["id"])
+            choices = [identity(t["id"]) for t in group["choices"]]
+            check(choices and len(set(choices)) == len(choices), "invalid BEM choices")
+            when, initial = self.condition(group.get("available_when", True))
+            start = choices.index(group["default"])
+            variable = script.parameter(name, start, True, group.get("name", name), 0, len(choices)-1, True, choices)
+            enabled = script.name("$available")
+            script.present.append(f"{enabled}={when}")
+            self.options[name] = variable, choices, start, enabled, initial
+        constraints = [self.condition(t) for t in m.get("selection_constraints", [])]
+        check(all(initial for _, initial in constraints), "invalid BEM default selection")
+        self.valid = all_of([expr for expr, _ in constraints])
+        if constraints:
+            script.issue("invalid selections keep the game draw; the native menu does not pre-filter illegal choices")
+        for param in m.get("parameters", []):
+            name = identity(param["id"])
+            low, high, neutral, start, step = [uint(param[k], 1000) for k in ("min", "max", "neutral", "default", "step")]
+            check(step and low < high and all(low <= t <= high and (t - low) % step == 0 for t in (neutral, start, high)),
+                  "invalid BEM parameter bounds")
+            manual = script.parameter(name, start, True, param.get("name", name), low, high)
+            when, _ = self.condition(param.get("available_when", True))
+            effective = script.name("$tick")
+            self.parameters[name] = (effective, param, manual, when)
+        self.drivers(script)
+        for name, (effective, p, manual, when) in self.parameters.items():
+            lo, hi, step = p["min"], p["max"], p["step"]
+            script.present += [f"if {when}",
+                               f"{effective}=clamp({lo}+round(({manual}-{lo})/{step})*{step},{lo},{hi})"]
+            if name in self.dynamic:
+                active, wave, a, b = self.dynamic[name]
+                script.present += [f"if {active}", f"{effective}={lo}+({hi}-{lo})*({a}+({b}-{a})*{wave})", "endif"]
+            script.present += ["else", f"{effective}={p['neutral']}", "endif"]
+        # Re-evaluate option and slider values after a key or menu edit.
+        if script.present:
+            script.section("CommandListInputs", script.present)
+            script.present = ["run=CommandListInputs", "post run=CommandListInputs"]
+
+    def drivers(self, script):
+        for controller in self.manifest.get("drivers", []):
+            name = identity(controller["id"])
+            mode = controller.get("playback", "loop")
+            wave = controller["waveform"]
+            check(mode in ("loop", "once") and wave in ("pingpong", "sine", "sawtooth", "step", "jitter"),
+                  "unknown BEM driver waveform or playback")
+            enabled, weight = script.name("$active"), script.name("$wave")
+            script.features.update(("animation", "animation-drivers"))
+            script.section(script.name("NativeAnimationDriver"), [
+                f"name={name}", f"waveform={wave}", f"playback={mode}", f"active={enabled}", f"value={weight}",
+                f"base_frequency={fmt(number(controller['base_frequency'],0,10))}",
+                f"speed_multiplier={fmt(number(controller.get('speed_multiplier',1),0,10))}",
+                f"default_playing={int(switch(controller.get('default_playing', False)))}"])
+            if "sound" in controller:
+                script.issue(f"{name} has a separate sound binding")
+            for item in controller["bindings"]:
+                if item.get("type") == "material_float":
+                    owner = self.component(item["component"])
+                    lookup(owner["materials"], item["material_slot"])
+                    key = (owner["id"], item["material_slot"])
+                    lo, hi = [number(x, -128, 128) for x in item.get("range", [0, 1])]
+                    check(lo <= hi, "invalid BEM material range")
+                    values = self.material_drivers.setdefault(key, {})
+                    check(item["property"] not in values, "duplicate BEM material driver")
+                    values[item["property"]] = (enabled, weight, fmt(lo), fmt(hi))
+                    continue
+                if item.get("type", "morph_parameter") not in ("morph_parameter", "blend_shape"):
+                    script.issue(f"{name} needs an explicit keyword mapping")
+                    continue
+                channel = item["target"]
+                check(channel in self.parameters and channel not in self.dynamic, "ambiguous BEM morph driver")
+                lo, hi = [number(x, 0, 1) for x in item.get("range", [0, 1])]
+                check(lo <= hi, "invalid BEM driver range")
+                self.dynamic[channel] = (enabled, weight, fmt(lo), fmt(hi))
+
+    def shape_inputs(self, script, mesh_index, base, vertices):
+        inputs = []
+        used = set()
+        for channel in self.manifest.get("mesh_deformations", []):
+            if channel["mesh"] != mesh_index:
+                continue
+            name = channel["parameter"]
+            check(name not in used, "duplicate BEM deformation")
+            used.add(name)
+            source, param, _, _ = self.parameters[name]
+            points = channel["frames"]
+            check(2 <= len(points) <= 64 and points[0]["value"] == param["min"] and points[-1]["value"] == param["max"],
+                  "incomplete BEM deformation interval")
+            curve = [f"source={source}"]
+            previous = -1
+            neutral = False
+            for frame in points:
+                tick = uint(frame["value"], 1000)
+                check(previous < tick and (tick - param["min"]) % param["step"] == 0, "misaligned deformation frame")
+                previous = tick
+                if tick == param["neutral"]:
+                    check(frame.get("neutral") is True and "payload" not in frame, "invalid neutral frame")
+                    neutral = True
+                    curve.append(f"frame={tick},neutral")
+                else:
+                    check(frame["encoding"] == "sparse-position-f32", "unsupported BEM shape encoding")
+                    data = deformation(self.payload(frame["payload"]), uint(frame["count"], vertices))
+                    weight = script.name("$shape")
+                    curve.append(f"frame={tick},{weight}")
+                    inputs.extend(sparse_target(script, base, data["delta"], data["id"], weight))
+            check(neutral, "missing BEM neutral frame")
+            script.features.add("animation-drivers")
+            script.section(script.name("NativeCurvePosition"), curve)
+        return inputs
+
+    def material_values(self, script, component, slot, overrides):
+        values = {k: fmt(number(x, -128, 128)) for k, x in overrides.get("floats", {}).items()}
+        if set(overrides) - {"floats"}:
+            script.issue("non-scalar BEM material properties need explicit Vulkan equivalents")
+        for prop, (enabled, wave, low, high) in self.material_drivers.get((component, slot), {}).items():
+            base = values.get(prop, low)
+            values[prop] = f"({enabled}*({low}+({high}-{low})*{wave})+(1-{enabled})*{base})"
+        return values
+
+    def textures(self, script, ids):
+        inputs = {}
+        for t in ids:
+            options = self.slots[t["slot"]] if isinstance(t, dict) else [{"texture": t}]
+            choices, name = [], None
+            for choice in options:
+                when, _ = self.condition(choice.get("when", True))
+                if choice["texture"] is None:
+                    choices.append((when, None))
+                    continue
+                tex = lookup(self.manifest["textures"], choice["texture"])
+                check(name in (None, tex["original_name"]), "texture slot changes source texture")
+                name = tex["original_name"]
+                ref = script.texture(choice["texture"], lambda: texture_dds(tex, self.payload(tex["payload"])))
+                choices.append((when, ref))
+            if name is not None:
+                check(name not in inputs, "duplicate BEM texture assignment")
+                inputs[name] = choices
+        return inputs
+
+    def emit(self, script, name, binding):
+        component = int(name)
+        target = self.component(component)
+        check(binding["resource"] == self.targets[name]["resource"] and
+              binding["count"] == target["original_index_count"], "BEM resource or index count differs")
+        candidates = self.rules[component]
+        tests = [self.condition(c.get("when", True)) for c in candidates]
+        check(sum(v for _, v in tests) == 1, "ambiguous BEM default component")
+        body = ["if " + self.valid + " && (" + "+".join(f"({expr})" for expr, _ in tests) + " == 1)"]
+        report = []
+        for candidate, (when, default) in zip(candidates, tests):
+            op = candidate["operation"]
+            report.append({"operation": op})
+            body.append(f"if {when}")
+            if op == "keep":
+                for change in candidate.get("material_overrides", []):
+                    check(len(target["materials"]) == 1 and change["material_slot"] == 0
+                          and change["material_name"] == target["materials"][0], "ambiguous keep material slot")
+                    body += ["material=clear"]
+                    properties = self.material_values(script, component, 0, {})
+                    if script.material(binding, self.textures(script, change["textures"]), body, properties)[0]:
+                        body += ["handling=skip", "draw=from_caller"]
+            elif op == "hide":
+                body.append("handling=skip")
+            else:
+                check(op == "replace", "unknown BEM component operation")
+                index = candidate["mesh"]
+                mesh = lookup(self.manifest["meshes"], index)
+                buffers = vertex_data(self, mesh, target, binding)
+                vertices, width = mesh["vertex_count"], mesh["index_size"]
+                weights = self.shape_inputs(script, index, buffers[0], vertices)
+                commands = streams(script, binding, buffers, vertices, weights)
+                draws = mesh["draws"]
+                selected = [self.condition(d.get("when", True)) for d in draws]
+                check(draws and (not default or any(initial for _, initial in selected)),
+                      "BEM default mesh has no draws")
+                body += ["if " + "||".join(f"({expr})" for expr, _ in selected), "handling=skip", *commands]
+                legacy = self.payload(mesh["indices"]) if "indices" in mesh else None
+                start = 0
+                for draw, (rule, _) in zip(draws, selected):
+                    material = self.component(draw["material_component"])
+                    check(material.get("resource") == target.get("resource")
+                          and lookup(material["materials"], draw["material_slot"]) == draw["material_name"],
+                          "BEM donor material identity differs")
+                    if material != target or draw["material_slot"]:
+                        script.issue("game shader kept for draws with a different material donor or slot")
+                    properties = self.material_values(script, draw["material_component"], draw["material_slot"],
+                                                      draw.get("material_overrides", {}))
+                    count = uint(draw["count"], 16777216, 3)
+                    body += [f"if {rule}", "material=clear"]
+                    _, alpha = script.material(binding, self.textures(script, draw.get("textures", [])), body, properties)
+                    if legacy is None:
+                        data = self.payload(draw["indices"])
+                    else:
+                        check(draw["start"] == start, "non-contiguous BEM v1.0 indices")
+                        data = legacy[start * width:(start + count) * width]
+                        start += count
+                    indexed(script, data, width, count, vertices, body, alpha)
+                    body.append("endif")
+                if legacy is not None:
+                    check(start == mesh["index_count"] and len(legacy) == start * width, "invalid BEM v1.0 indices")
+                body.append("endif")
+                report[-1].update(mesh=index, vertices=vertices, draws=len(draws))
+            body.append("endif")
+        body.append("endif")
+        return body, report

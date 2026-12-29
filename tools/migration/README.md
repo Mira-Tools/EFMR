@@ -17,6 +17,23 @@ efvk-migrate $mod --state $state --undo
 
 第一条命令只预览。核对 `files` 的来源、目标和所有权，查看原报告中的 `issues`。有核验提醒时仍要检查实机表现。未声明写入动作时不生成事务记录。
 
+## EFF 与 BEM 作者包
+
+`--author inspect` 只读 EFF Format 3 的 `mod.ini` 或 BEM v1 文件。`--author convert` 根据显式映射新建 EFMR 包，不会改动原包或安装目录。源码运行时转换需要 NumPy，生成菜单需要 Pillow，含 Zstandard 资源的 BEM 需要 Python 3.14。安装命令行工具可用 `python -m pip install ".[author]"`。
+
+```powershell
+efvk-migrate .\Coat\mod.ini --author inspect > coat.json
+efvk-migrate .\Model.bem --author inspect > model.json
+```
+
+先核对 JSON 中 `bindings` 的原绘制 Hash、索引数、起点、顶点步长和骨骼顺序，移除尚未确认的目标。指定 `--catalog` 时还可以用配套的 `--skeleton` 和 `--reference` 核对实际布局及本机的绘制规则。缺少证据的目标单列在 `review`，不会因为索引数相等而自动生效。确认映射后运行以下命令。
+
+```powershell
+efvk-migrate .\Coat\mod.ini --author convert --mapping .\coat.json --output .\Trial\Mods\Coat
+```
+
+参考[支持的映射、文件和验证方式](../../docs/author-import.md)。场景与阴影探针使用模拟绘制输入，游戏内表现还需核实。
+
 ## 核对与回退
 
 - 用原报告的版本和能力在内存中重新生成完整报告和产物，核对报告字节、所有输出摘要、来源与入口映射。拒绝未解决的依赖和修改过的预览。安装前再次核对所选 Mod 的脚本、相关 Core 和形变输入。

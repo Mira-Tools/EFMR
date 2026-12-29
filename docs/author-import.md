@@ -1,0 +1,72 @@
+# Importing EFF and BEM author packages
+
+The offline importer builds an independent EFMR native package. It reads EFF Format 3 author data, BEM v1 binary containers and BEM native ZIPs. The game never runs an EFF action interpreter, Web UI, external shader source or Lua program from the input. The original package and the user's saved choices stay in place.
+
+Run the commands at the EFMR repository root. Source checkouts use `python -B -m tools.migration`. The installed command is `efvk-migrate` after installing `tools/migration[author]` with pip. Conversion uses NumPy. A native menu also uses Pillow, and Zstandard payloads need Python 3.14 or later. Use a separate output directory that does not exist.
+
+## Identify the game draws
+
+An EFF target identifies a Unity asset and a BEM target identifies a component. Neither uniquely specifies the Vulkan draw. Get an inventory first. The examples use PowerShell 7.
+
+```powershell
+python -B -m tools.migration .\Coat\mod.ini --author inspect > coat.json
+python -B -m tools.migration .\Model.bem --author inspect > model.json
+```
+
+The inventory contains source identities and a template under `bindings`. Complete each entry you wish to replace and remove the others. Omitting a binding retains the original draw. The following example uses fictitious identifiers.
+
+```json
+{
+  "name": "S_actor_example_cloth_01_lod0",
+  "path": "assets/example/coat.fbx",
+  "geometry_sha256": "<keep the digest from inspect>",
+  "hash": "1234abcd",
+  "count": 300,
+  "first": 0,
+  "strides": [16, 8, 12],
+  "bones": ["Root/Spine", "Root/Spine/Arm"],
+  "textures": {"_EmissionMap": "glow"},
+  "parameters": {"_EmissionStrength": "intensity"}
+}
+```
+
+- Keep the outer package ID, format, source digest and each selected target identity. The outer EFF digest identifies its INI. Per-binding geometry digests pin the editable snapshots. The BEM digest covers the complete file.
+- `hash`, `count` and `first` describe the original draw's IB region. Use [draw analysis](draw-analysis.md) to check the active game version. Enter the exact target strides in binding order. Draws with the same hash, count and first index cannot be assigned twice.
+- EFF uses the target path and full bone paths in palette order. BEM uses the resource identifier and its exact bone names. A separate `bone_aliases` object maps an exact source path or name to an exact target entry. Supply it only when the inverse binds and mesh spaces agree. Missing or ambiguous mappings fail the conversion.
+- EFF stream 0 supports XYZ, XYZ with a packed normal/tangent frame, and 40-byte float frames. Stream 1 defaults to concatenated float UVs and vertex colour. For a packed layout provide `attributes` in BEM catalog order as `[Unity semantic, Unity format, dimension, stream]`. Supported UV and colour formats are Float32, Float16, UNorm8, SNorm8, UNorm16 and SNorm16. Stream 2 can be absent on static meshes, rigid at 4 bytes, normalized at 12 bytes or float at 32 bytes. Shape targets require 16-byte positions.
+- BEM preserves position and UV bytes and remaps the skinning palette. Static meshes use their supplied vertex streams. The target attributes, when supplied, must agree with the source declaration. EFF morphs and BEM displacement frames use `shape.sparse` with compact target positions and a 32-bit map.
+- EFF defaults map `_BaseMap`, `_BumpMap` and `_MetallicGlossMap` to diffuse, normal and lightmap. BEM maps by the original texture name. Explicit `textures` values accept `diffuse`, `lightmap`, `normal`, `glow`, `cutout`, `rain` and `discard`. Check colour space, channel meaning and UVs in the target material.
+- Map scalar `parameters` to `intensity`, `hue`, `saturation`, `value`, `mix` or `opacity`. Emission parameters need a glow texture. The EFF `material.color` binding of channel a on `_BaseColor` uses the key `_BaseColor.a`. Translucent draws currently use a single instance at first instance zero. Other batches keep the ordinary replacement mesh.
+- Set `menu_key` on the outer JSON object to a chord such as `F7` to create a paged native menu. The original program's panel layout is replaced by labelled buttons, sliders and actions. The importer keeps active character keys scoped to matched draws. Leave out the menu key to omit the panel.
+
+## Use BEM character metadata
+
+If you have the BEM tools' verified character catalog, the matching skeleton metadata and a known working EFMI or EFMR script, use them together. No game assets or third-party catalog are distributed with EFMR.
+
+```powershell
+python -B -m tools.migration .\Coat\mod.ini --author inspect --catalog .\catalog\actor.json --skeleton .\catalog\skeletons\actor.json --reference .\KnownGood > coat.json
+```
+
+The importer accepts an exact mesh and single triangle submesh, the catalog's verified original index evidence, and a matching local IB hash and count. It checks the character identity, version snapshot and layout. EFF also requires identical world and UI bone paths and compatible inverse bind poses, including those of the source snapshots. A target with absent or conflicting evidence stays in `review`. Count-only candidates appear there for investigation. Disabled script subtrees and old bridge-specific files do not supply evidence. A successful check still depends on the catalog and reference being valid for the installed game.
+
+## Convert and check
+
+```powershell
+python -B -m tools.migration .\Coat\mod.ini --author convert --mapping .\coat.json --output .\Trial\Mods\Coat
+ef_audit.exe .\Trial\Mods --material-probe
+ef_audit.exe .\Trial\Mods --shadow-probe
+ef_audit.exe .\Trial\Mods --scene-probe Coat
+```
+
+Output includes `ef-vulkan.mod`, `author.efvk`, deduplicated resources under `data` and `import-report.json`. The report lists source-to-variable and target-to-draw mappings, control numbers, included capabilities, omitted targets and outstanding issues. The namespace follows the package ID. Keep only one active conversion per ID. Upgrade by converting to a new directory. The importer does not edit an active library or merge user settings. The audit probes use simulated draw layouts. Verify actual materials, selectors and motion in the game before relying on a conversion.
+
+## Which source features transfer
+
+| Source | Supported operations | Limitations |
+|---|---|---|
+| EFF Format 3 | INI assembly, EFFMESH v6 editable geometry, DDS, skinned and static parts, visible conditions, shape weights, parameter defaults, derived values, simple press/cycle/hold keys, numeric actions, parameter-change rules and scalar sampled channels | Requires an editable snapshot. Event processing uses changes at frame boundaries in source order. Uncompressed scalar EFF_ANIMATION_SAMPLES/1 clips use native playback. Physics, game animation graphs, bone tracks, arbitrary Unity material properties, normal deltas and lower LOD substitutions need separate adaptation. |
+| BEM v1 | Fixed appearances, option groups and constraints, component keep/hide/replace, conditional draws, texture slots, static resource targets, body parameters, sparse shape frames, looping and one-shot waveforms, morph and mapped scalar material drivers | Atypical material donors retain the current shader. Unsupported target declarations fail conversion. Custom skeleton replacement, animation retargeting, Web UI, executable code, keywords, prop offsets and audio are outside the importer. |
+
+Supported BEM texture payloads are RGBA32, BC1, BC3, BC4, BC5, BC7 and R8 with data length checked across every mip. The installer and external BEM runtime remain available for features that require the original engine integration.
+
+Run `python -B tests/test_author_import.py` for generated fixtures. Set the environment variable `EFMR_AUDIT` to the local audit executable to also check the generated native entries and replacement plans through EFMR.
