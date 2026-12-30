@@ -1,4 +1,5 @@
 #include "compute/file_textures.h"
+#include "compute/image_prewarm.h"
 #include "vulkan/draw/file_meshes.h"
 #include "vulkan/frame/memory_budget.h"
 #include "vulkan/api.h"
@@ -239,6 +240,50 @@ int pressure_images() {
     return 0;
 }
 
+int prewarm_images() {
+    namespace fs=std::filesystem;
+    const auto root=fs::absolute("residency-prewarm");
+    fs::create_directories(root);
+    const auto shader=root/"first.hlsl",path=root/"next.png";
+    // One texel using the DDS header path keeps the worker test independent
+    // of machine-specific WIC codecs. The read lock cannot outlive a job.
+    std::array<u32,33> dds{};
+    dds[0]=0x20534444;dds[1]=124;dds[3]=dds[4]=1;dds[19]=dds[22]=32;dds[23]=255;dds[32]=23;
+    std::ofstream(path,std::ios::binary).write(reinterpret_cast<char *>(dds.data()),sizeof(dds));
+    const auto version=file_version(path);
+    {
+        ImagePrewarm record;
+        record.open(root);
+        record.visit(shader);
+        record.visit(path);
+        record.remember(path);
+    }
+    ImagePrewarm warm;
+    warm.open(root);
+    warm.resolve([](uint64_t) {return fs::path{};});
+    warm.visit(shader);
+    CHECK(!warm.pending(path)); // no current declaration
+    const auto start=[&] {
+        warm.reset();
+        warm.resolve([&](uint64_t key){return key==fs::hash_value(path)?path:fs::path{};});
+        warm.visit(shader);
+    };
+    start();
+    CHECK(warm.pending(path) && warm.free_slots()==1);
+    auto changed=version;
+    ++changed.usn;
+    CHECK(!warm.take(path,changed) && warm.free_slots()==2);
+    start();
+    auto image=warm.take(path,version);
+    CHECK(!warm.pending(path) && warm.free_slots()==2);
+    if (version) CHECK(image && !image->probe.stream && image->bytes==4 && image->storage[0]==23);
+    else CHECK(!image);
+    start();
+    warm.reset();
+    CHECK(!warm.pending(path) && !warm.take(path,version));
+    return 0;
+}
+
 int idle_images() {
     namespace fs=std::filesystem;
     const auto root=fs::absolute("residency-idle");
@@ -435,6 +480,7 @@ int main() {
     CHECK(!independent_images(false));
     CHECK(!transparent_images());
     CHECK(!pressure_images());
+    CHECK(!prewarm_images());
     CHECK(!idle_images());
     CHECK(!reload_images());
     CHECK(!reload_meshes());
