@@ -32,6 +32,14 @@ class ImagePrewarm {
     std::unordered_set<uint64_t> seen,queued;
     std::array<Job,2> jobs;
     size_t active{};
+    Clock::time_point firstRequest{},nextSave{};
+    std::future<bool> saving;
+    size_t submitted{};
+    bool startup=true;
+    std::vector<Pair> snapshot() const;
+    static bool publish(const Path &file,const std::vector<Pair> &records);
+    void reap();
+    void schedule(uint64_t key);
 public:
     ~ImagePrewarm();
     void open(const Path &base);
@@ -39,7 +47,7 @@ public:
     void reset();
     void expire();
     void visit(const Path &path);
-    void remember(const Path &path);
+    void remember(const Path &path,uint64_t decodeNs);
     bool pending(const Path &path) const;
     struct Reservation {
         ImagePrewarm &owner;

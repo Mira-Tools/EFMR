@@ -218,8 +218,8 @@ int transparent_images() {
 
 int pressure_images() {
     FileTextures files;
-    Data expensive,reused,a,b;
-    expensive.file="slow.png";reused.file="visible.dds";a.file="a.dds";b.file="b.dds";
+    Data expensive,medium,reused,a,b;
+    expensive.file="slow.png";medium.file="medium.png";reused.file="visible.dds";a.file="a.dds";b.file="b.dds";
     files.frame(1);
     files.add(expensive,image(),{},0,{},40'000'000);
     files.add(reused,image());
@@ -228,15 +228,21 @@ int pressure_images() {
     files.add(a,image());
     files.frame(50);
     files.add(b,image());
+    files.add(medium,image(),{},0,{},18'000'000);
     files.frame(3000);
     files.budget(1900*MiB,2000*MiB,4000*MiB);
     files.frame(3010);
     CHECK(!a.uploaded() && b.uploaded() && reused.uploaded() && expensive.uploaded());
     files.frame(3020);
     CHECK(!b.uploaded() && reused.uploaded() && expensive.uploaded());
-    files.budget(2400*MiB,2000*MiB,4000*MiB);
+    files.budget(1900*MiB,2000*MiB,4000*MiB);
     files.frame(3030);
-    CHECK(!reused.uploaded() && !expensive.uploaded() && !files.bytes);
+    CHECK(!medium.uploaded() && reused.uploaded() && expensive.uploaded());
+    files.frame(3040);
+    CHECK(!reused.uploaded() && expensive.uploaded());
+    files.budget(2400*MiB,2000*MiB,4000*MiB);
+    files.frame(3050);
+    CHECK(!expensive.uploaded() && !files.bytes);
     return 0;
 }
 
@@ -256,7 +262,7 @@ int prewarm_images() {
         record.open(root);
         record.visit(shader);
         record.visit(path);
-        record.remember(path);
+        record.remember(path,40'000'000);
     }
     ImagePrewarm warm;
     warm.open(root);

@@ -16,10 +16,11 @@ class FileTextures {
     using Stamp=std::array<unsigned char,32>;
     struct Resident {
         std::shared_ptr<Texture> texture;
-        // Set only for inexpensive uploads. A later use, including through
-        // another path, changes lastSampleMs and protects the whole image.
-        std::optional<uint64_t> uploadedMs;
-        bool single_use() const {return uploadedMs==texture->lastSampleMs;}
+        // A later use, including through another path, changes lastSampleMs
+        // and protects the whole image from idle retirement.
+        uint64_t uploadedMs,uploadNs;
+        bool inexpensive() const {return uploadNs<=12'000'000;}
+        bool single_use() const {return inexpensive() && uploadedMs==texture->lastSampleMs;}
     };
     struct Entry {
         std::shared_ptr<Resident> resident;
@@ -131,8 +132,7 @@ public:
     bool remember_transparent(Bytes encoded,const ImagePixels &pixels,const unsigned char *rgba);
     void add(Data &d,const std::shared_ptr<Texture> &t,FileVersion version={},u32 limit=0,
              std::optional<Stamp> stamp={},uint64_t uploadNs=0) {
-        const auto first=uploadNs<=12'000'000?std::optional(now):std::nullopt;
-        if (!insert(d,limit,{std::make_shared<Resident>(t,first),generation,version,stamp})) return;
+        if (!insert(d,limit,{std::make_shared<Resident>(t,now,uploadNs),generation,version,stamp})) return;
         bytes+=t->allocation;
         peak=std::max(peak,bytes);
     }
@@ -184,10 +184,13 @@ public:
             if (t.use_count()==1 && now-t->lastSampleMs>=(idle?inactiveMs:2000)) cold.push_back(it);
         }
         std::sort(cold.begin(),cold.end(),[](auto a,auto b) {
-            // Reclaim one-shot, inexpensive layers before a reusable map
-            // or a slow first decode. Within each class use oldest first.
+            // Group measured reload costs in 8 ms buckets. Repeated maps
+            // get a 32 ms allowance so a burst of cheap reuploads does not
+            // stall a return visit. Within a class use the oldest first.
             auto rank=[](const Resident &r) {
-                return std::tuple{!r.uploadedMs,!r.single_use(),r.texture->lastSampleMs};
+                const auto cost=r.inexpensive()?0:r.uploadNs/8'000'000;
+                const auto repeated=r.uploadedMs!=r.texture->lastSampleMs;
+                return std::tuple{cost+(repeated?4:0),!r.single_use(),r.texture->lastSampleMs};
             };
             return rank(*a->second.resident)>rank(*b->second.resident);
         });

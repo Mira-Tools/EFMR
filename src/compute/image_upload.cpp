@@ -38,7 +38,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     }
     if (fromGame && !data->gamePixels(&pixels)) return {};
     bool transparent=false;
-    uint64_t decodeNs{};
+    uint64_t decodeNs{},warmWait{};
     if (fromFile) {
         const auto decoding=Clock::now();
         Bytes encoded;
@@ -50,7 +50,8 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
             warm=imageHints.take(data->file,probe.version);
             if (warm) {
                 ++stats.warmImages;
-                stats.warmWaitNs+=elapsed(decoding);
+                warmWait=elapsed(decoding);
+                stats.warmWaitNs+=warmWait;
                 probe.workerNs=warm->probe.workerNs;
                 decoded=warm.get();
             }
@@ -171,10 +172,10 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     ++stats.images;
     if (transparent) ++stats.transparentClears;
     if (fromFile && !write && !fromGame) {
-        files.add(*data,t,probe.version,limit,probe.stamp,probe.workerNs+elapsed(started));
+        files.add(*data,t,probe.version,limit,probe.stamp,probe.workerNs+elapsed(started)-warmWait);
         if (!limit && probe.version && std::max(decodeNs,probe.workerNs)>=10'000'000 &&
             t->mips==1 && size_t(t->width)*t->height<=4096ull*4096 && data->file.extension()==L".png")
-            imageHints.remember(data->file);
+            imageHints.remember(data->file,std::max(decodeNs,probe.workerNs));
     } else {
         data->fileTexture.reset();
         data->texture=t;

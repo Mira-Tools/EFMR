@@ -55,7 +55,15 @@ Use `python -B tools/entry_parts.py Menu.efvk preview` to partition a file witho
 
 Immutable textures can share one GPU allocation across hard links and byte-identical copies. The runtime checks file identity first. For independent files up to 512 MiB it samples short windows and compares every byte of a candidate against a verified source. On volumes without a change journal it uses a full SHA-256 digest. This work happens on a cache miss. Explicit colour formats and reduced mip chains keep separate entries. After F10 each path must pass its own validity check. A shader write gets a private texture.
 
-When the file cache exceeds 512 MiB, the runtime can release a large, inexpensive image that has been idle for three minutes and was only used in its upload frame. It checks at most one path per frame and keeps images below 8 MiB, uploads that took over 12 ms, pending GPU references and files it cannot reopen at the same version. Reusing a released image requires a fresh upload at the original quality. Under memory pressure the existing budget policy takes precedence.
+The runtime learns which shader and image requests preceded a slow PNG upload. It stores up to 1,024 pairs of path hashes in `ShaderCache/EFMR/ImageHints.bin`. A later launch resolves these hints only against current script declarations. F10 discards outstanding predictions and resolves the hints again. Each background result must match the locked source's file identity and journal change number. A missing or stale prediction falls back to ordinary loading in the same draw.
+
+Material merges and predictions share two background decode slots of up to 64 MiB each. A PNG that took at least 75 ms to decode within two seconds of the first request can use one slot at startup. Unused predictions expire after two seconds and are collected at the next budget check. Vulkan allocation, upload and binding retain their original order.
+
+For writable targets initialized from PNG files of up to 64 KiB, the first decode checks every RGBA byte of eligible single-level images. A completely zero image can use a Vulkan zero clear on a fresh private target. Reuse requires a byte-for-byte match of the encoded file, including its colour metadata.
+
+When the file cache exceeds 512 MiB, the runtime can release a large, inexpensive image that has been idle for three minutes and was only used in its upload frame. It checks at most one path per frame and keeps images below 8 MiB, uploads that took over 12 ms, pending GPU references and files it cannot reopen at the same version. Reusing a released image requires a fresh upload at the original quality.
+
+Under memory pressure, unpinned images become eligible after two seconds of inactivity. The runtime prefers inexpensive one-use images, then ranks slower images by measured upload cost. Images used across frames get a 32 ms allowance in that ranking to limit bursts of reuploads on a return visit. The runtime normally releases one image per frame. A deficit above 512 MiB, an exhausted driver budget or a device without a budget estimate allows up to four releases per frame.
 
 Inside an `.efvk` draw callback, stage the textures for one material and apply them together.
 
