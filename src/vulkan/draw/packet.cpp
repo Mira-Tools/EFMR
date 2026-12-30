@@ -264,12 +264,38 @@ namespace {
 struct Retained {
     bool pipeline{},sets{},vertices{},index{};
 };
-Retained unchanged(const BatchDraw &a,const BatchDraw &b) {
+struct Transition {
+    Retained skipRestore,skipBind;
+};
+Transition between(const BatchDraw &a,const BatchDraw &b) {
     if (a.pipeline!=b.pipeline || a.blendConstants || b.blendConstants) return {};
-    auto same=[](Bound x,Bound y) {return x.buffer==y.buffer && x.offset==y.offset;};
-    return {true,!a.extra && !b.extra && a.sets==b.sets,
-            std::equal(a.vb.begin(),a.vb.end(),b.vb.begin(),same) && a.stride==b.stride,
-            same(a.ib,b.ib) && a.type==b.type};
+    // If the following packet overwrites every touched slot it can bind
+    // its new offsets directly. Only *identical* state skips that bind.
+    Retained covered{true},same{true};
+    if (!a.extra && !b.extra && a.sets.size()==b.sets.size()) {
+        covered.sets=same.sets=true;
+        for (size_t i=0;i<a.sets.size();++i) {
+            const auto &x=a.sets[i],&y=b.sets[i];
+            if (x.slot!=y.slot || x.original!=y.original) {
+                covered.sets=same.sets=false;
+                break;
+            }
+            if (x.replacement!=y.replacement || x.offsets!=y.offsets) same.sets=false;
+        }
+    }
+    covered.vertices=same.vertices=true;
+    for (size_t i=0;i<a.vb.size();++i) {
+        const auto x=a.vb[i],y=b.vb[i];
+        if (!x.buffer && !y.buffer) continue;
+        if (!x.buffer || !y.buffer || bool(a.stride[i])!=bool(b.stride[i])) {
+            covered.vertices=same.vertices=false;
+            break;
+        }
+        if (x.buffer!=y.buffer || x.offset!=y.offset || a.stride[i]!=b.stride[i]) same.vertices=false;
+    }
+    covered.index=a.ib.buffer && b.ib.buffer;
+    same.index=covered.index && a.ib.buffer==b.ib.buffer && a.ib.offset==b.ib.offset && a.type==b.type;
+    return {covered,same};
 }
 
 void record(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipeline &layout,
@@ -303,9 +329,9 @@ void record_packet(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipel
 void record_packets(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipeline &layout,std::span<const BatchDraw> draws) {
     Retained before;
     for (size_t i=0;i<draws.size();++i) {
-        const auto after=i+1<draws.size()?unchanged(draws[i],draws[i+1]):Retained{};
-        record(cmd,s,layout,draws[i],before,after);
-        before=after;
+        const auto change=i+1<draws.size()?between(draws[i],draws[i+1]):Transition{};
+        record(cmd,s,layout,draws[i],before,change.skipRestore);
+        before=change.skipBind;
     }
 }
 } // namespace ef::vk

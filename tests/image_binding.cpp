@@ -122,10 +122,12 @@ int packet_sequence() {
         VkIndexType type{};
         u32 dynamic{};
         float blend{};
+        VkDeviceSize vbSize{};
         bool operator==(const State &) const=default;
     };
     static State state;
     static u32 binds;
+    static std::vector<VkDescriptorSet> extra;
     static std::vector<std::pair<u32,State>> trace;
     CommandState game;
     GraphicsPipeline layout;
@@ -134,21 +136,23 @@ int packet_sequence() {
     game.sets[0].set=handle<VkDescriptorSet>(2);
     game.sets[0].offsets={100};
     game.vb[0]={handle<VkBuffer>(3),12};
-    game.strides[0]=12;
+    game.strides[0]=12;game.sized[0]=true;game.sizes[0]=512;
     game.ib={handle<VkBuffer>(4),2};
     game.indexSize=256;
     game.type=VK_INDEX_TYPE_UINT16;
     game.blendConstants=std::array<float,4>{1};
     layout.dynamicBlend=true;
     const State original{game.pipeline,game.vb[0].buffer,game.ib.buffer,game.sets[0].set,
-                         12,12,2,256,game.type,100,1};
+                         12,12,2,256,game.type,100,1,512};
     api.CmdBindPipeline=[](VkCommandBuffer,VkPipelineBindPoint,VkPipeline p) {state.pipeline=p;++binds;};
     api.CmdBindDescriptorSets=[](VkCommandBuffer,VkPipelineBindPoint,VkPipelineLayout,u32,u32,
                                  const VkDescriptorSet *sets,u32,const u32 *offsets) {
+        if (!offsets) {extra.push_back(*sets);++binds;return;}
         state.set=*sets;state.dynamic=*offsets;++binds;
     };
     game.bindVertices2=[](VkCommandBuffer,u32,u32,const VkBuffer *v,const VkDeviceSize *offsets,
-                          const VkDeviceSize *,const VkDeviceSize *strides) {
+                          const VkDeviceSize *sizes,const VkDeviceSize *strides) {
+        state.vbSize=sizes?*sizes:0;
         state.vertex=*v;state.vbOffset=*offsets;state.stride=*strides;++binds;
     };
     game.bindIndex2=[](VkCommandBuffer,VkBuffer b,VkDeviceSize offset,VkDeviceSize size,VkIndexType t) {
@@ -175,16 +179,19 @@ int packet_sequence() {
     auto compare=[&](bool identical) {
         state=original;
         trace.clear();
+        extra.clear();
         binds=0;
         for (const auto &d:batch) record_packet(cmd,game,layout,d);
         CHECK(state==original && trace.size()==batch.size());
         const auto ref=trace;
+        const auto extraRef=extra;
         const auto separate=binds;
         trace.clear();
+        extra.clear();
         binds=0;
         record_packets(cmd,game,layout,{});
         record_packets(cmd,game,layout,batch);
-        CHECK(state==original && trace==ref);
+        CHECK(state==original && trace==ref && extraRef==extra);
         CHECK(identical?(separate==64 && binds==8):binds<separate);
         return 0;
     };
@@ -197,6 +204,21 @@ int packet_sequence() {
     batch[6].blendConstants=std::array<float,4>{0.5f};
     batch[7].pipeline=handle<VkPipeline>(15);
     CHECK(!compare(false));
+    batch[1].extra=handle<VkDescriptorSet>(27);
+    batch[2].extra=handle<VkDescriptorSet>(28);
+    batch[3].vb[0]={};batch[3].stride[0]=0;
+    batch[4].sets.clear();
+    batch[5].ib={};
+    CHECK(!compare(false));
+    for (auto &draw:batch) {
+        draw=batch.front();
+        draw.vb[0].offset+=++sequence;
+        draw.sets[0].offsets[0]+=sequence;
+        draw.ib.offset+=sequence;
+    }
+    CHECK(!compare(false));
+    // Only the changing VB, IB and descriptor offsets need new binds.
+    CHECK(binds==8+3*(batch.size()-1));
     return 0;
 }
 

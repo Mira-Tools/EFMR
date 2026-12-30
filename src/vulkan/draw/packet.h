@@ -31,7 +31,6 @@ struct BatchDraw {
         u32 slot;
         VkDescriptorSet original,replacement;
         std::vector<u32> offsets;
-        bool operator==(const Set &) const=default;
     };
     std::pmr::vector<Set> sets;
     Bound indirect{};
