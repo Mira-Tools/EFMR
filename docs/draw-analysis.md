@@ -317,9 +317,11 @@ ef_audit.exe <Mods> --scene-probe --steady=240 <folder1> <folder2>
 ef_audit.exe <Mods> --scene-probe --indirect --steady=240 <folder1> <folder2>
 ef_audit.exe <Mods> --scene-probe --vertices --steady=240 <folder1>
 ef_audit.exe <Mods> --scene-probe --motion=96 <folder1> <folder2>
-ef_audit.exe <Mods> --cache-probe <cache-root> --timings --motion=960 <folder1> <folder2>
+ef_audit.exe <Mods> --cache-probe <cache-root> --startup --timings --motion=960 <folder1> <folder2>
 ef_audit.exe <Mods> --text-probe
 ```
+
+Use `--startup` to run the same optional wardrobe preparation as a game device with a private compute queue and at least 12 GiB of local memory. The tool reports its cost separately and skips this step on F10, matching the runtime.
 
 Add `--timings` to retain each step's elapsed nanoseconds, printed after each pass. The first `warm` samples include first visits and scene transitions. The remaining samples cover the requested steady or motion workload. `slowest1MeanMs` is the mean processing time of the slowest 1% of those remaining steps. These timings exclude game rendering and presentation. They cannot measure in-game Low FPS. A cache probe resolves image hints through the same active declarations as the runtime. Use a separate cache root for each build.
 

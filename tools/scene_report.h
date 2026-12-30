@@ -3,6 +3,7 @@
 #include "reload_report.h"
 #include "scene_inputs.h"
 #include "scene_motion.h"
+#include "script/setup.h"
 
 namespace ef::audit {
 struct SceneResult {
@@ -127,12 +128,17 @@ inline SceneResult scene_step(Scripts &scripts,const std::vector<SceneGroup> &gr
 // persistence target. Compare packets, not the driver's timing or object IDs.
 inline int scene_report(const std::filesystem::path &mods,Kernels &kernels,std::span<wchar_t *> paths) {
     u32 steady=0;
-    bool indirect=false,moving=false,every=false,timings=false;
+    bool indirect=false,moving=false,every=false,timings=false,startup=false;
     u32 vertices=0;
     while (!paths.empty()) {
         const std::wstring_view option=paths.front();
         if ((option==L"--vertices" || option==L"--vertices=16" || option==L"--vertices=24" || option==L"--vertices=40") && !vertices) {
             vertices=option.ends_with(L"40")?40:option.ends_with(L"24")?24:16;
+            paths=paths.subspan(1);
+            continue;
+        }
+        if (option==L"--startup" && !startup) {
+            startup=true;
             paths=paths.subspan(1);
             continue;
         }
@@ -174,6 +180,13 @@ inline int scene_report(const std::filesystem::path &mods,Kernels &kernels,std::
     scripts.load(mods);
     auto resolveImage=[&](uint64_t key) {return scripts.image_hint(key);};
     kernels.prewarm(scripts.compute_files(),resolveImage);
+    if (startup) {
+        const auto start=std::chrono::steady_clock::now();
+        const bool prepared=ScriptSetup::prepare_cloth(scripts);
+        const auto elapsed=std::chrono::steady_clock::now()-start;
+        std::cout<<"Wardrobe startup prepared="<<prepared
+                 <<" ms="<<std::chrono::duration<double,std::milli>(elapsed).count()<<'\n';
+    }
     kernels.finish_prewarm();
     std::vector<SceneResult> baseline;
     bool ok=true;
