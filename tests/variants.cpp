@@ -1,9 +1,11 @@
 #include "vulkan/runtime_state.h"
 #include "vulkan/draw/variants.h"
 #include "vulkan/draw/variant_warmup.h"
+#include "vulkan/draw/variant_profile.h"
 #include "vulkan/draw/pipeline_snapshot.h"
 #include <semaphore>
 #include <iostream>
+#include <sstream>
 
 using namespace ef::vk;
 using ef::u32;
@@ -253,6 +255,50 @@ int main() {
         CHECK(wide_pipeline(burst[1])==handle<VkPipeline>(15));
         rt->variantWarmer.reset();
         for (auto &entry:burst) entry.release_variants(nullptr);
+        // A successfully drawn pass can be predicted even outside the
+        // rolling-palette heuristic. Changing pass state must lose the hint.
+        cache.profile=std::make_shared<VariantProfile>();
+        auto learned=seed;
+        learned.vs.moduleHash=91;
+        auto first=learned,other=learned;
+        prewarm_variants(first,false);
+        CHECK(!first.warmWide);
+        resume.release();
+        CHECK(wide_pipeline(first)==handle<VkPipeline>(15) && entered.try_acquire());
+        CHECK(cache.profile->dirty && cache.profile->history.size()==1);
+        first.release_variants(nullptr);
+        other.depthWrite=true;
+        prewarm_variants(other,false);
+        CHECK(!other.warmWide);
+        // Fill the queue behind two blocked workers. A learned request
+        // should run first without sacrificing the exact fallback recipe.
+        std::vector<GraphicsPipeline> blocked(50,seed);
+        prewarm_variants(blocked[0]);
+        CHECK(entered.try_acquire_for(std::chrono::seconds(5)));
+        for (size_t i=1;i<5;++i) prewarm_variants(blocked[i]);
+        CHECK(entered.try_acquire_for(std::chrono::seconds(5)));
+        for (size_t i=5;i<blocked.size();++i) prewarm_variants(blocked[i]);
+        auto overflow=seed;
+        prewarm_variants(overflow);
+        CHECK(!overflow.warmWide && m.warmQueueFull==1);
+        prewarm_variants(learned,false);
+        CHECK(learned.warmWide && cache.profile->window.learned==1);
+        auto late=m.warmLate;
+        CHECK(!take_warmed(blocked.back().warmWide) && m.warmLate==late+1);
+        for (size_t i=2;i+1<blocked.size();++i) CHECK(!take_warmed(blocked[i].warmWide));
+        resume.release();
+        CHECK(entered.try_acquire_for(std::chrono::seconds(5)));
+        resume.release(2);
+        const auto syncBefore=m.variantCost.ns;
+        CHECK(wide_pipeline(learned)==handle<VkPipeline>(15) && m.variantCost.ns==syncBefore);
+        rt->variantWarmer.reset();
+        CHECK(cache.profile->window.ready+cache.profile->window.waited==1 && !invalid);
+        std::ostringstream report;
+        cache.report(report);
+        CHECK(report.str().find("variant demand learned=1")!=std::string::npos);
+        CHECK(report.str().find("background=3")!=std::string::npos);
+        CHECK(!cache.profile->window.sync && !cache.profile->background.built);
+        learned.release_variants(nullptr);
         cache.handle=nullptr;
     }
     auto &time=rt->metrics.currentPipelines;

@@ -8,6 +8,7 @@
 namespace ef::vk {
 struct DescriptorState;
 struct PipelineExport;
+struct VariantProfile;
 // Only the runtime-owned handle is persisted. The driver synchronizes
 // cache access between pipeline creation threads.
 struct GraphicsCache {
@@ -20,11 +21,13 @@ struct GraphicsCache {
     bool used{};
     uint64_t nextExport{};
     std::shared_ptr<PipelineExport> pending;
+    std::shared_ptr<VariantProfile> profile;
 
     void start(VkDevice device,PFN_vkGetDeviceProcAddr get,const VkPhysicalDeviceProperties &properties,
                const std::filesystem::path &base,std::ostream &log);
     void close(VkDevice device,std::ostream &log);
     void checkpoint(VkDevice device,std::ostream &log,uint64_t nowMs);
+    void report(std::ostream &log);
     VkPipelineCache edited(VkPipelineCache supplied,std::span<const VkGraphicsPipelineCreateInfo> batch,
                            const DescriptorState &shaders) const;
     void recorded(VkPipelineCache cache) {if (cache && cache==handle) used=true;}

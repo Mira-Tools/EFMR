@@ -19,6 +19,22 @@ VkShaderModule variant_module(std::span<const u32> words) {
     return out;
 }
 
+// A worker supplies its own fade analysis. The draw path retains the result
+// on the shader. Neither path mutates the original module or rain analysis.
+Patched native_fragment(const GraphicsShader &shader,u32 set,FragmentMode mode,bool rain,bool noFade,
+                        std::optional<u32> &fadeOperand,std::string &error) {
+    if (rain && !shader.rain) return {};
+    const auto sample=rain?&*shader.rain:nullptr;
+    if (!noFade) return material_fragment(shader.original,set,mode,error,sample);
+    if (!fadeOperand) fadeOperand=camera_fade_operand(shader.original);
+    const auto at=*fadeOperand;
+    if (!at) return {};
+    Patched edited{shader.original,1};
+    edited.words[at]=edited.words[at+1];
+    if (mode==FragmentMode::NoFade) return validate_fragment(shader.original,std::move(edited),error);
+    return material_fragment(edited.words,set,mode,error,sample);
+}
+
 namespace {
 std::shared_ptr<GraphicsShader> source(VkShaderModule module) {
     auto it=rt->desc.graphicsShaders.find(module);
@@ -34,20 +50,17 @@ VkShaderModule fragment_module(GraphicsShader &shader,const GraphicsPipeline &la
     std::string error;
     auto patch=[&] {
         Timing::Measure timer{layout.recipe?rt->metrics.variantPatch:rt->metrics.patchCost};
+        if (mode!=FragmentMode::Script)
+            return native_fragment(shader,set,mode,rain,noFade,shader.fadeOperand,error);
         if (noFade) {
             if (!shader.fadeOperand) shader.fadeOperand=camera_fade_operand(shader.original);
             const auto at=*shader.fadeOperand;
             if (!at) return Patched{};
             Patched edited{shader.original,1};
             edited.words[at]=edited.words[at+1];
-            if (mode==FragmentMode::NoFade) return validate_fragment(shader.original,std::move(edited),error);
-            if (mode==FragmentMode::Script)
-                return ef::patch_fragment(edited.words,layout.ps,set,rt->scripts.shader_rules(),error);
-            return material_fragment(edited.words,set,mode,error,rain?&*shader.rain:nullptr);
+            return ef::patch_fragment(edited.words,layout.ps,set,rt->scripts.shader_rules(),error);
         }
-        if (mode==FragmentMode::Script)
-            return ef::patch_fragment(shader.original,layout.ps,set,rt->scripts.shader_rules(),error);
-        return ef::material_fragment(shader.original,set,mode,error,rain?&*shader.rain:nullptr);
+        return ef::patch_fragment(shader.original,layout.ps,set,rt->scripts.shader_rules(),error);
     }();
     if (patch.words.empty()) {
         if (!error.empty() && ++rt->metrics.patchFailed<=10)
@@ -134,6 +147,9 @@ VkPipeline build_variant(GraphicsPipeline &layout,const VkGraphicsPipelineCreate
     const auto ns=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count());
     m.variantCost.ns+=ns;
     m.longestVariantNs=std::max(m.longestVariantNs,ns);
+    if (custom || !layout.recipe)
+        report_other_variant(layout,wide,rain,noFade,custom?"custom":"immediate",ns,
+                             selected && selected==rt->graphicsCache.handle);
     if (result!=VK_SUCCESS || !out) {++m.failedVariants;return nullptr;}
     rt->graphicsCache.recorded(selected);
     if (custom) ++m.customBuilt;
@@ -193,12 +209,12 @@ void plan_variants(const VkGraphicsPipelineCreateInfo &info,VkPipelineCache cach
     rt->metrics.possibleVariants+=candidates;
     layout.recipe=capture(info,layout,pass);
     if (scripts.features.cutout && layout.recipe) remember_uv_source(layout);
-    if (!candidates) return;
     if (layout.recipe) {
-        ++rt->metrics.deferred;
-        if (wide && scripts.nativeEntries) prewarm_variants(layout);
+        if (candidates) ++rt->metrics.deferred;
+        prewarm_variants(layout,wide && scripts.nativeEntries);
         return;
     }
+    if (!candidates) return;
     ++rt->metrics.immediate;
     if (wide) layout.wide=build_variant(layout,info,cache,true,nullptr,false);
     for (auto effect:effects) for (bool rain:{false,true}) if (effect->enabled[rain]) {
@@ -211,8 +227,7 @@ VkPipeline wide_pipeline(GraphicsPipeline &layout) {
     if (layout.recipe && !layout.wideTried && layout.blendOffset!=UINT32_MAX) {
         Timing::Measure timer{rt->metrics.variantFirstUse,&rt->metrics.currentPipelines.firstUse};
         layout.wideTried=true;
-        layout.wide=take_warmed(layout.warmWide);
-        if (!layout.wide) layout.wide=build_variant(layout,layout.recipe->snapshot.info,nullptr,true,nullptr,false);
+        layout.wide=demand_variant(layout,true,nullptr,false);
     }
     return layout.wide;
 }
@@ -221,9 +236,7 @@ VkPipeline effect_pipeline(GraphicsPipeline &layout,GraphicsPipeline::Variant &e
     if (layout.recipe && effect.enabled[rain] && !effect.tried[wide][rain]) {
         Timing::Measure timer{rt->metrics.variantFirstUse,&rt->metrics.currentPipelines.firstUse};
         effect.tried[wide][rain]=true;
-        auto &pipeline=effect.pipeline[wide][rain];
-        if (wide && !rain && &effect==&layout.glow) pipeline=take_warmed(layout.warmGlow);
-        if (!pipeline) pipeline=build_variant(layout,layout.recipe->snapshot.info,nullptr,wide,&effect,rain);
+        effect.pipeline[wide][rain]=demand_variant(layout,wide,&effect,rain);
     }
     return effect.get(wide,rain);
 }
@@ -239,14 +252,14 @@ VkPipeline no_fade_pipeline(GraphicsPipeline &layout,const GraphicsPipeline::Var
             Timing::Measure timer{rt->metrics.variantFirstUse,&rt->metrics.currentPipelines.firstUse};
             owner=std::make_shared<CustomPipeline>();
             owner->device=rt->device;
-            owner->pipeline=build_variant(layout,layout.recipe->snapshot.info,nullptr,wide,effect,false,true);
+            owner->pipeline=demand_variant(layout,wide,effect,false,true);
         }
         return owner->pipeline;
     }
     auto [it,created]=layout.noFade.try_emplace(std::tuple{effect?effect->mode:FragmentMode::NoFade,wide,rain});
     if (created) {
         Timing::Measure timer{rt->metrics.variantFirstUse,&rt->metrics.currentPipelines.firstUse};
-        it->second=build_variant(layout,layout.recipe->snapshot.info,nullptr,wide,effect,rain,true);
+        it->second=demand_variant(layout,wide,effect,rain,true);
     }
     return it->second;
 }

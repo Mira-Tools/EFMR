@@ -108,6 +108,7 @@ struct ComputePipeline {
     std::shared_ptr<const std::vector<u32>> words;
 };
 struct WarmVariant;
+struct WarmExtras;
 struct GraphicsPipeline {
     RestorePipeline restore;
     PassTargets targets;
@@ -138,6 +139,7 @@ struct GraphicsPipeline {
     std::vector<std::pair<VkPipeline,std::shared_ptr<CustomPipeline>>> normals,normalBlends;
     VkPipeline wide{};
     std::shared_ptr<WarmVariant> warmWide,warmGlow;
+    std::shared_ptr<WarmExtras> warmExtras;
     bool wideTried{};
     u32 blendOffset=UINT32_MAX;
     struct Variant {

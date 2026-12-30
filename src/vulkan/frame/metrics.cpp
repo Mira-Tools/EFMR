@@ -358,6 +358,7 @@ void log_frame() {
                <<" takenOver="<<std::exchange(m.warmMisses,0u)<<" failed="<<std::exchange(m.warmFailed,0u)
                <<" evicted="<<std::exchange(m.warmEvicted,0u)<<" late="<<std::exchange(m.warmLate,0u)
                <<" throttled="<<std::exchange(m.warmThrottled,0u)<<" queueFull="<<std::exchange(m.warmQueueFull,0u)<<'\n';
+    rt->graphicsCache.report(out);
     // Driver calls on game threads can overlap. These are costs observed
     // during the longest game frame, not a partition of its wall time.
     if (m.driverFrames)

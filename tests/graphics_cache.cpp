@@ -1,4 +1,5 @@
 #include "vulkan/draw/graphics_cache.h"
+#include "vulkan/draw/variant_profile.h"
 #include <windows.h>
 #include <cstring>
 #include <fstream>
@@ -139,6 +140,32 @@ int main() {
     close();
     CHECK(CloseHandle(reader));
     CHECK(read(file)==saved && log.str().find("store=unwritable")!=std::string::npos);
+    // Learned material choices are useful even when the driver payload is
+    // unchanged. An overlapping first use must survive the earlier export.
+    payload.back()=8;
+    const auto hints=file.parent_path()/"variants.bin";
+    const ef::vk::VariantFamily family{42,77,12,3,2,1};
+    begin();
+    CHECK(cache.profile && cache.profile->history.empty());
+    cache.profile->history[family][9]=113;
+    cache.profile->dirty=true;
+    cache.checkpoint(nullptr,log,1);
+    CHECK(cache.pending && !cache.profile->dirty && !cache.used);
+    cache.profile->history[family][25]=83;
+    cache.profile->dirty=true;
+    close();
+    CHECK(fs::exists(hints) && read(file)==saved);
+    begin();
+    CHECK(cache.profile->history.size()==1 && cache.profile->history.at(family)[9]==113 &&
+          cache.profile->history.at(family)[25]==83);
+    close();
+    auto damaged=read(hints);
+    damaged.back()^=1;
+    write(hints,damaged);
+    begin();
+    CHECK(cache.loadedBytes==payload.size() && cache.profile->history.empty());
+    close();
+    fs::remove(hints);
     fs::remove(file);
     fs::remove(file.parent_path());
     fs::remove(file.parent_path().parent_path());

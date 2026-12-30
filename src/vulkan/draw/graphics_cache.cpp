@@ -1,4 +1,5 @@
 #include "graphics_cache.h"
+#include "variant_profile.h"
 #include "efmi/rules.h"
 #include "vulkan/resources/descriptors.h"
 #include <windows.h>
@@ -14,6 +15,8 @@ struct PipelineExport {
     size_t bytes{};
     u32 checksum{};
     const char *status="unavailable";
+    bool driverData{},savedHints{};
+    std::vector<VariantProfile::Row> hints;
     std::jthread worker;
 };
 
@@ -22,6 +25,9 @@ namespace fs=std::filesystem;
 using Blob=std::vector<unsigned char>;
 constexpr size_t limit=192u<<20;
 constexpr u32 signature=0x31434645; // EFC1
+constexpr u32 hintSignature=0x31564645; // EFV1
+using Row=VariantProfile::Row;
+static_assert(std::is_trivially_copyable_v<Row> && sizeof(Row)==96);
 struct Stamp {
     u32 magic,driver,bytes,crc;
 };
@@ -51,7 +57,7 @@ const char *load(GraphicsCache &owner,Blob &data) {
     return "restored";
 }
 
-bool publish(const fs::path &file,const Stamp &stamp,const Blob &data) {
+bool publish(const fs::path &file,const Stamp &stamp,const void *data) {
     std::error_code ec;
     fs::create_directories(file.parent_path(),ec);
     if (ec) return false;
@@ -61,7 +67,7 @@ bool publish(const fs::path &file,const Stamp &stamp,const Blob &data) {
     if (out==INVALID_HANDLE_VALUE) return false;
     DWORD n{};
     const bool complete=WriteFile(out,&stamp,sizeof(stamp),&n,nullptr) && n==sizeof(stamp) &&
-        WriteFile(out,data.data(),stamp.bytes,&n,nullptr) && n==stamp.bytes;
+        WriteFile(out,data,stamp.bytes,&n,nullptr) && n==stamp.bytes;
     const bool closed=CloseHandle(out)!=0;
     if (complete && closed) {
         // Another process can be reading the previous complete cache.
@@ -92,8 +98,36 @@ const char *save(const GraphicsCache &owner,VkDevice device,size_t &bytes,u32 &c
     if (!matches(owner,data)) return "incomplete";
     crc=crc32c(data.data(),bytes);
     if (owner.loadedBytes==bytes && owner.checksum==crc) return "unchanged";
-    if (!publish(owner.file,{signature,owner.driver,u32(bytes),crc},data)) return "unwritable";
+    if (!publish(owner.file,{signature,owner.driver,u32(bytes),crc},data.data())) return "unwritable";
     return capped?"capped":"saved";
+}
+
+void load_hints(GraphicsCache &owner) {
+    std::ifstream file(owner.file.parent_path()/"variants.bin",std::ios::binary|std::ios::ate);
+    if (!file) return;
+    const auto size=file.tellg();
+    file.seekg(0);
+    Stamp stamp{};
+    if (!file.read(reinterpret_cast<char *>(&stamp),sizeof(stamp)) || stamp.magic!=hintSignature ||
+        stamp.driver!=owner.driver || !stamp.bytes || stamp.bytes>sizeof(Row)*VariantProfile::capacity ||
+        stamp.bytes%sizeof(Row) || stamp.bytes+sizeof(stamp)!=size_t(size)) return;
+    std::vector<Row> rows(stamp.bytes/sizeof(Row));
+    if (!file.read(reinterpret_cast<char *>(rows.data()),stamp.bytes) ||
+        crc32c(rows.data(),stamp.bytes)!=stamp.crc) return;
+    for (const auto &row:rows) owner.profile->history.emplace(row.key,row.costs);
+}
+
+std::vector<Row> snapshot(const VariantProfile &profile) {
+    std::vector<Row> rows;
+    rows.reserve(profile.history.size());
+    for (const auto &[family,costs]:profile.history) rows.push_back({family,costs});
+    return rows;
+}
+
+bool save_hints(const GraphicsCache &owner,const std::vector<Row> &rows) {
+    const auto bytes=u32(rows.size()*sizeof(Row));
+    return publish(owner.file.parent_path()/"variants.bin",
+                   {hintSignature,owner.driver,bytes,crc32c(rows.data(),bytes)},rows.data());
 }
 }
 
@@ -148,11 +182,18 @@ void GraphicsCache::start(VkDevice device,PFN_vkGetDeviceProcAddr get,const VkPh
         info.pInitialData=nullptr;
         if (create(device,&info,nullptr,&handle)!=VK_SUCCESS) handle=nullptr;
     }
-    log<<"Graphics cache load="<<(handle?status:"unavailable")<<" bytes="<<loadedBytes<<'\n';
+    if (handle) try {
+        profile=std::make_shared<VariantProfile>();
+        if (!file.empty()) load_hints(*this);
+    } catch (...) { /* Native predictions also work without history. */ }
+    log<<"Graphics cache load="<<(handle?status:"unavailable")<<" bytes="<<loadedBytes
+       <<" hintFamilies="<<(profile?profile->history.size():0)<<'\n';
 }
 
 void GraphicsCache::collect(std::ostream &log) {
     const auto &job=*pending;
+    if (!job.hints.empty() && !job.savedHints) profile->dirty=true;
+    if (!job.driverData) {pending.reset();return;}
     const auto status=std::string_view(job.status);
     if (status=="saved" || status=="capped" || status=="unchanged") {
         loadedBytes=u32(job.bytes);
@@ -170,18 +211,28 @@ void GraphicsCache::checkpoint(VkDevice device,std::ostream &log,uint64_t nowMs)
         if (!pending->complete.load()) return;
         collect(log);
     }
-    if (!used || !handle || !query || file.empty() || nowMs<nextExport) return;
-    // Bound the frequency of large driver snapshots and their file writes.
-    nextExport=nowMs+(loadedBytes>=(64u<<20)?90000:30000);
+    if (!handle || file.empty()) return;
+    const bool hints=profile && profile->dirty;
+    const bool driverData=used && query && nowMs>=nextExport;
+    if (!hints && !driverData) return;
     try {
         auto job=std::make_shared<PipelineExport>();
+        // The small hint file can advance even when the large driver cache
+        // is unchanged or throttled. Never let the worker read a live map.
+        if (hints) job->hints=snapshot(*profile);
+        job->driverData=driverData;
         job->worker=std::jthread([this,device,out=job.get()] {
             SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
-            try {out->status=save(*this,device,out->bytes,out->checksum);} catch (...) {}
+            if (!out->hints.empty()) try {out->savedHints=save_hints(*this,out->hints);} catch (...) {}
+            if (out->driverData) try {out->status=save(*this,device,out->bytes,out->checksum);} catch (...) {}
             out->complete.store(true);
         });
         pending=std::move(job);
-        used=false;
+        if (hints) profile->dirty=false;
+        if (driverData) {
+            nextExport=nowMs+(loadedBytes>=(64u<<20)?90000:30000);
+            used=false;
+        }
     } catch (...) { /* Retry on a later interval or at shutdown. */ }
 }
 
@@ -190,6 +241,9 @@ void GraphicsCache::close(VkDevice device,std::ostream &log) {
         pending->worker.join();
         collect(log);
     }
+    if (profile && profile->dirty && !file.empty()) try {
+        save_hints(*this,snapshot(*profile));
+    } catch (...) {}
     if (handle && used && query && !file.empty()) {
         size_t bytes{};
         u32 crc{};

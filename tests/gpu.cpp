@@ -902,6 +902,10 @@ ${end} = OpLabel\n
     vkFreeMemory(d,indexMemory,nullptr);
     DestroyBuffer(d,b,nullptr);
     vkFreeMemory(d,memory,nullptr);
+    ef::vk::rt->graphicsCache.report(std::cout);
+    std::cout<<"first-use ms="<<metrics.variantFirstUse.ns/1e6
+             <<" driverMs="<<metrics.variantCost.ns/1e6
+             <<" patchMs="<<metrics.variantPatch.ns/1e6<<'\n';
     DestroyDevice(d,nullptr);
     CHECK(!ef::vk::rt->graphicsCache.handle);
     if (!retain) {
