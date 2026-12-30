@@ -84,12 +84,21 @@ bool weighted_bones(Compute &cs,WeightedImport *selection) {
     // snapshot or changing the first winner. LOD can change bone ownership.
     size_t last=0;
     bool write[2]{};
-    for (size_t side=0;side<2;++side) if (base[side]>=1536) {
+    if (selection) {
+        selection->worst={};
+        if (selection->finest) return true;
+        // A lane that imports replaces every coarser winner with this
+        // LOD. Its new maximum is therefore known before any writes.
         for (const auto &target:table.targets) {
             if (target.bone>=span/3) return false;
-            if (needed(side,target)) write[side]=true;
+            for (size_t side=0;side<2;++side)
+                selection->worst[side]=std::max(selection->worst[side],selection->winners[side][target.bone]);
         }
-        if (!write[side]) continue;
+    }
+    for (size_t side=0;side<2;++side) if (base[side]>=1536) {
+        if (selection && selection->worst[side]<=selection->lod) continue;
+        write[side]=true;
+        if (selection) selection->worst[side]=selection->lod;
         last=start+(side+1)*span;
         if (last>capacity) return false;
     }
@@ -112,10 +121,10 @@ bool weighted_bones(Compute &cs,WeightedImport *selection) {
                 for (size_t k=0;k<sum.size();++k) sum[k]+=pose[term.source][k]*term.weight;
             }
             // Mesh scale affects the basis. Body scale also affects translation.
-            for (size_t k=0;k<sum.size();++k) {
-                if (k%4!=3) sum[k]*=p[3];
-                sum[k]*=body;
+            for (size_t k=0;k<sum.size();k+=4) {
+                sum[k]*=p[3]; sum[k+1]*=p[3]; sum[k+2]*=p[3];
             }
+            for (auto &v:sum) v*=body;
             const size_t dest=start+side*span+3*target.bone;
             std::memcpy(output.data()+dest*row,sum.data(),sizeof(sum));
             if (selection) selection->winners[side][target.bone]=selection->lod;

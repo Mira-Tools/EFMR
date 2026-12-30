@@ -20,6 +20,9 @@ struct WeightedImport {
     u32 lod{},written{};
     PaletteSpare &spare;
     InstanceWindow *window{};
+    // Both lanes of this exact table already have the finest possible LOD.
+    bool finest{};
+    std::array<u32,2> worst{};
 };
 bool weighted_bones(Compute &cs,WeightedImport *selection=nullptr);
 }

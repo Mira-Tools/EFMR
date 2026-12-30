@@ -50,6 +50,7 @@ bones=3
 instances=2
 mesh_scale=2
 weighted=0,0,2,2,ResourceNear
+weighted=0,2,2,2,ResourceFar
 weighted=1,1,2,2,ResourceFar
 weighted=2,1,bind
 [TextureOverridePose]
@@ -61,9 +62,13 @@ $lod=($part>0)
 $scale=0.5
 if index_count==6 && first_vertex==1
     $scale=1
+elif first_vertex==2
+    $lod=2
 endif
 skeleton=NativeSkeletonActor,$part,$lod,first_instance,1,vs-cb2,vs-t0,$scale
 $mask=skeleton.pose_mask
+$current=skeleton.current_lod
+$history=skeleton.history_lod
 vs-t0=ref skeleton.palette
 vs-cb2=ref skeleton.config
 drawindexed=6,0,0
@@ -84,9 +89,10 @@ drawindexed=6,0,0
     for (u32 i=0;i<6;++i) for (u32 j=0;j<12;++j)
         put(bones,1539*16+i*48+j*4,float(10+100*i+j));
     Input in{0xaa000001,6,0,2};
+    bool missing=false;
     in.resolve=[&](std::string_view name)->View {
         if (name=="vs-cb2") return cfg;
-        if (name=="vs-t0" && (in.first!=2 || in.sharedPoseConfigs)) return bones;
+        if (name=="vs-t0" && !missing && (in.first!=2 || in.sharedPoseConfigs)) return bones;
         return {};
     };
     auto draw=[&](u32 part,u32 slot,u32 current,u32 history) {
@@ -98,16 +104,34 @@ drawindexed=6,0,0
     auto config=[](const Output &o) {return o.draws.at(0).slots.get(DrawSlots::VertexConstants,2);};
     const auto near=draw(0,1,1536,0);
     CHECK(near.skip && !near.failed && near.draws.size()==1 && vm.value("$\\rig\\mask")==1);
+    CHECK(vm.value("$\\rig\\current")==0 && vm.value("$\\rig\\history")==-1);
     CHECK(get<u32>(config(near),80)==1551 && get<u32>(config(near),84)==0);
     constexpr u32 base=1554*16;
     CHECK(get<float>(palette(near),base)==10 && get<float>(palette(near),base+96)==85);
     CHECK(get<float>(palette(near),base+108)==44); // translation uses body scale only
     const auto far=draw(1,1,1536,1545);
     CHECK(far.skip && !far.failed && get<u32>(config(far),84)==1560);
+    CHECK(vm.value("$\\rig\\current")==1 && vm.value("$\\rig\\history")==1);
     CHECK(get<float>(palette(far),base+48)==110 && get<float>(palette(near),base+48)==0);
     CHECK(get<float>(palette(far),base+96)==85 && get<float>(palette(far),base+144+96)==310);
     const auto history=draw(0,1,0,1545);
     CHECK(!history.failed && get<float>(palette(history),base+144+96)==385 && vm.value("$\\rig\\mask")==3);
+    CHECK(vm.value("$\\rig\\current")==0 && vm.value("$\\rig\\history")==0);
+    // A complete table still checks the incoming descriptor. Reusing the
+    // palette must leave both its snapshot and the current config intact.
+    missing=true;
+    CHECK(draw(0,1,1536,1545).failed);
+    missing=false;
+    const auto reuses=vm.stats().skeletonReuses;
+    const auto repeat=draw(0,1,1536,0);
+    CHECK(!repeat.failed && vm.stats().skeletonReuses==reuses+1 && palette(repeat).data==palette(history).data);
+    CHECK(get<u32>(config(repeat),84)==0 && vm.value("$\\rig\\mask")==3);
+    // The same component at another LOD addresses different rows.
+    in.base=2;
+    const auto switched=draw(0,1,1536,1545);
+    CHECK(!switched.failed && palette(switched).data==palette(history).data);
+    CHECK(vm.value("$\\rig\\current")==1 && vm.value("$\\rig\\history")==1);
+    in.base=0;
     const auto bound=draw(2,1,1536,1545);
     CHECK(!bound.failed && palette(bound).data==palette(history).data && get<u32>(config(bound),80)==1551);
     CHECK(get<float>(palette(bound),1536*16)==0);

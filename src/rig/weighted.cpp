@@ -52,6 +52,13 @@ Selection WeightedPalette::update(const Layout &layout,const Input &in,Compute &
     if (slot.scale && slot.scale!=scale) return {Status::Fallback,"mixed-weight-scales"};
     auto all=std::span(slot.winners);
     WeightedImport selection{table,{all.first(layout.bones),all.last(layout.bones)},in.lod,0,spare,in.window};
+    // Other components can improve a shared bone, but never displace a
+    // zero LOD. A different table may target a different set of bones.
+    auto previous=slot.latest.find(in.component);
+    if (previous!=slot.latest.end()) {
+        const auto &prior=previous->second;
+        selection.finest=prior.lod==in.lod && !prior.currentLod && !prior.historyLod;
+    }
     cs.groups={u32((table.targets.size()+63)/64),1,1};
     cs.params[0]=float(table.targets.size());
     cs.params[1]=float(table.columns);
@@ -60,21 +67,16 @@ Selection WeightedPalette::update(const Layout &layout,const Input &in,Compute &
     cs.params[4]=float(span);
     cs.params[5]=scale;
     if (!weighted_bones(cs,&selection)) return {Status::Fallback,"invalid-weight-source"};
-    auto complete=[&](size_t side) {
-        u32 worst=0;
-        for (const auto &target:table.targets)
-            worst=std::max(worst,selection.winners[side][target.bone]);
-        return worst;
-    };
     result.written=selection.written;
     if (result.written) {
         slot.scale=scale;
         result.status=Status::Imported;
     }
-    result.currentLod=complete(0);
-    result.historyLod=complete(1);
+    result.currentLod=selection.worst[0];
+    result.historyLod=selection.worst[1];
     result.currentScale=result.historyScale=scale;
-    slot.latest[in.component]=result;
+    if (previous!=slot.latest.end()) previous->second=result;
+    else slot.latest.emplace(in.component,result);
     return result;
 }
 } // namespace ef::rig
