@@ -130,6 +130,36 @@ int main() {
         // The packed frame is re-encoded under a head weight: Vulkan only.
         cs.params[1]=1.2f;
         CHECK(ef::run_small(kernel,cs)==(kernel==Brow40) && *v.data->bytes==saved);
+        if (kernel==Brow40) {
+            // Reference positions from the scalar path. Exercise a full
+            // group and a partial final one, preserving all other fields.
+            cs.params[1]=1.2f;cs.params[2]=0;cs.params[3]=1;
+            cs.inputs[0]=buffer(3,16);
+            put(cs.inputs[0],0,{1,0,0,.01f});put(cs.inputs[0],1,{0,1,0,-.03f});put(cs.inputs[0],2,{0,0,1,.05f});
+            const ef::u32 flags=0;
+            std::memcpy(cs.cb[0].write().data()+76,&flags,4);
+            v=buffer(7,stride);
+            std::fill(v.data->bytes->begin(),v.data->bytes->end(),0x5a);
+            for (int i=0;i<7;++i) put(v,i,{.03f*i-.1f,-.05f,1.4f+.04f*i,7});
+            const auto input=*v.data->bytes;
+            CHECK(ef::run_small(kernel,cs));
+            constexpr Point expected[]={
+                {0.02472864836f,0.07500000298f,1.649999976f,7},
+                {0.0505798012f,0.07500000298f,1.689999938f,7},
+                {0.07867187262f,0.07500000298f,1.730000019f,7},
+                {0.111999996f,0.07500000298f,1.769999981f,7},
+                {0.146397084f,0.07500000298f,1.809999943f,7},
+                {0.1798533499f,0.07500471175f,1.850005388f,7},
+                {0.2112934589f,0.07515414059f,1.891435862f,7},
+            };
+            for (int i=0;i<7;++i) {
+                CHECK(get(v,i)==expected[i]);
+                CHECK(!std::memcmp(v.read().data()+stride*i+12,input.data()+stride*i+12,stride-12));
+            }
+            saved=*v.data->bytes;
+            put(cs.inputs[0],0,{0,0,0,0});
+            CHECK(ef::run_small(kernel,cs) && *v.data->bytes==saved);
+        }
         cs.params[1]=0;
         const ef::u32 outside[3]{0,1,3};
         std::memcpy(cs.inputs[3].write().data(),outside,12);
