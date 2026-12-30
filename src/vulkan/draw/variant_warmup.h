@@ -3,6 +3,7 @@
 
 namespace ef::vk {
 void prewarm_variants(GraphicsPipeline &layout,bool speculate=true) noexcept;
+void forget_warmed_scripts(GraphicsPipeline &layout);
 VkPipeline take_warmed(std::shared_ptr<WarmVariant> &pending);
 VkPipeline demand_variant(GraphicsPipeline &layout,bool wide,const GraphicsPipeline::Variant *effect,
                           bool rain,bool noFade=false);

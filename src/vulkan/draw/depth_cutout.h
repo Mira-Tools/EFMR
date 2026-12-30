@@ -1,8 +1,15 @@
 #pragma once
-namespace ef {struct Packet;}
+#include <cstdint>
+#include <vector>
+namespace ef {struct Packet;struct Interface;}
 namespace ef::vk {
 struct GraphicsPipeline;
 struct BatchDraw;
+struct PipelineRecipe;
+struct DepthProgram {
+    std::vector<uint32_t> vertex,fragment;
+};
+DepthProgram depth_program(const PipelineRecipe &recipe,const Interface &vs,uint32_t extras,bool forward);
 void remember_uv_source(const GraphicsPipeline &layout);
 void forget_uv_source(const GraphicsPipeline &layout);
 void prepare_depth_cutout(GraphicsPipeline &layout,bool forward=false);

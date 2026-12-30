@@ -1,4 +1,5 @@
 #include "variants.h"
+#include "variant_warmup.h"
 #include "vulkan/runtime_state.h"
 
 namespace ef::vk {
@@ -48,6 +49,7 @@ void reload_graphics(bool rulesChanged) {
         // The original shader handle may already be gone. Recipe references
         // keep the source alive independently of the live module registry.
         if (p.pixelSource) clear_script_modules(*p.pixelSource);
+        forget_warmed_scripts(p);
         p.clear_script(rt->device);
         p.script.enabled[0]=enabled && p.recipe && p.layout && p.layout->extended &&
             p.pixelSource && p.perVertex[0] && p.perVertex[2] &&

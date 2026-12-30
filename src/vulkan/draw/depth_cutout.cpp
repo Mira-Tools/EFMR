@@ -79,6 +79,34 @@ static bool verified_uv(const GraphicsPipeline &layout) {
     return false;
 }
 
+// The worker can prepare a possible program from owned inputs. It cannot
+// enable a cutout. That still requires the current draw's UV evidence.
+DepthProgram depth_program(const PipelineRecipe &recipe,const Interface &vs,u32 extras,bool forward) {
+    const auto stages=recipe.snapshot.info.stageCount;
+    if (stages!=1 && stages!=2) return {};
+    std::span<const u32> source;
+    if (stages==2) {
+        const auto pixel=recipe.snapshot.info.pStages[0].stage==VK_SHADER_STAGE_FRAGMENT_BIT?0u:1u;
+        if (recipe.snapshot.info.pStages[pixel].stage!=VK_SHADER_STAGE_FRAGMENT_BIT ||
+            !recipe.sources[pixel] || recipe.sources[pixel]->original.empty()) return {};
+        source=recipe.sources[pixel]->original;
+    }
+    DepthProgram result;
+    Interface extended;
+    if (forward) {
+        auto original=vertex(recipe);
+        if (!original || vs.outputFormat[0] || vs.inputFormat[1]!=VK_FORMAT_R32G32_SFLOAT) return {};
+        result.vertex=shader::expose_uv(original->original,1,0);
+        if (result.vertex.empty()) return {};
+        extended=reflect(result.vertex);
+        auto expected=vs.outputFormat;
+        expected[0]=VK_FORMAT_R32G32_SFLOAT;
+        if (!extended.position || extended.inputFormat!=vs.inputFormat || extended.outputFormat!=expected) return {};
+    }
+    result.fragment=depth_fragment_input(forward?extended:vs,source,extras);
+    return result;
+}
+
 void prepare_depth_cutout(GraphicsPipeline &layout,bool forward) {
     if (!layout.recipe || layout.recipe->depthTried || !layout.layout || !layout.layout->extended ||
         !layout.fixed || !layout.perVertex[0] || !layout.perVertex[2] || layout.ps.outputs ||
@@ -87,31 +115,19 @@ void prepare_depth_cutout(GraphicsPipeline &layout,bool forward) {
     if (!forward && (layout.vs.outputFormat[0]!=VK_FORMAT_R32G32_SFLOAT ||
         (!layout.translucentShadow && !verified_uv(layout)))) return;
     recipe.depthTried=true;
-    const auto stages=recipe.snapshot.info.stageCount;
-    if (stages!=1 && (stages!=2 || !layout.pixelSource || layout.pixelSource->original.empty())) return;
+    if (recipe.snapshot.info.stageCount==2 && (!layout.pixelSource || layout.pixelSource->original.empty())) return;
+    auto program=depth_program(recipe,layout.vs,layout.layout->extras,forward);
+    if (program.fragment.empty()) return;
     std::shared_ptr<GraphicsShader> revised;
-    Interface extended;
     if (forward) {
-        auto vs=vertex(recipe);
-        if (!vs || layout.vs.outputFormat[0] || layout.vs.inputFormat[1]!=VK_FORMAT_R32G32_SFLOAT) return;
-        auto program=shader::expose_uv(vs->original,1,0);
-        if (program.empty()) return;
-        extended=reflect(program);
-        auto expected=layout.vs.outputFormat;
-        expected[0]=VK_FORMAT_R32G32_SFLOAT;
-        if (!extended.position || extended.inputFormat!=layout.vs.inputFormat || extended.outputFormat!=expected) return;
         revised=std::make_shared<GraphicsShader>();
         revised->device=rt->device;
-        revised->original=std::move(program);
+        revised->original=std::move(program.vertex);
     }
-    std::span<const u32> source;
-    if (stages==2) source=layout.pixelSource->original;
-    auto words=depth_fragment_input(revised?extended:layout.vs,source,layout.layout->extras);
-    if (words.empty()) return;
     auto depth=std::make_shared<GraphicsShader>();
     depth->device=rt->device;
     depth->effects=true;
-    depth->original=std::move(words);
+    depth->original=std::move(program.fragment);
     recipe.depthFragment=std::move(depth);
     recipe.depthVertex=std::move(revised);
     layout.masked.mode=FragmentMode::Cutout;

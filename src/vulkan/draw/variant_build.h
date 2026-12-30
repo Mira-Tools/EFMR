@@ -17,8 +17,9 @@ struct PipelineOverrides {
     ~PipelineOverrides();
 };
 VkShaderModule variant_module(std::span<const u32> words);
-Patched native_fragment(const GraphicsShader &shader,u32 set,FragmentMode mode,bool rain,bool noFade,
-                        std::optional<u32> &fadeOperand,std::string &error);
+Patched variant_fragment(const GraphicsShader &shader,u32 set,FragmentMode mode,bool rain,bool noFade,
+                         std::optional<u32> &fadeOperand,std::string &error,const Interface *ps,
+                         const std::vector<ShaderRule> *rules);
 VkPipeline build_variant(GraphicsPipeline &layout,const VkGraphicsPipelineCreateInfo &original,VkPipelineCache cache,
     bool wide,const GraphicsPipeline::Variant *effect,bool rain,bool noFade=false,const PipelineOverrides *custom=nullptr);
 } // namespace ef::vk

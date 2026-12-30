@@ -21,18 +21,22 @@ VkShaderModule variant_module(std::span<const u32> words) {
 
 // A worker supplies its own fade analysis. The draw path retains the result
 // on the shader. Neither path mutates the original module or rain analysis.
-Patched native_fragment(const GraphicsShader &shader,u32 set,FragmentMode mode,bool rain,bool noFade,
-                        std::optional<u32> &fadeOperand,std::string &error) {
+Patched variant_fragment(const GraphicsShader &shader,u32 set,FragmentMode mode,bool rain,bool noFade,
+                         std::optional<u32> &fadeOperand,std::string &error,const Interface *ps,
+                         const std::vector<ShaderRule> *rules) {
     if (rain && !shader.rain) return {};
-    const auto sample=rain?&*shader.rain:nullptr;
-    if (!noFade) return material_fragment(shader.original,set,mode,error,sample);
+    auto edit=[&](std::span<const u32> words) {
+        if (mode==FragmentMode::Script) return patch_fragment(words,*ps,set,*rules,error);
+        return material_fragment(words,set,mode,error,rain?&*shader.rain:nullptr);
+    };
+    if (!noFade) return edit(shader.original);
     if (!fadeOperand) fadeOperand=camera_fade_operand(shader.original);
     const auto at=*fadeOperand;
     if (!at) return {};
     Patched edited{shader.original,1};
     edited.words[at]=edited.words[at+1];
     if (mode==FragmentMode::NoFade) return validate_fragment(shader.original,std::move(edited),error);
-    return material_fragment(edited.words,set,mode,error,sample);
+    return edit(edited.words);
 }
 
 namespace {
@@ -50,17 +54,8 @@ VkShaderModule fragment_module(GraphicsShader &shader,const GraphicsPipeline &la
     std::string error;
     auto patch=[&] {
         Timing::Measure timer{layout.recipe?rt->metrics.variantPatch:rt->metrics.patchCost};
-        if (mode!=FragmentMode::Script)
-            return native_fragment(shader,set,mode,rain,noFade,shader.fadeOperand,error);
-        if (noFade) {
-            if (!shader.fadeOperand) shader.fadeOperand=camera_fade_operand(shader.original);
-            const auto at=*shader.fadeOperand;
-            if (!at) return Patched{};
-            Patched edited{shader.original,1};
-            edited.words[at]=edited.words[at+1];
-            return ef::patch_fragment(edited.words,layout.ps,set,rt->scripts.shader_rules(),error);
-        }
-        return ef::patch_fragment(shader.original,layout.ps,set,rt->scripts.shader_rules(),error);
+        return variant_fragment(shader,set,mode,rain,noFade,shader.fadeOperand,error,&layout.ps,
+                                mode==FragmentMode::Script?&rt->scripts.shader_rules():nullptr);
     }();
     if (patch.words.empty()) {
         if (!error.empty() && ++rt->metrics.patchFailed<=10)
