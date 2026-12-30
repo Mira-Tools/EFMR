@@ -12,6 +12,7 @@
 #include <string>
 #include <utility>
 
+namespace ef {struct ComputeStats;}
 namespace ef::vk {
 struct Timing {
     uint64_t ns{},reported{},frameStart{};
@@ -60,10 +61,12 @@ struct Metrics {
     FrameActivity activity();
     void note_kernel(std::string_view name,uint64_t ns);
     FrameSamples samplesByTime;
+    ComputeTimes computeReported,computeStart;
     Timing maintenanceCost,reportCost;
     uint64_t firstDraw{},lastDraw{},lastCycles{};
     u32 drawThread{},lastThread{};
-    void finish_frame(u32 frame,uint64_t start,uint64_t end,char boundary,bool focused,u32 thread,uint64_t cycles);
+    void finish_frame(u32 frame,uint64_t start,uint64_t end,char boundary,bool focused,u32 thread,uint64_t cycles,
+                      const ComputeStats *compute=nullptr);
     void reset_frames();
     std::atomic_uint64_t scripted{},fallback{};
     u32 patched{},patchFailed{},postfxBuilt{};

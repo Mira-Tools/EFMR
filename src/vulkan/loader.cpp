@@ -87,6 +87,8 @@ PFN_vkVoidFunction intercept(const char *name, PFN_vkVoidFunction real) {
     PROMOTED(QueueSubmit2,KHR)
     ROUTE(AcquireNextImageKHR,"",false)
     ROUTE(AcquireNextImage2KHR,"",false)
+    ROUTE(DeviceWaitIdle,"",false)
+    ROUTE(QueueWaitIdle,"",false)
     ROUTE(WaitForFences,"",false)
     PROMOTED(WaitSemaphores,KHR)
     ROUTE(CmdExecuteCommands,"",false)

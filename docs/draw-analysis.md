@@ -317,8 +317,11 @@ ef_audit.exe <Mods> --scene-probe --steady=240 <folder1> <folder2>
 ef_audit.exe <Mods> --scene-probe --indirect --steady=240 <folder1> <folder2>
 ef_audit.exe <Mods> --scene-probe --vertices --steady=240 <folder1>
 ef_audit.exe <Mods> --scene-probe --motion=96 <folder1> <folder2>
+ef_audit.exe <Mods> --cache-probe <cache-root> --timings --motion=960 <folder1> <folder2>
 ef_audit.exe <Mods> --text-probe
 ```
+
+Add `--timings` to retain each step's elapsed nanoseconds, printed after each pass. The first `warm` samples include first visits and scene transitions. The remaining samples cover the requested steady or motion workload. `slowest1MeanMs` is the mean processing time of the slowest 1% of those remaining steps. These timings exclude game rendering and presentation. They cannot measure in-game Low FPS. A cache probe resolves image hints through the same active declarations as the runtime. Use a separate cache root for each build.
 
 The scene uses synthetic 3840×2160 inputs, including colour, shadow, depth and single-target passes, paired instances in both orders, solo intervals, the slash menu toggle and focus changes. The actual reload worker rebuilds the script tree between two identical runs. No settings are saved. A failed draw, a missing texture, a group with no solo packets or a different frame summary after reload fails the check.
 
@@ -417,9 +420,13 @@ SDR menus without private targets can record into a second command pool and uplo
 
 `queue driver` reports the number of game intervals measured, the number ending in focus, counts at or above 20 and 50 ms and the focused subset at or above 20 ms. Submit (including Submit2) and Present totals and maxima measure CPU time inside the original Vulkan calls. A call crossing a frame boundary contributes its full duration when it returns. A generated present contributes a call without advancing the game clock. EFMR's own menu submissions are measured separately.
 
+To compare the visibility shortcut in the same scene, select complete windows with `python tools/frame_report.py efmr.log --mods shown` or `--mods hidden`. The parser follows logged visibility changes, including reloads. Windows that contain a switch appear under `--mods mixed`. Hiding replacement draws leaves Present scripts and the configured game options active.
+
 The six longest intervals of at least 20 ms per window appear as `slow frame` rows. The boundary can be a present (P), the next scripted draw (D) or a Reflex marker (R). `thread` is the thread observing that boundary. When consecutive boundaries run on the same thread, `threadMcycles` gives its CPU cycle delta in millions. `drawThread` identifies the first scripted draw and the two script timestamps are entry offsets from the previous boundary. For intervals of at least 50 ms, `noScript50` counts those with no script entry, `lateScript50` counts those with the first script in the final quarter, and `lateScriptLeadMs` sums the time before these late entries. `driverWait50` counts intervals that also contain a driver call lasting at least 20 ms.
 
 `endAgoMs` measures back from `localEnd` to the end of the sample. `firstIndexedAtMs` is the first tracked indexed draw after acquiring the recording lock. `firstSubmitAtMs` and `driverAtMs` describe queue calls that returned during this interval. Negative offsets mean those calls started earlier. `driverOp`, `driverThread` and `driverMs` identify the longest of these calls. `peakKernel` and `peakKernelMs` identify the longest compute call of at least 1 ms, including any CPU preparation and waits.
+
+The private compute queue also records `decodeMs`, `imageWaitMs`, `computeWaitMs`, `privateSubmitMs` and `readbackMs`. A slow dispatch can include several of these times. The application wait fields `deviceIdleMaxMs` and `queueIdleMaxMs` measure calls the application already made. Image and compute waits use the private queue and are reported separately.
 
 `windowThread` owns the foreground game window and `renderThread` is the last thread seen entering a script. Their CPU times have scheduling granularity. The cycle deltas help distinguish a busy thread from a long period of inactivity. The sampler omits unavailable counters and the first sample after a thread change. Process I/O counts include other threads and cached transfers. They cannot identify files or measure physical disk activity. Thread activity can overlap. Shader work can run inside scripts, input and VM work inside UI, menu waits inside menu rendering, and prewarm waits inside first use. Avoid adding those figures together. The JSON output of `tools/frame_report.py` retains each sample in its window's `slow_frames` list.
 

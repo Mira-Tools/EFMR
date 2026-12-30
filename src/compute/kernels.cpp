@@ -120,6 +120,9 @@ void Kernels::image_budget(uint64_t usage,uint64_t budget,uint64_t capacity) {
     context->allowLocal=!budget || (usage<budget && budget-usage>std::min<uint64_t>(budget/10,1ull<<30));
     if (!context->allowLocal) context->release_iterations();
 }
+const ComputeStats *Kernels::current_stats() const {
+    return context?&context->stats:nullptr;
+}
 ComputeStats Kernels::take_stats() {
     if (!context) return {};
     auto result=std::exchange(context->stats,ComputeStats{});

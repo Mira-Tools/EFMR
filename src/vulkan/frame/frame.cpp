@@ -141,7 +141,8 @@ void end_frame(char boundary) {
     if (rt->diagnostics.enabled && rt->diagnostics.slow) {
         ULONG64 cycles{};
         QueryThreadCycleTime(GetCurrentThread(),&cycles);
-        rt->metrics.finish_frame(rt->frame,last,now,boundary,rt->transitions.focused(),GetCurrentThreadId(),cycles);
+        rt->metrics.finish_frame(rt->frame,last,now,boundary,rt->transitions.focused(),GetCurrentThreadId(),
+                                 cycles,rt->kernels.current_stats());
     } else rt->metrics.finish_pipelines(rt->frame,0);
     rt->frameTimes.note(now);
     std::optional<Timing::Measure> maintenance(std::in_place,rt->metrics.maintenanceCost);

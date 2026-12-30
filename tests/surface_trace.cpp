@@ -61,6 +61,20 @@ bool queue_calls() {
 
     rt->device=reinterpret_cast<VkDevice>(7);
     active.store(rt->device);
+    const auto idle=[](VkQueue q) -> VkResult {
+        Sleep(1);
+        return q==queue?VK_SUCCESS:VK_ERROR_UNKNOWN;
+    };
+    const auto deviceIdle=[](VkDevice d) -> VkResult {
+        Sleep(1);
+        return d==rt->device?VK_ERROR_DEVICE_LOST:VK_SUCCESS;
+    };
+    if (onQueueWaitIdle(idle,queue)!=VK_SUCCESS ||
+        onDeviceWaitIdle(deviceIdle,rt->device)!=VK_ERROR_DEVICE_LOST ||
+        onDeviceWaitIdle(deviceIdle,reinterpret_cast<VkDevice>(123))!=VK_SUCCESS) return false;
+    const auto waits=rt->metrics.queues.take();
+    if (waits.queueIdle.calls!=1 || waits.deviceIdle.calls!=1 || waits.longest.thread!=GetCurrentThreadId())
+        return false;
     rt->last=std::chrono::steady_clock::now();
     rt->budget.next=UINT64_MAX;
     auto &region=rt->buffers[buffer];

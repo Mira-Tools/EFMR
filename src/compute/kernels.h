@@ -48,6 +48,8 @@ public:
                  const std::function<std::filesystem::path(uint64_t)> &imagePath={});
     void finish_prewarm();
     ComputeStats take_stats();
+    // Render-thread counters since the last ten-second report.
+    const ComputeStats *current_stats() const;
     void advance_images(uint64_t ms);
     void image_budget(uint64_t usage,uint64_t budget,uint64_t capacity);
     bool execute(const std::filesystem::path &file, Compute &cs);

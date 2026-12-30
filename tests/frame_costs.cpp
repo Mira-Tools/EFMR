@@ -10,7 +10,10 @@ int main() {
     auto &window=m.samplesByTime;
     m.windowThread=GetCurrentThreadId();
     m.scriptCost.ns=900;
-    m.finish_frame(1,0,100,'P',true,1,110);
+    ef::ComputeStats stats;
+    stats.decodeNs=1000;
+    stats.waitNs=2000;
+    m.finish_frame(1,0,100,'P',true,1,110,&stats);
     CHECK(!window.measured && !window.kept);
     // A periodic log can drain the aggregate inside the next interval.
     m.scriptCost.ns+=100;
@@ -29,9 +32,15 @@ int main() {
     m.queues.stall(&QueueCosts::Snapshot::fence,330'000,50,8);
     m.queues.stall(&QueueCosts::Snapshot::semaphore,440'000);
     m.note_submit(50,260);m.note_submit(70,210);m.note_present(400);
-    m.finish_frame(2,100,20'000'100,'P',true,1,310);
+    stats.decodeNs+=10;stats.waitNs+=20;
+    m.computeReported.add(stats);
+    stats={};
+    stats.decodeNs=30;stats.imageWaitNs=40;stats.readbackNs=50;
+    m.finish_frame(2,100,20'000'100,'P',true,1,310,&stats);
     const auto &s=window.slow[0];
     CHECK(window.measured==1 && window.over20==1 && window.focusedOver20==1 && !window.over50);
+    CHECK(s.compute.decode==40 && s.compute.wait==20 && s.compute.imageWait==40 && s.compute.readback==50);
+    m.computeReported.add(stats);
     CHECK(s.frame==2 && s.cycles==200 && s.script==600 && s.firstUse==250);
     CHECK(s.drawThread==3 && s.firstDraw==201 && s.lastDraw==310);
     CHECK(s.activity.window.thread==GetCurrentThreadId() && s.activity.io);
@@ -46,6 +55,7 @@ int main() {
     m.finish_frame(3,100,50'000'100,'D',false,2,700);
     CHECK(window.kept==2 && window.over50==1 && !s.cycles && !s.drawThread && !s.driver.submit.calls);
     CHECK(!s.kernelNs && !s.indexThread && !s.driver.longest.kind);
+    CHECK(!s.compute.decode && !s.compute.imageWait && !s.compute.readback);
     for (unsigned i=4;i<=14;++i) {
         if (i==11) {
             m.firstDraw=m.lastDraw=90'000'100;

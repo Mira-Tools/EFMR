@@ -127,12 +127,17 @@ inline SceneResult scene_step(Scripts &scripts,const std::vector<SceneGroup> &gr
 // persistence target. Compare packets, not the driver's timing or object IDs.
 inline int scene_report(const std::filesystem::path &mods,Kernels &kernels,std::span<wchar_t *> paths) {
     u32 steady=0;
-    bool indirect=false,moving=false,every=false;
+    bool indirect=false,moving=false,every=false,timings=false;
     u32 vertices=0;
     while (!paths.empty()) {
         const std::wstring_view option=paths.front();
         if ((option==L"--vertices" || option==L"--vertices=16" || option==L"--vertices=24" || option==L"--vertices=40") && !vertices) {
             vertices=option.ends_with(L"40")?40:option.ends_with(L"24")?24:16;
+            paths=paths.subspan(1);
+            continue;
+        }
+        if (option==L"--timings" && !timings) {
+            timings=true;
             paths=paths.subspan(1);
             continue;
         }
@@ -167,7 +172,8 @@ inline int scene_report(const std::filesystem::path &mods,Kernels &kernels,std::
     Scripts scripts;
     scripts.set_dispatch([&](auto &file,auto &cs){return kernels.execute(file,cs);});
     scripts.load(mods);
-    kernels.prewarm(scripts.compute_files());
+    auto resolveImage=[&](uint64_t key) {return scripts.image_hint(key);};
+    kernels.prewarm(scripts.compute_files(),resolveImage);
     kernels.finish_prewarm();
     std::vector<SceneResult> baseline;
     bool ok=true;
@@ -178,7 +184,7 @@ inline int scene_report(const std::filesystem::path &mods,Kernels &kernels,std::
             if (!ready(reload,mods)) return 4;
             kernels.reload();
             if (!reload.activate(scripts,build)) return 4;
-            kernels.prewarm(std::move(build.shaders));
+            kernels.prewarm(std::move(build.shaders),resolveImage);
             kernels.finish_prewarm();
         }
         const auto &stats=scripts.stats();
@@ -189,6 +195,8 @@ inline int scene_report(const std::filesystem::path &mods,Kernels &kernels,std::
         const auto warm=u32(groups.size())*SceneStep::dwell+12;
         std::vector<double> times;
         times.reserve(steady);
+        std::vector<uint64_t> samples;
+        if (timings) samples.reserve(warm+steady);
         ComputeStats compute{};
         MotionReport motion;
         if (moving) motion.prepare(u32(groups.size()));
@@ -203,9 +211,12 @@ inline int scene_report(const std::filesystem::path &mods,Kernels &kernels,std::
             }
             const auto start=std::chrono::steady_clock::now();
             auto step=scene_step(scripts,groups,coverage,event,indirect,active?&motion:nullptr);
+            if (timings || frame>=warm) {
+                const auto elapsed=std::chrono::steady_clock::now()-start;
+                if (timings) samples.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+                if (frame>=warm) times.push_back(std::chrono::duration<double,std::milli>(elapsed).count());
+            }
             if (frame+1==warm) compute=kernels.take_stats();
-            if (frame>=warm) times.push_back(std::chrono::duration<double,std::milli>(
-                std::chrono::steady_clock::now()-start).count());
             if (event.group!=UINT32_MAX) solo[event.group]+=step.packets;
             if (!round) baseline.push_back(step);
             else if (baseline[frame]!=step) {
@@ -222,16 +233,30 @@ inline int scene_report(const std::filesystem::path &mods,Kernels &kernels,std::
                      <<step.digest<<std::dec<<std::endl;
         }
         if (moving) motion.print(round);
+        // Print only after recording the whole pass. These samples time the
+        // replay workload. They exclude all game rendering and presentation.
+        if (timings) {
+            std::cout<<"Scene images round="<<round<<" decoded="<<compute.decoded<<" decodeMs="<<compute.decodeNs/1e6
+                     <<" predecoded="<<compute.warmImages<<" predecodeWaitMs="<<compute.warmWaitNs/1e6
+                     <<" clears="<<compute.transparentClears<<" waitMs="<<compute.imageWaitNs/1e6<<'\n';
+            std::cout<<"Scene timings round="<<round<<" warm="<<warm<<" ns=";
+            for (size_t i=0;i<samples.size();++i) std::cout<<(i?",":"")<<samples[i];
+            std::cout<<'\n';
+        }
         if (steady) {
             const auto t=kernels.take_stats();
             std::sort(times.begin(),times.end());
             auto ms=[&](size_t percent){return times[(times.size()*percent+99)/100-1];};
+            const auto low=(times.size()+99)/100;
+            double tailMs=0;
+            for (size_t i=0;i<low;++i) tailMs+=times[times.size()-1-i];
             std::cout<<(moving?"Moving ":"Steady ")<<round<<" frames="<<steady<<" p50Ms="<<ms(50)<<" p95Ms="<<ms(95)
                      <<" p99Ms="<<ms(99)<<" maxMs="<<times.back()<<" GPU="<<t.dispatches
                      <<" reused="<<t.replays<<" compared="<<t.comparisons<<" staged="<<t.inputBytes
                      <<" hostReplays="<<t.directReplays<<" hostCopy="<<t.replayBytes
                      <<" readback="<<t.readbackBytes<<" waitMs="<<(t.waitNs+t.imageWaitNs)/1e6
-                     <<" fileImages="<<t.fileBytes<<" peakImages="<<t.peakFileBytes<<std::endl;
+                     <<" fileImages="<<t.fileBytes<<" peakImages="<<t.peakFileBytes
+                     <<" slowest1MeanMs="<<tailMs/low<<std::endl;
         }
         std::cout<<"Round "<<round<<" changes="<<changes<<" errors="<<stats.errors
                  <<" poseImports="<<stats.skeletonImports<<" poseReuses="<<stats.skeletonReuses

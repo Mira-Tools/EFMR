@@ -56,6 +56,27 @@ class FrameReportTests(unittest.TestCase):
         sample = session.windows[0]["slow_frames"][0]
         self.assertEqual((sample["driverOp"], sample["driverAtMs"], sample["peakKernel"]), ("fence", -3.2, "Merge.hlsl"))
 
+    def test_new_cold_path_counters_are_sparse(self):
+        extra = ("variant demand learned=3 learnedReady=2 learnedWait=1 learnedMiss=0 sync=1 syncMs=2 "
+                 "background=3 backgroundFailed=0 backgroundMs=9 backgroundMaxMs=4 families=2\n"
+                 "variant slow frame=7 ms=2 mode=mask path=sync wide=0 vs=deadbeef ps=00a1\n"
+                 "setup interval ms textureDecode=4 images=5 warmImages=2 warmWaitMs=1.5 transparentClears=1\n")
+        session, = parse(HEADER + window(extra=extra) + window() + window(extra=extra))
+        totals = report.summarize(session.windows)
+        self.assertEqual((totals["predicted"], totals["variant_sync_ms"], totals["variant_background_max_ms"]), (6, 4, 4))
+        self.assertEqual((totals["setup_warmImages"], totals["setup_warmWaitMs"], totals["setup_transparentClears"]), (4, 3, 2))
+        sample = session.windows[0]["slow_variants"][0]
+        self.assertEqual((sample["path"], sample["mode"], sample["ps"]), ("sync", "mask", "00a1"))
+
+    def test_visibility_windows_exclude_partial_transitions(self):
+        data = HEADER + window() + "Mods hidden\n" + window() + window() + "Mods shown after reload\n" + window() + window()
+        session, = parse(data)
+        self.assertEqual([w["window"] for w in report.select(session, mods="shown")], [1, 5])
+        self.assertEqual([w["window"] for w in report.select(session, mods="hidden")], [3])
+        self.assertEqual([w["window"] for w in report.select(session, mods="mixed")], [2, 4])
+        partial, = parse(window())
+        self.assertEqual(report.select(partial, mods="shown"), [])
+
     def test_foreground_stalls_and_wait_peaks(self):
         def sample(slow, peak):
             return window(extra=f"queue driver focusedOver50=1 focusedOver50Ms={slow} acquireMaxMs={peak}\n")

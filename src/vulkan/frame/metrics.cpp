@@ -68,7 +68,8 @@ void Metrics::note_kernel(std::string_view name,uint64_t ns) {
     kernel[count]=0;
 }
 
-void Metrics::finish_frame(u32 frame,uint64_t start,uint64_t end,char boundary,bool focused,u32 thread,uint64_t cycles) {
+void Metrics::finish_frame(u32 frame,uint64_t start,uint64_t end,char boundary,bool focused,u32 thread,uint64_t cycles,
+                           const ComputeStats *compute) {
     FrameSample s{};
     s.frame=frame;
     s.start=start;
@@ -94,6 +95,10 @@ void Metrics::finish_frame(u32 frame,uint64_t start,uint64_t end,char boundary,b
     }
     firstDraw=lastDraw=0;
     s.driver=queues.take();
+    auto through=computeReported;
+    if (compute) through.add(*compute);
+    s.compute=through.since(computeStart);
+    computeStart=through;
     s.hash=hashCost.frame_delta();
     s.texture=textureHashCost.frame_delta();
     s.prepare=prepareCost.frame_delta();
@@ -118,6 +123,7 @@ void Metrics::finish_frame(u32 frame,uint64_t start,uint64_t end,char boundary,b
 
 void Metrics::reset_frames() {
     // Discard any unfinished measurements from a previous device.
+    computeReported=computeStart={};
     currentPipelines={};
     slowestPipelines={};
     windowMeter={};
@@ -133,7 +139,8 @@ static void report_costs(std::ostream &log,FrameSamples &window,uint64_t now) {
         log<<" submitCalls="<<q.submit.calls<<" submitMs="<<q.submit.total/1e6<<" submitMaxMs="<<q.submit.peak/1e6
            <<" presentCalls="<<q.present.calls<<" presentMs="<<q.present.total/1e6<<" presentMaxMs="<<q.present.peak/1e6
            <<" acquireMaxMs="<<q.acquire.peak/1e6<<" fenceMaxMs="<<q.fence.peak/1e6
-           <<" semaphoreMaxMs="<<q.semaphore.peak/1e6;
+           <<" semaphoreMaxMs="<<q.semaphore.peak/1e6
+           <<" deviceIdleMaxMs="<<q.deviceIdle.peak/1e6<<" queueIdleMaxMs="<<q.queueIdle.peak/1e6;
     };
     log<<"queue driver measured="<<window.measured<<" focused="<<window.focused
        <<" over20="<<window.over20<<" focusedOver20="<<window.focusedOver20<<" over50="<<window.over50
@@ -168,6 +175,9 @@ static void report_costs(std::ostream &log,FrameSamples &window,uint64_t now) {
                            <<" driverAtMs="<<at(wait.start)<<" driverMs="<<wait.ns/1e6;
         if (s.drawThread) log<<" firstScriptAtMs="<<s.firstDraw/1e6<<" lastScriptAtMs="<<s.lastDraw/1e6;
         driver(s.driver);
+        log<<" decodeMs="<<s.compute.decode/1e6<<" imageWaitMs="<<s.compute.imageWait/1e6
+           <<" computeWaitMs="<<s.compute.wait/1e6<<" privateSubmitMs="<<s.compute.submit/1e6
+           <<" readbackMs="<<s.compute.readback/1e6;
         log<<" hashMs="<<s.hash/1e6<<" prepareMs="<<s.prepare/1e6<<" scriptMs="<<s.script/1e6
            <<" bindingMs="<<s.binding/1e6<<" shaderMs="<<s.shader/1e6<<" uiMs="<<s.ui/1e6
            <<" inputMs="<<s.input/1e6<<" vmMs="<<s.vm/1e6<<" menuMs="<<s.menu/1e6
@@ -298,6 +308,7 @@ void log_frame() {
                <<" rainSamples="<<std::exchange(rt->metrics.rainSamples,0ull)
                <<" unavailableRain="<<std::exchange(rt->metrics.unavailableRain,0ull)<<'\n';
     const auto compute=rt->kernels.take_stats();
+    rt->metrics.computeReported.add(compute);
     if (compute.batches) out<<"compute batches="<<compute.batches<<" deviceLocal="<<compute.localBatches
         <<" avoidedSubmissions="<<compute.mergedDispatches<<'\n';
     constexpr double MiB=1024.0*1024;
@@ -308,13 +319,16 @@ void log_frame() {
            <<" released="<<compute.evictedBytes/MiB
            <<" reusedImages="<<compute.reusedImages<<" changedImages="<<compute.changedImages<<'\n';
     const auto perFrame=1.0/std::max(1u,frames);
-    if (compute.compiled || compute.shared || compute.precompiled || compute.reloadHits || compute.decoded || rt->metrics.graphicsSetup.ns) {
+    if (compute.compiled || compute.shared || compute.precompiled || compute.reloadHits || compute.decoded ||
+        compute.transparentClears || compute.warmImages || rt->metrics.graphicsSetup.ns) {
         out<<"setup interval ms HLSL="<<compute.compileNs/1e6<<" compiled="<<compute.compiled
                <<" shared="<<compute.shared<<" computePipelines="<<compute.pipelineNs/1e6
                <<" firstUse="<<compute.firstUseNs/1e6<<" precompiled="<<compute.precompiled
                <<" moduleHits="<<compute.moduleHits<<" background="<<compute.backgroundNs/1e6
                <<" graphicsSetup="<<rt->metrics.graphicsSetup.per(1)<<" patch(included)="<<rt->metrics.patchCost.per(1)
                <<" textureDecode="<<compute.decodeNs/1e6<<" images="<<compute.decoded
+               <<" warmImages="<<compute.warmImages<<" warmWaitMs="<<compute.warmWaitNs/1e6
+               <<" transparentClears="<<compute.transparentClears
                <<" reducedImages="<<compute.reducedImages<<" reloadHits="<<compute.reloadHits<<'\n';
     }
     auto &m=rt->metrics;

@@ -100,6 +100,16 @@ VkResult onAcquireNextImageKHR(PFN_vkAcquireNextImageKHR next,VkDevice d,VkSwapc
 VkResult onAcquireNextImage2KHR(PFN_vkAcquireNextImage2KHR next,VkDevice d,const VkAcquireNextImageInfoKHR *info,u32 *index) {
     return timed_wait(d,info->timeout,&QueueCosts::Snapshot::acquire,[&]{return next(d,info,index);});
 }
+// Observe only idle waits already requested by the application. No
+// synchronization or extra queue submission is added by the runtime.
+VkResult onDeviceWaitIdle(PFN_vkDeviceWaitIdle next,VkDevice d) {
+    return timed_wait(d,UINT64_MAX,&QueueCosts::Snapshot::deviceIdle,[&]{return next(d);});
+}
+VkResult onQueueWaitIdle(PFN_vkQueueWaitIdle next,VkQueue queue) {
+    const auto device=active.load();
+    if (!device) return next(queue);
+    return timed_wait(device,UINT64_MAX,&QueueCosts::Snapshot::queueIdle,[&]{return next(queue);});
+}
 VkResult onWaitForFences(PFN_vkWaitForFences next,VkDevice d,u32 count,const VkFence *fences,VkBool32 all,uint64_t timeout) {
     return timed_wait(d,timeout,&QueueCosts::Snapshot::fence,[&]{return next(d,count,fences,all,timeout);});
 }

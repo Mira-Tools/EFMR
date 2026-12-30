@@ -159,6 +159,8 @@ void VKAPI_CALL onDestroySwapchainKHR(VkDevice d,VkSwapchainKHR chain,const VkAl
 VkResult onAcquireNextImageKHR(PFN_vkAcquireNextImageKHR next,VkDevice d,VkSwapchainKHR swapchain,uint64_t timeout,
                                VkSemaphore semaphore,VkFence fence,u32 *index);
 VkResult onAcquireNextImage2KHR(PFN_vkAcquireNextImage2KHR next,VkDevice d,const VkAcquireNextImageInfoKHR *info,u32 *index);
+VkResult onDeviceWaitIdle(PFN_vkDeviceWaitIdle next,VkDevice d);
+VkResult onQueueWaitIdle(PFN_vkQueueWaitIdle next,VkQueue queue);
 VkResult onWaitForFences(PFN_vkWaitForFences next,VkDevice d,u32 count,const VkFence *fences,VkBool32 all,uint64_t timeout);
 VkResult onWaitSemaphores(PFN_vkWaitSemaphores next,VkDevice d,const VkSemaphoreWaitInfo *info,uint64_t timeout);
 VkResult VKAPI_CALL onQueueSubmit(VkQueue q,u32 n,const VkSubmitInfo *submits,VkFence fence);

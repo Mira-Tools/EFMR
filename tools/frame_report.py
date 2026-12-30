@@ -40,7 +40,8 @@ QUEUE_TOTALS = {
 }
 QUEUE_PEAKS = {"submitMaxMs": "queue_submit_max_ms", "presentMaxMs": "queue_present_max_ms",
                "acquireMaxMs": "acquire_max_ms", "fenceMaxMs": "game_fence_max_ms",
-               "semaphoreMaxMs": "semaphore_max_ms"}
+               "semaphoreMaxMs": "semaphore_max_ms", "deviceIdleMaxMs": "device_idle_max_ms",
+               "queueIdleMaxMs": "queue_idle_max_ms"}
 OPTIONAL_COUNTS = {
     **MATERIAL_COUNTS,
     "prewarm queued=": {"queued": "prewarm_queued", "ready": "prewarm_ready",
@@ -146,6 +147,18 @@ def add_line(row, line):
                   "firstUse": "first_use_ms", "background": "background_ms", "reloadHits": "reload_hits"}
         # Preserve newly introduced counters without guessing whether they add up.
         row.update((fields.get(k, "setup_" + k), v) for k, v in values.items())
+    elif line.startswith("variant demand "):
+        copy_values(row, numbers(line), {
+            "learned": "predicted", "learnedReady": "prediction_ready", "learnedWait": "prediction_wait",
+            "learnedMiss": "prediction_miss", "sync": "variant_sync", "syncMs": "variant_sync_ms",
+            "background": "variant_background", "backgroundFailed": "variant_background_failed",
+            "backgroundMs": "variant_background_ms", "backgroundMaxMs": "variant_background_max_ms",
+            "families": "prediction_families"})
+    elif line.startswith("variant slow frame="):
+        item = numbers(line)
+        if "ms" in item and "frame" in item:
+            item.update(re.findall(r"\b(mode|path|vs|ps)=(\S+)", line))
+            row.setdefault("slow_variants", []).append(item)
     elif line.startswith("variants "):
         row.update(("variants_" + k, v) for k, v in numbers(line).items())
     elif line.startswith("slowest frame="):
@@ -207,6 +220,8 @@ class Session:
     reloads: int = 0
     pending_events: dict = field(default_factory=dict)
     fallback_packs: int | None = None
+    visibility: str = "unknown"
+    toggled: bool = False
 
     @property
     def revision(self):
@@ -218,13 +233,15 @@ class Session:
         start = self.elapsed
         self.elapsed = round(self.elapsed + max(row.get("seconds", 0), 0), 9)
         required = ("fps", "presents_s", "p50_ms", "p95_ms", "p99_ms", "frames", "fallback")
-        # Since .63 the submissions line terminates every report. The live
-        # stream is flushed several times before that line is written.
+        # Since .63 the submissions line terminates every report. A live
+        # stream can end before the writer finishes the current report.
         if (self.elapsed <= start or not all(k in row for k in required)
                 or (self.revision >= 63 and not complete)):
             self.skipped += 1
             return
         row.update(window=len(self.windows) + self.skipped + 1, start_s=start, end_s=self.elapsed)
+        row["mods"] = "mixed" if self.toggled else self.visibility
+        self.toggled = False
         row["reloads"] = self.reloads
         row.update(self.pending_events)
         self.pending_events.clear()
@@ -268,7 +285,11 @@ def parse(stream):
             if session.version != "?" or session.windows or session.skipped:
                 yield session
             name, _, build = line[len(READY):].partition(" ")
-            session, partial = Session(name, build), None
+            # Every launch configures the visibility shortcut as shown.
+            session, partial = Session(name, build, visibility="shown"), None
+        elif line in ("Mods hidden", "Mods shown", "Mods shown after reload"):
+            session.visibility = "hidden" if line == "Mods hidden" else "shown"
+            session.toggled = True
         elif line.startswith("scripts=") and "instructions=" in line:
             session.fallback_packs = numbers(line).get("fallbackPacks")
         elif line.startswith("F10 reloaded "):
@@ -340,6 +361,12 @@ def summarize(rows):
     # metrics stay absent for builds that did not support them.
     sparse = {field for group in OPTIONAL_COUNTS.values() for field in group.values()}
     sparse.update(("reload_switch_ms", "reload_background_ms", "reload_hits", "reload_failures", *RELOAD_FIELDS))
+    sparse.update(("setup_warmImages", "setup_warmWaitMs", "setup_transparentClears", "predicted",
+                   "prediction_ready", "prediction_wait", "prediction_miss", "variant_sync", "variant_sync_ms",
+                   "variant_background", "variant_background_failed", "variant_background_ms"))
+    for key in ("variant_background_max_ms", "prediction_families"):
+        if any(key in row for row in rows):
+            out[key] = max(row.get(key, 0) for row in rows)
     for key in sorted(sparse):
         if any(key in row for row in rows):
             out[key] = sum(row.get(key, 0) for row in rows)
@@ -389,9 +416,9 @@ def summarize(rows):
     return out
 
 
-def select(session, start=0, end=math.inf, last=None, windows=(1, math.inf)):
+def select(session, start=0, end=math.inf, last=None, windows=(1, math.inf), mods=None):
     kept = [r for r in session.windows if r["end_s"] > start and r["start_s"] < end
-            and windows[0] <= r["window"] <= windows[1]]
+            and windows[0] <= r["window"] <= windows[1] and (mods is None or r["mods"] == mods)]
     return kept[-last:] if last else kept
 
 
@@ -470,6 +497,10 @@ def table(report, summary_only):
         print("  " + label, " ".join(f"{k}={fmt(s.get(k))}" for k in keys.split()))
     events = ("reload_switch_ms", "reload_longest_ms", "reload_background_ms", "reload_hits", "reload_failures", *RELOAD_FIELDS)
     additional = [("F10", events), ("Character", VM_FIELDS),
+                  ("Textures", ("setup_warmImages", "setup_warmWaitMs", "setup_transparentClears")),
+                  ("Prediction", ("predicted", "prediction_ready", "prediction_wait", "prediction_miss",
+                                  "variant_sync", "variant_sync_ms", "variant_background", "variant_background_ms",
+                                  "variant_background_max_ms", "variant_background_failed", "prediction_families")),
                   ("Menu", ("menus", "menu_recorded", "menu_replayed", "menu_ms_f", "menu_spare",
                             "menu_saturated", "menu_wait_ms_f", "menu_submit_ms_f")),
                   ("Queue", (*QUEUE_TOTALS.values(), *QUEUE_PEAKS.values()))]
@@ -487,6 +518,8 @@ def main(argv=None):
     parser.add_argument("logs", type=Path, nargs="+")
     parser.add_argument("--start", type=float, default=0, help="elapsed seconds, start of overlap range")
     parser.add_argument("--end", type=float, default=math.inf, help="elapsed seconds, exclusive end")
+    parser.add_argument("--mods", choices=("shown", "hidden", "mixed"),
+                        help="include only complete windows at one visibility or only windows spanning a toggle")
     parser.add_argument("--windows", metavar="FIRST:LAST", help="inclusive, 1-based interval numbers")
     parser.add_argument("--last", type=int, help="last N selected intervals per launch")
     parser.add_argument("--summary-only", action="store_true")
@@ -506,7 +539,7 @@ def main(argv=None):
         try:
             with path.open("rb") as stream:
                 for run, session in enumerate(parse(stream), 1):
-                    rows = select(session, args.start, args.end, args.last, bounds)
+                    rows = select(session, args.start, args.end, args.last, bounds, args.mods)
                     report = dict(log=f"{index}:{path.name}#{run}", version=session.version, build=session.build,
                                   partial_lines=session.partial_lines, skipped=session.skipped,
                                   summary=summarize(rows) if rows else {})
@@ -521,19 +554,23 @@ def main(argv=None):
         flat = []
         for report in reports:
             meta = {k: v for k, v in report.items() if k not in ("summary", "windows")}
-            flat.extend(meta | row for row in report.get("windows", [report["summary"]]))
+            # The JSON export retains lossless samples. Keep the window
+            # table within spreadsheet cell limits even at high FPS.
+            flat.extend(meta | {k: v for k, v in row.items() if k != "intervals_ns"}
+                        for row in report.get("windows", [report["summary"]]))
         if flat:
             writer = csv.DictWriter(sys.stdout, fieldnames=list(dict.fromkeys(k for row in flat for k in row)),
                                     lineterminator="\n")
             writer.writeheader()
             writer.writerows(flat)
     else:
-        print("Full intervals; _f = per game frame; patch included in graphics_setup_ms; "
-              "errors = counter deltas; '-' = unavailable. Percentiles are per window.")
+        print("Full intervals. _f is per game frame. Graphics setup includes patch time. "
+              "Errors are counter deltas. '-' means unavailable. Pooled Low FPS requires complete distributions.")
         for report in reports:
             table(report, args.summary_only)
         if len(reports) > 1:
-            columns = ("seconds", "fps", "presents_s", "worst_p99_ms", "graphics_ms_s",
+            columns = ("seconds", "fps", "game_low_1_fps", "game_low_0_1_fps", "frames_50ms",
+                       "presents_s", "worst_p99_ms", "graphics_ms_s",
                        "core_ms_f", "fence_ms_f", "lock_ms_f", "fallback", "errors")
             print("\nlog", *columns)
             for report in reports:

@@ -31,7 +31,7 @@ struct QueueCosts {
         }
     };
     struct Snapshot {
-        Calls submit,present,acquire,fence,semaphore;
+        Calls submit,present,acquire,fence,semaphore,deviceIdle,queueIdle;
         Span longest;
         uint64_t firstSubmit{};
     };
@@ -51,8 +51,9 @@ struct QueueCosts {
         if (ns<100'000) return;
         std::lock_guard lock(mutex);
         (current.*kind).add(ns);
-        current.longest.note(kind==&Snapshot::acquire?"acquire":kind==&Snapshot::fence?"fence":"semaphore",
-                             start,ns,thread);
+        const auto op=kind==&Snapshot::acquire?"acquire":kind==&Snapshot::fence?"fence":
+                      kind==&Snapshot::deviceIdle?"deviceIdle":kind==&Snapshot::queueIdle?"queueIdle":"semaphore";
+        current.longest.note(op,start,ns,thread);
     }
     Snapshot take() {
         std::lock_guard lock(mutex);
@@ -72,6 +73,19 @@ struct FrameActivity {
     bool io{};
 };
 
+// A report can drain the live counters between two boundaries. Accumulate
+// those drains separately and difference only the counters used in stalls.
+struct ComputeTimes {
+    uint64_t decode{},imageWait{},wait{},submit{},readback{};
+    void add(const auto &s) {
+        decode+=s.decodeNs;imageWait+=s.imageWaitNs;wait+=s.waitNs;
+        submit+=s.submitNs;readback+=s.readbackNs;
+    }
+    ComputeTimes since(const ComputeTimes &s) const {
+        return {decode-s.decode,imageWait-s.imageWait,wait-s.wait,submit-s.submit,readback-s.readback};
+    }
+};
+
 struct FrameSample {
     uint32_t frame{},thread{},drawThread{};
     char boundary{};
@@ -79,6 +93,7 @@ struct FrameSample {
     uint64_t elapsed{},cycles{},firstDraw{},lastDraw{};
     QueueCosts::Snapshot driver;
     FrameActivity activity;
+    ComputeTimes compute;
     uint64_t start{},firstIndexed{},kernelNs{};
     uint32_t indexThread{};
     std::array<char,64> kernel{};
@@ -100,6 +115,8 @@ struct FrameSamples {
         driver.acquire.merge(s.driver.acquire);
         driver.fence.merge(s.driver.fence);
         driver.semaphore.merge(s.driver.semaphore);
+        driver.deviceIdle.merge(s.driver.deviceIdle);
+        driver.queueIdle.merge(s.driver.queueIdle);
         if (!s.elapsed) return;
         ++measured;
         focused+=s.focused;
