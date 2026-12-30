@@ -224,12 +224,22 @@ bool scripted_draw(VkCommandBuffer cmd,CommandState &s,u32 hash,const DrawArgs &
     if (in.discardSlot>=0)
         for (const auto &packet:result.draws)
             if (packet.namedMaterial && packet.slots.get(ef::DrawSlots::PixelViews,in.discardSlot).data) ++rt->metrics.discardMaps;
-    for (size_t i=0;i<batch.size();++i) {
-        if (!batch[i].nonIndexed && result.draws[i].opacity && !in.translucentShadow) {
+    auto layer=[&](size_t i) {
+        return !batch[i].nonIndexed && result.draws[i].opacity && !in.translucentShadow;
+    };
+    for (size_t i=0;i<batch.size();) {
+        if (layer(i)) {
             observe_translucent(s,layout,result.draws[i],batch[i]);
             queue_layer(cmd,s,layout,result.draws[i],batch[i]);
+            record_packet(cmd,s,layout,batch[i++]);
+        } else {
+            const auto begin=i++;
+            while (i<batch.size() && !layer(i)) ++i;
+            if (i==begin+1) record_packet(cmd,s,layout,batch[begin]);
+            else record_packets(cmd,s,layout,std::span(batch).subspan(begin,i-begin));
         }
-        record_packet(cmd,s,layout,batch[i]);
+    }
+    for (size_t i=0;i<batch.size();++i) {
         if (result.draws[i].auxiliaryGlow) rt->metrics.glowMisses.note_auxiliary(layout.ps.fingerprint);
         if (batch[i].noFade) ++rt->metrics.noFade;
         if (batch[i].keptMesh) ++rt->metrics.customKept;

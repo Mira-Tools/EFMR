@@ -27,7 +27,12 @@ struct BatchDraw {
     VkDescriptorSet extra{};
     ef::Draw draw{};
     u32 instances{},start{};
-    struct Set { u32 slot; VkDescriptorSet original, replacement; std::vector<u32> offsets; };
+    struct Set {
+        u32 slot;
+        VkDescriptorSet original,replacement;
+        std::vector<u32> offsets;
+        bool operator==(const Set &) const=default;
+    };
     std::pmr::vector<Set> sets;
     Bound indirect{};
     std::optional<std::array<float,4>> blendConstants;
@@ -44,6 +49,7 @@ bool bind_custom_parameters(VkCommandBuffer cmd,GraphicsPipeline &layout,const e
 bool prepare_packet(VkCommandBuffer cmd,const CommandState &s,GraphicsPipeline &layout,
     const ef::Input &in,const ef::Packet &packet,BatchDraw &draw,PoseUploads *poses=nullptr);
 void record_packet(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipeline &layout,const BatchDraw &draw);
+void record_packets(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipeline &layout,std::span<const BatchDraw> draws);
 void sample_draw(CommandState &s,const GraphicsPipeline &layout,const ef::Input &in,const ef::Output &out,
     std::span<const BatchDraw> batch={});
 } // namespace ef::vk

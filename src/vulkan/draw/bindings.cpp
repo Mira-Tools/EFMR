@@ -110,7 +110,7 @@ static bool make_set(VkCommandBuffer cmd,const CommandState &s,u32 index,std::sp
                 entry.image.imageLayout=VK_IMAGE_LAYOUT_GENERAL;
                 if (replay) replay->images.try_emplace(entry.image.imageView,texture);
                 // Pin the exact image written, which may be a reduced material copy.
-                recording.pins.push_back(std::move(texture));
+                recording.pin(std::move(texture));
             }
             entry.image.sampler=b->descriptorType==VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER?donor->second.image.sampler:nullptr;
             continue;
@@ -169,7 +169,7 @@ static bool make_set(VkCommandBuffer cmd,const CommandState &s,u32 index,std::sp
         ci.pPoolSizes=sizes.data();
         if (api.CreateDescriptorPool(rt->device,&ci,nullptr,&bank.pool)!=VK_SUCCESS) return false;
         recording.descriptors.push_back(bank.pool);
-        recording.pins.push_back(set.shape);
+        recording.pin(set.shape);
         bank.remaining=page;
     }
     VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -300,7 +300,7 @@ bool prepare_sets(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipeli
     }
     if (!touched) return true;
     if (!layout.layout) return false;
-    rt->recordings[cmd].pins.push_back(layout.layout);
+    rt->recordings[cmd].pin(layout.layout);
     draw.sets.reserve(draw.sets.size()+std::popcount(touched));
     std::span<const NewBinding> pending=changes;
     for (;touched;touched&=touched-1) {

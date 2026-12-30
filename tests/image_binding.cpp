@@ -111,6 +111,112 @@ height=2
     return 0;
 }
 
+int packet_sequence() {
+    // Compare the state observed at every draw with the independent path,
+    // including the game state after the last packet.
+    struct State {
+        VkPipeline pipeline{};
+        VkBuffer vertex{},index{};
+        VkDescriptorSet set{};
+        VkDeviceSize vbOffset{},stride{},ibOffset{},size{};
+        VkIndexType type{};
+        u32 dynamic{};
+        float blend{};
+        bool operator==(const State &) const=default;
+    };
+    static State state;
+    static u32 binds;
+    static std::vector<std::pair<u32,State>> trace;
+    CommandState game;
+    GraphicsPipeline layout;
+    layout.layout=std::make_shared<PipelineLayout>();
+    game.pipeline=handle<VkPipeline>(1);
+    game.sets[0].set=handle<VkDescriptorSet>(2);
+    game.sets[0].offsets={100};
+    game.vb[0]={handle<VkBuffer>(3),12};
+    game.strides[0]=12;
+    game.ib={handle<VkBuffer>(4),2};
+    game.indexSize=256;
+    game.type=VK_INDEX_TYPE_UINT16;
+    game.blendConstants=std::array<float,4>{1};
+    layout.dynamicBlend=true;
+    const State original{game.pipeline,game.vb[0].buffer,game.ib.buffer,game.sets[0].set,
+                         12,12,2,256,game.type,100,1};
+    api.CmdBindPipeline=[](VkCommandBuffer,VkPipelineBindPoint,VkPipeline p) {state.pipeline=p;++binds;};
+    api.CmdBindDescriptorSets=[](VkCommandBuffer,VkPipelineBindPoint,VkPipelineLayout,u32,u32,
+                                 const VkDescriptorSet *sets,u32,const u32 *offsets) {
+        state.set=*sets;state.dynamic=*offsets;++binds;
+    };
+    game.bindVertices2=[](VkCommandBuffer,u32,u32,const VkBuffer *v,const VkDeviceSize *offsets,
+                          const VkDeviceSize *,const VkDeviceSize *strides) {
+        state.vertex=*v;state.vbOffset=*offsets;state.stride=*strides;++binds;
+    };
+    game.bindIndex2=[](VkCommandBuffer,VkBuffer b,VkDeviceSize offset,VkDeviceSize size,VkIndexType t) {
+        state.index=b;state.ibOffset=offset;state.size=size;state.type=t;++binds;
+    };
+    api.CmdBindIndexBuffer=[](VkCommandBuffer,VkBuffer b,VkDeviceSize offset,VkIndexType t) {
+        state.index=b;state.ibOffset=offset;state.size=0;state.type=t;++binds;
+    };
+    api.CmdSetBlendConstants=[](VkCommandBuffer,const float *c) {state.blend=*c;++binds;};
+    api.CmdDrawIndexed=[](VkCommandBuffer,u32,u32,u32 first,int,u32) {trace.emplace_back(first,state);};
+    api.CmdDrawIndexedIndirect=[](VkCommandBuffer,VkBuffer,VkDeviceSize offset,u32,u32) {
+        trace.emplace_back(u32(offset),state);
+    };
+    const auto cmd=handle<VkCommandBuffer>(3);
+    std::array<BatchDraw,8> batch;
+    u32 sequence=0;
+    for (auto &d:batch) {
+        d.pipeline=handle<VkPipeline>(10);
+        d.ib={handle<VkBuffer>(11),16};d.type=VK_INDEX_TYPE_UINT32;
+        d.vb[0]={handle<VkBuffer>(12),40};d.stride[0]=20;
+        d.sets.push_back({0,game.sets[0].set,handle<VkDescriptorSet>(13),{200}});
+        d.draw.first=++sequence;
+    }
+    auto compare=[&](bool identical) {
+        state=original;
+        trace.clear();
+        binds=0;
+        for (const auto &d:batch) record_packet(cmd,game,layout,d);
+        CHECK(state==original && trace.size()==batch.size());
+        const auto ref=trace;
+        const auto separate=binds;
+        trace.clear();
+        binds=0;
+        record_packets(cmd,game,layout,{});
+        record_packets(cmd,game,layout,batch);
+        CHECK(state==original && trace==ref);
+        CHECK(identical?(separate==64 && binds==8):binds<separate);
+        return 0;
+    };
+    CHECK(!compare(true));
+    batch[2].sets[0].offsets[0]=204;
+    batch[3].stride[0]=24;
+    batch[4].ib.offset=32;
+    batch[4].indirect={handle<VkBuffer>(20),64};
+    batch[5].type=VK_INDEX_TYPE_UINT16;
+    batch[6].blendConstants=std::array<float,4>{0.5f};
+    batch[7].pipeline=handle<VkPipeline>(15);
+    CHECK(!compare(false));
+    return 0;
+}
+
+int retained_owners() {
+    Recording recording;
+    auto value=std::make_shared<u32>(3);
+    recording.pin(value);
+    recording.pin(value);
+    CHECK(recording.pins.size()==1 && value.use_count()==2);
+    // An alias with another control block still needs its own strong pin.
+    auto other=std::make_shared<u32>(9);
+    std::shared_ptr<u32> alias(other,value.get());
+    recording.pin(alias);
+    CHECK(recording.pins.size()==2 && other.use_count()==3);
+    recording.pins.clear();
+    recording.pin(alias);
+    CHECK(recording.pins.size()==1 && other.use_count()==3);
+    return 0;
+}
+
 int packet_bindings() {
     CommandState state;
     GraphicsPipeline layout;
@@ -379,5 +485,7 @@ int main() {
         CHECK(!facts());
     }
     CHECK(!packet_bindings());
+    CHECK(!packet_sequence());
+    CHECK(!retained_owners());
     std::cout<<"preserved incompatible slots and compatible game views\n";
 }

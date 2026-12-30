@@ -68,7 +68,7 @@ bool bind_effect(VkCommandBuffer cmd,GraphicsPipeline &layout,GraphicsPipeline::
     if (activeMask && (activeMask>rt->scripts.shader_rules().size() ||
         !rt->scripts.shader_rules()[activeMask-1].mask)) return fail(CutoutError::Texture);
     if (legacy && !custom) {
-        if (visible) recording.pins.push_back(layout.visibleScripts[draw.wide]);
+        if (visible) recording.pin(layout.visibleScripts[draw.wide]);
         else pin_script(cmd,layout,draw.wide);
     }
     // A cutout-only shader uses binding 2 directly. Avoid allocating a
@@ -142,7 +142,7 @@ bool bind_effect(VkCommandBuffer cmd,GraphicsPipeline &layout,GraphicsPipeline::
         if (i) {
             if (recording.replay && !custom && !legacy)
                 recording.replay->images.try_emplace(views[i-1],textures[i-1]);
-            recording.pins.push_back(std::move(textures[i-1]));
+            recording.pin(std::move(textures[i-1]));
             images[i-1]={nullptr,views[i-1],VK_IMAGE_LAYOUT_GENERAL};
             w.pImageInfo=&images[i-1];
         } else w.pBufferInfo=&buffer;

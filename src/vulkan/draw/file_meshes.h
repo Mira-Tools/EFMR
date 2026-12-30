@@ -18,18 +18,29 @@ class FileMeshes {
     Table current,previous;
     // Current entries pin the byte storage and remain address-stable on
     // rehash. Both index and vertex uploads have the same Vulkan usage.
-    std::unordered_map<const Bytes *,Entry *> sources;
+    using Item=typename Table::value_type;
+    std::unordered_map<const Bytes *,const Item *> sources;
     u32 reloadFrame{};
 public:
     uint64_t reused{},savedBytes{},uploaded{},changed{},shared{},sharedBytes{};
 
-    std::shared_ptr<Upload> get(Data &data,auto create) {
-        if (data.file.empty() || data.revision || data.mapped || data.image) return {};
-        auto &entry=current[data.file];
+    const std::shared_ptr<Upload> &get(Data &data,auto create) {
+        static const std::shared_ptr<Upload> empty;
+        if (data.file.empty() || data.revision || data.mapped || data.image) return empty;
+        // Bytes are owned by the table. A matching name also preserves the
+        // per-path rule if another declaration later loads different bytes.
+        // Comparing native strings avoids rehashing a long path per stream.
+        if (data.bytes) {
+            const auto same=sources.find(data.bytes.get());
+            if (same!=sources.end() && same->second->first.native()==data.file.native())
+                return same->second->second.gpu;
+        }
+        auto &item=*current.try_emplace(data.file).first;
+        auto &entry=item.second;
         if (entry.gpu) return entry.gpu;
-        if (!data.load()) return {};
+        if (!data.load()) return empty;
         if (auto same=sources.find(data.bytes.get());same!=sources.end()) {
-            entry=*same->second;
+            entry=same->second->second;
             previous.erase(data.file);
             ++shared;
             sharedBytes+=data.bytes->size();
@@ -46,11 +57,11 @@ public:
         }
         if (!entry.gpu) {
             auto gpu=create(data);
-            if (!gpu) return {};
+            if (!gpu) return empty;
             entry={data.bytes,std::move(gpu)};
             uploaded+=data.bytes->size();
         }
-        sources.emplace(data.bytes.get(),&entry);
+        sources.emplace(data.bytes.get(),&item);
         return entry.gpu;
     }
 

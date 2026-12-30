@@ -20,25 +20,24 @@ static std::shared_ptr<Upload> mesh_upload(const ef::Data &source) {
 }
 static Bound geometry(VkCommandBuffer cmd,const ef::View &v,Upload **cached=nullptr) {
     if (!v.data) return {};
-    std::shared_ptr<Upload> gpu;
     auto &cache=rt->meshes;
-    if (!v.data->file.empty() && !v.data->revision) {
-        gpu=rt->uploads.get(*v.data,mesh_upload);
-        if (!gpu) return {};
-    } else gpu=cache.find(v,rt->frame,mesh_upload);
+    auto bind=[&](const std::shared_ptr<Upload> &gpu) -> Bound {
+        if (!gpu || gpu->bytes<=v.offset) return {};
+        if (cached) *cached=gpu.get();
+        auto &recording=rt->recordings[cmd];
+        if (recording.replay) recording.replay->buffers.try_emplace(gpu->buffer,gpu->bytes,gpu);
+        recording.pin(gpu);
+        return {gpu->buffer,v.offset};
+    };
+    if (!v.data->file.empty() && !v.data->revision) return bind(rt->uploads.get(*v.data,mesh_upload));
+    auto gpu=cache.find(v,rt->frame,mesh_upload);
     if (!gpu) {
         const auto before=rt->metrics.streamBytes;
         auto result=snapshot(cmd,v);
         cache.streamed+=rt->metrics.streamBytes-before;
         return result;
     }
-    if (gpu->bytes<=v.offset) return {};
-    if (cached) *cached=gpu.get();
-    auto &recording=rt->recordings[cmd];
-    if (recording.replay) recording.replay->buffers.try_emplace(gpu->buffer,gpu->bytes,gpu);
-    const auto buffer=gpu->buffer;
-    recording.pins.push_back(std::move(gpu));
-    return {buffer,v.offset};
+    return bind(gpu);
 }
 // The script replaced vb0 with its own data and left vb3, which the game
 // binds separately with a copy of vb0's layout: its previous positions.
@@ -173,7 +172,7 @@ bool prepare_packet(VkCommandBuffer cmd,const CommandState &s,GraphicsPipeline &
         if (variant && variant->pipeline) {
             draw.pipeline=variant->pipeline;
             if (variant->extra && !bind_custom_parameters(cmd,layout,packet,draw,variant->extra)) return false;
-            rt->recordings[cmd].pins.push_back(std::move(variant));
+            rt->recordings[cmd].pin(std::move(variant));
         } else {
             // A failed vertex replacement must not reintroduce the original
             // body into just one pass. Only retain a fully bounded Mod mesh
@@ -258,25 +257,55 @@ static void bind_vertices(VkCommandBuffer cmd,const CommandState &s,const BatchD
     }
 }
 
-void record_packet(VkCommandBuffer cmd, const CommandState &s, const GraphicsPipeline &layout, const BatchDraw &draw) {
-    bind_sets(cmd,s,layout,draw,false);
-    if (draw.pipeline) api.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,draw.pipeline);
+namespace {
+// Only consecutive packets from one fully prepared script decision can
+// share state. Never cross a layer capture or a pipeline/blend transition.
+// Binding a static pipeline can invalidate dynamic state in the next one.
+struct Retained {
+    bool pipeline{},sets{},vertices{},index{};
+};
+Retained unchanged(const BatchDraw &a,const BatchDraw &b) {
+    if (a.pipeline!=b.pipeline || a.blendConstants || b.blendConstants) return {};
+    auto same=[](Bound x,Bound y) {return x.buffer==y.buffer && x.offset==y.offset;};
+    return {true,!a.extra && !b.extra && a.sets==b.sets,
+            std::equal(a.vb.begin(),a.vb.end(),b.vb.begin(),same) && a.stride==b.stride,
+            same(a.ib,b.ib) && a.type==b.type};
+}
+
+void record(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipeline &layout,
+            const BatchDraw &draw,Retained before,Retained after) {
+    if (!before.sets) bind_sets(cmd,s,layout,draw,false);
+    if (draw.pipeline && !before.pipeline) api.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,draw.pipeline);
     if (draw.blendConstants) api.CmdSetBlendConstants(cmd,draw.blendConstants->data());
     if (draw.extra) api.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,
         layout.layout->extended,layout.layout->extras,1,&draw.extra,0,nullptr);
-    bind_vertices(cmd,s,draw,false);
-    if (draw.ib.buffer) api.CmdBindIndexBuffer(cmd,draw.ib.buffer,draw.ib.offset,draw.type);
+    if (!before.vertices) bind_vertices(cmd,s,draw,false);
+    if (draw.ib.buffer && !before.index) api.CmdBindIndexBuffer(cmd,draw.ib.buffer,draw.ib.offset,draw.type);
     if (draw.indirect.buffer)
         api.CmdDrawIndexedIndirect(cmd,draw.indirect.buffer,draw.indirect.offset,1,sizeof(VkDrawIndexedIndirectCommand));
     else if (draw.nonIndexed) api.CmdDraw(cmd,draw.draw.count,draw.instances,draw.draw.first,draw.start);
     else api.CmdDrawIndexed(cmd,draw.draw.count,draw.instances,draw.draw.first,draw.draw.base,draw.start);
-    if (draw.ib.buffer) {
+    if (draw.ib.buffer && !after.index) {
         if (s.indexSize) s.bindIndex2(cmd,s.ib.buffer,s.ib.offset,s.indexSize,s.type);
         else api.CmdBindIndexBuffer(cmd,s.ib.buffer,s.ib.offset,s.type);
     }
-    bind_vertices(cmd,s,draw,true);
-    if (draw.pipeline) api.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,game_pipeline(s.pipeline));
+    if (!after.vertices) bind_vertices(cmd,s,draw,true);
+    if (draw.pipeline && !after.pipeline) api.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,game_pipeline(s.pipeline));
     if (draw.blendConstants && layout.dynamicBlend) api.CmdSetBlendConstants(cmd,s.blendConstants->data());
-    bind_sets(cmd,s,layout,draw,true);
+    if (!after.sets) bind_sets(cmd,s,layout,draw,true);
+}
+}
+
+void record_packet(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipeline &layout,const BatchDraw &draw) {
+    record(cmd,s,layout,draw,{},{});
+}
+
+void record_packets(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipeline &layout,std::span<const BatchDraw> draws) {
+    Retained before;
+    for (size_t i=0;i<draws.size();++i) {
+        const auto after=i+1<draws.size()?unchanged(draws[i],draws[i+1]):Retained{};
+        record(cmd,s,layout,draws[i],before,after);
+        before=after;
+    }
 }
 } // namespace ef::vk

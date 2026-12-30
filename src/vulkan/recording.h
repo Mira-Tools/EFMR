@@ -62,6 +62,19 @@ struct Recording {
     std::vector<Replacement> scratch;
     std::unordered_map<VkDescriptorSetLayout,Bank> setPools;
     std::vector<std::shared_ptr<void>> pins;
+    // Repeated mesh, texture and layout references need just one strong
+    // owner per recording. Hints are indices, never pointers into a vector.
+    // Explicit replay tickets still append, preserving their pin indices.
+    std::array<u32,64> recentPins{};
+    template<class P> void pin(P &&p) {
+        auto &index=recentPins[(reinterpret_cast<uintptr_t>(p.get())>>5)%recentPins.size()];
+        if (index<pins.size()) {
+            const auto &held=pins[index];
+            if (held.get()==p.get() && !held.owner_before(p) && !p.owner_before(held)) return;
+        }
+        index=u32(pins.size());
+        pins.emplace_back(std::forward<P>(p));
+    }
     std::vector<Page> pages;
     // Short records in a large binding whose tail has to read as zero. Every
     // slot of such a page has one size, whatever order the draws arrive in.
