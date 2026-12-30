@@ -37,6 +37,11 @@ static bool replace(VkCommandBuffer cmd,u32 count,u32 instances,u32 first,int ba
     auto found = rt->commands.find(cmd);
     if (found == rt->commands.end()) return false;
     ++found->second.indexed;
+    if (!rt->metrics.firstIndexed && rt->diagnostics.enabled && rt->diagnostics.slow) {
+        rt->metrics.firstIndexed=std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        rt->metrics.indexThread=GetCurrentThreadId();
+    }
     if (rt->uiProbe.sampling()) rt->uiProbe.observe(cmd,found->second,count,instances,first,base,start);
     const DrawArgs args{count,first,base,instances,start};
     const bool wanted=rt->scripts.wants_draw(args);

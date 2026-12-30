@@ -13,6 +13,9 @@
 namespace ef::vk {
 namespace {
 using Clock=std::chrono::steady_clock;
+uint64_t timestamp_ns(Clock::time_point start) {
+    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count());
+}
 uint64_t elapsed_ns(Clock::time_point start) {
     return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count());
 }
@@ -73,7 +76,7 @@ template<class Submit> VkResult submit(auto next,VkQueue q,u32 n,const Submit *s
     const auto result=next(q,n,submits,fence);
     const auto ns=elapsed_ns(start);
     if (active.load()!=device) return result;
-    rt->metrics.note_submit(ns);
+    rt->metrics.note_submit(ns,timestamp_ns(start));
     // Inline and indirect writes can leave no index data to publish.
     // Avoid taking the recording lock again on those transfers.
     return batch && !batch->empty()?publish_indices(batch,result):result;
@@ -85,7 +88,7 @@ VkResult timed_wait(VkDevice d,uint64_t timeout,QueueCosts::Calls QueueCosts::Sn
     if (!timeout || d!=active.load()) return call();
     const auto start=Clock::now();
     const auto result=call();
-    if (d==active.load()) rt->metrics.queues.stall(kind,elapsed_ns(start));
+    if (d==active.load()) rt->metrics.queues.stall(kind,elapsed_ns(start),timestamp_ns(start),GetCurrentThreadId());
     return result;
 }
 }
@@ -203,7 +206,7 @@ VkResult VKAPI_CALL onQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *inf
     const auto start=Clock::now();
     const auto result=api.QueuePresentKHR(queue,info);
     const auto ns=elapsed_ns(start);
-    if (device==active.load()) rt->metrics.note_present(ns);
+    if (device==active.load()) rt->metrics.note_present(ns,timestamp_ns(start));
     if (!captured.empty()) {
         try {
             std::unique_lock lock(rt->guard);

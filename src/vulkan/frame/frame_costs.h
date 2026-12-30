@@ -22,14 +22,37 @@ struct QueueCosts {
             peak=std::max(peak,other.peak);
         }
     };
-    struct Snapshot {Calls submit,present,acquire,fence,semaphore;};
-    void submit(uint64_t ns) {std::lock_guard lock(mutex);current.submit.add(ns);}
-    void present(uint64_t ns) {std::lock_guard lock(mutex);current.present.add(ns);}
-    void stall(Calls Snapshot::*kind,uint64_t ns) {
+    struct Span {
+        uint64_t start{},ns{};
+        uint32_t thread{};
+        const char *kind{};
+        void note(const char *operation,uint64_t begin,uint64_t duration,uint32_t id) {
+            if (duration>ns && begin && id) *this={begin,duration,id,operation};
+        }
+    };
+    struct Snapshot {
+        Calls submit,present,acquire,fence,semaphore;
+        Span longest;
+        uint64_t firstSubmit{};
+    };
+    void submit(uint64_t ns,uint64_t start=0,uint32_t thread=0) {
+        std::lock_guard lock(mutex);
+        current.submit.add(ns);
+        if (!current.firstSubmit || (start && start<current.firstSubmit)) current.firstSubmit=start;
+        current.longest.note("submit",start,ns,thread);
+    }
+    void present(uint64_t ns,uint64_t start=0,uint32_t thread=0) {
+        std::lock_guard lock(mutex);
+        current.present.add(ns);
+        current.longest.note("present",start,ns,thread);
+    }
+    void stall(Calls Snapshot::*kind,uint64_t ns,uint64_t start=0,uint32_t thread=0) {
         // Keep short waits off the shared counter lock.
         if (ns<100'000) return;
         std::lock_guard lock(mutex);
         (current.*kind).add(ns);
+        current.longest.note(kind==&Snapshot::acquire?"acquire":kind==&Snapshot::fence?"fence":"semaphore",
+                             start,ns,thread);
     }
     Snapshot take() {
         std::lock_guard lock(mutex);
@@ -40,12 +63,25 @@ private:
     Snapshot current;
 };
 
+struct FrameActivity {
+    struct Cpu {
+        uint32_t thread{};
+        uint64_t ns{},cycles{};
+    } window,render;
+    uint64_t readBytes{},writtenBytes{};
+    bool io{};
+};
+
 struct FrameSample {
     uint32_t frame{},thread{},drawThread{};
     char boundary{};
     bool focused{};
     uint64_t elapsed{},cycles{},firstDraw{},lastDraw{};
     QueueCosts::Snapshot driver;
+    FrameActivity activity;
+    uint64_t start{},firstIndexed{},kernelNs{};
+    uint32_t indexThread{};
+    std::array<char,64> kernel{};
     uint64_t hash{},prepare{},script{},binding{},shader{},ui{},input{},vm{},menu{},menuWait{},menuSubmit{};
     uint64_t lock{},pipeline{},firstUse{},warmWait{},maintenance{},report{},texture{};
 };
@@ -53,7 +89,8 @@ struct FrameSample {
 struct FrameSamples {
     QueueCosts::Snapshot driver;
     uint32_t measured{},focused{},over20{},over50{},focusedOver20{},focusedOver50{},kept{};
-    uint64_t focusedSlowNs{};
+    uint64_t focusedSlowNs{},lateScriptNs{};
+    uint32_t lateScript{},noScript{},longWait{};
     // Bound the text and disk traffic even when a game limits background
     // rendering to a few FPS. Keep the worst intervals, not the first six.
     std::array<FrameSample,6> slow{};
@@ -71,6 +108,12 @@ struct FrameSamples {
         focusedOver20+=s.focused;
         if (s.elapsed>=50'000'000) {
             ++over50;
+            if (!s.drawThread) ++noScript;
+            else if (s.firstDraw>=s.elapsed-s.elapsed/4) {
+                ++lateScript;
+                lateScriptNs+=s.firstDraw;
+            }
+            if (s.driver.longest.ns>=20'000'000) ++longWait;
             if (s.focused) {
                 ++focusedOver50;
                 focusedSlowNs+=s.elapsed;

@@ -4,7 +4,8 @@
     python -B tools/frame_report.py run.log --last 6 --format json
 
 Times are elapsed seconds within each launch. Include whole intervals overlapping
-[start, end). Percentiles belong to a single interval and cannot be pooled.
+[start, end). Pool only complete interval distributions for Low FPS. Older
+logs retain their window percentiles without fabricating missing intervals.
 """
 import argparse
 import csv
@@ -32,6 +33,8 @@ QUEUE_TOTALS = {
     "measured": "measured_frames", "focused": "focused_frames", "over20": "frames_20ms",
     "focusedOver20": "focused_20ms", "over50": "frames_50ms",
     "focusedOver50": "focused_50ms", "focusedOver50Ms": "focused_slow_ms",
+    "lateScript50": "late_script_50ms", "lateScriptLeadMs": "late_script_lead_ms",
+    "noScript50": "no_script_50ms", "driverWait50": "driver_wait_50ms",
     "submitCalls": "queue_submit_calls", "submitMs": "queue_submit_ms",
     "presentCalls": "queue_present_calls", "presentMs": "queue_present_ms",
 }
@@ -91,6 +94,20 @@ def add_line(row, line):
             row["local_end"] = end[1]
         copy_values(row, numbers(line), {"fps": "fps", "presents/s": "presents_s",
                     "p50": "p50_ms", "p95": "p95_ms", "p99": "p99_ms", "gameLow1Fps": "game_low_1_fps"})
+    elif line.startswith("game intervals "):
+        # New logs encode the sorted intervals with lossless differences.
+        # Never infer a missing tail from window percentiles or partial lines.
+        match = re.fullmatch(r"game intervals count=([0-9]{1,9}) deltasNs=([0-9,]+)", line)
+        if match:
+            values = match[2].split(",")
+            if len(values) == int(match[1]) and all(0 < len(v) <= 20 for v in values):
+                stamps = []
+                ns = 0
+                for delta in values:
+                    ns += int(delta)
+                    stamps.append(ns)
+                if stamps[0] > 0 and ns < 2**64:
+                    row["intervals_ns"] = stamps
     elif line.startswith("game frames="):
         clock = re.search(r"\bclock=(\S+)", line)
         row["clock"] = clock[1] if clock else "?"
@@ -113,6 +130,8 @@ def add_line(row, line):
         if "intervalMs" in sample and "frame" in sample:
             if by := re.search(r"\bby=([PDR])\b", line):
                 sample["by"] = by[1]
+            for key, value in re.findall(r"\b(peakKernel|driverOp)=(\S+)", line):
+                sample[key] = value
             row.setdefault("slow_frames", []).append(sample)
     elif line.startswith("scripts=") and "fallback=" in line:
         values = numbers(line)
@@ -297,6 +316,16 @@ def summarize(rows):
                worst_window=worst["window"], worst_p99_ms=worst["p99_ms"],
                counter_resets=sum(bool(r["reset"]) for r in rows))
     common = set(rows[0]).intersection(*rows[1:])
+    if "intervals_ns" in common and all(
+            len(r["intervals_ns"]) == r.get("measured_frames", r["frames"]) for r in rows):
+        times = sorted(ns for r in rows for ns in r["intervals_ns"])
+        n = len(times)
+        if n:
+            for denominator, key in ((100, "game_low_1_fps"), (1000, "game_low_0_1_fps")):
+                count = (n + denominator - 1) // denominator
+                out[key] = 1e9 * count / sum(times[-count:])
+            out.update(intervals=n, p99_ms=times[(99*n - 1)//100]/1e6,
+                       max_interval_ms=times[-1]/1e6)
     summarize_events(out, rows)
     totals = ("presents", "fallback", "errors", "dispatches", "unavailableTextures", "patchFailures",
               "reloads", "graphics_setup_ms", "patch_ms", "hlsl_ms", "decode_ms", "compute_pipelines_ms",
@@ -412,6 +441,7 @@ def table(report, summary_only):
                 print("  Slow frame", *[f"{k}={fmt(v)}" for k, v in sample.items()])
     for label, keys in (
         ("Summary", "windows start_s end_s seconds frames fps presents_s worst_window worst_p99_ms"),
+        ("Game intervals", "intervals game_low_1_fps game_low_0_1_fps p99_ms max_interval_ms"),
         ("Setup", "graphics_setup_ms patch_ms graphics_ms_s hlsl_ms compute_pipelines_ms decode_ms"),
         ("Compute", "gpu_dispatches host_replays replay_copy_kb_f submit_ms_f fence_ms_f image_fence_ms_f core_ms_f readback_ms_f"),
         ("Transfers", "upload_kb_f reused_block_kb_f buffer_refs ref_kb_f compute_input_kb_f readback_kb_f lock_waits lock_ms_f lock_max_ms"),
@@ -423,6 +453,8 @@ def table(report, summary_only):
         ("Peak sampled pipeline cost", "pipeline_frame pipeline_intervalMs pipeline_gamePipelineMs pipeline_editedOnlyMs pipeline_mixedMs pipeline_firstDrawMs pipeline_gameCache pipeline_privateCache pipeline_editedPrivate"),
         ("Memory", "max_usage_mib min_headroom_mib max_files_mib shares evicted released_mib reused_images changed_images"),
     ):
+        if label == "Game intervals" and "intervals" not in s:
+            continue
         if label == "Variants" and "variants_built" not in s:
             continue
         if label == "Weighted" and "cpu_weighted" not in s:

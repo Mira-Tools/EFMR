@@ -7,6 +7,8 @@
 #include <atomic>
 #include <chrono>
 #include <map>
+#include <memory>
+#include <windows.h>
 #include <string>
 #include <utility>
 
@@ -38,8 +40,25 @@ struct Timing {
 
 struct Metrics {
     QueueCosts queues;
-    void note_submit(uint64_t ns) {queues.submit(ns);}
-    void note_present(uint64_t ns) {queues.present(ns);}
+    void note_submit(uint64_t ns,uint64_t start=0) {queues.submit(ns,start,GetCurrentThreadId());}
+    void note_present(uint64_t ns,uint64_t start=0) {queues.present(ns,start,GetCurrentThreadId());}
+    // Both IDs are observed inside this process. Read counters without
+    // suspending or waiting for either thread, once per game interval.
+    struct ThreadMeter {
+        struct Close {void operator()(HANDLE h) const {CloseHandle(h);}};
+        std::unique_ptr<void,Close> handle;
+        u32 id{};
+        uint64_t ns{},cycles{};
+        bool primed{};
+        FrameActivity::Cpu read(u32 thread);
+    } windowMeter,renderMeter;
+    u32 windowThread{},indexThread{};
+    uint64_t firstIndexed{},kernelNs{};
+    std::array<char,64> kernel{};
+    IO_COUNTERS lastIo{};
+    bool ioPrimed{};
+    FrameActivity activity();
+    void note_kernel(std::string_view name,uint64_t ns);
     FrameSamples samplesByTime;
     Timing maintenanceCost,reportCost;
     uint64_t firstDraw{},lastDraw{},lastCycles{};

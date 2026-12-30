@@ -305,7 +305,16 @@ int main() {
     CHECK(!times.seconds && std::abs(times.fps()-1.f/.011f)<.001f);
     times.report();
     for (int i=100;i>=1;--i) times.note(t+=i*1000000ull);
-    auto percentiles=times.report();
+    std::string deltas;
+    auto percentiles=times.report(&deltas);
+    CHECK(deltas.starts_with("1000000,1000000,") && std::count(deltas.begin(),deltas.end(),',')==99);
+    times.note(t+=8000001);
+    times.note(t+=8000000);
+    times.note(t+=8000000);
+    times.report(&deltas);
+    CHECK(deltas=="8000000,0,1");
+    times.report(&deltas);
+    CHECK(deltas.empty());
     CHECK(percentiles[0]==50 && percentiles[1]==95 && percentiles[2]==99);
     CHECK(percentiles[3]==10);
     times.note(t+10000000);

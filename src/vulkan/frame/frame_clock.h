@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <vector>
+#include <charconv>
+#include <string>
 
 namespace ef {
 struct FrameTimes {
@@ -24,9 +26,23 @@ struct FrameTimes {
         }
         last=now;
     }
-    std::array<double,4> report() {
+    std::array<double,4> report(std::string *deltas=nullptr) {
+        if (deltas) deltas->clear();
         if (intervals.empty()) return {};
         std::sort(intervals.begin(),intervals.end());
+        // Preserve the distribution losslessly for pooling arbitrary log
+        // windows. No extra clock reads, copies or sorting on the draw path.
+        if (deltas) {
+            deltas->reserve(intervals.size()*6);
+            uint64_t previous=0;
+            for (const auto ns:intervals) {
+                char digits[24];
+                const auto end=std::to_chars(digits,digits+sizeof(digits),ns-previous).ptr;
+                if (previous) deltas->push_back(',');
+                deltas->append(digits,end);
+                previous=ns;
+            }
+        }
         auto ms=[&](size_t percentile) {return intervals[(intervals.size()*percentile-1)/100]/1e6;};
         // Throughput of the slowest 1% of game intervals, including hitches
         // beyond p99. Generated presents never enter the denominator.

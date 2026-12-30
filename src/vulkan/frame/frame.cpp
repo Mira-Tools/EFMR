@@ -46,8 +46,9 @@ static void present_scripts() {
     controllers::connect();
     auto hwnd=GetForegroundWindow();
     DWORD owner=0;
-    if (hwnd) GetWindowThreadProcessId(hwnd,&owner);
+    const auto windowThread=hwnd?GetWindowThreadProcessId(hwnd,&owner):0;
     const bool focused=owner==GetCurrentProcessId();
+    rt->metrics.windowThread=focused?windowThread:0;
     if (focused) {
         uid::on_frame();
         lod::on_frame();

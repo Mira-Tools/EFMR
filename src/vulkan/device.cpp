@@ -80,11 +80,18 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         rt->scripts.set_dispatch([](const fs::path &path,ef::Compute &cs){
             Timing::Measure measure{rt->metrics.gpuCost};
             const auto result=rt->kernels.execute(path,cs);
-            if (!rt->diagnostics.enabled || !rt->diagnostics.statistics) return result;
+            const auto &diagnostics=rt->diagnostics;
+            if (!diagnostics.enabled || (!diagnostics.statistics && !diagnostics.slow)) return result;
+            const auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now()-measure.start).count();
             auto u8=path.filename().u8string();
-            auto &cost=rt->metrics.costs[std::string(u8.begin(),u8.end())];
-            cost.ns+=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-measure.start).count();
-            ++cost.calls;
+            std::string name(u8.begin(),u8.end());
+            if (diagnostics.slow) rt->metrics.note_kernel(name,ns);
+            if (diagnostics.statistics) {
+                auto &cost=rt->metrics.costs[std::move(name)];
+                cost.ns+=ns;
+                ++cost.calls;
+            }
             return result;
         });
         if (setup) setup->activate(rt->scripts);

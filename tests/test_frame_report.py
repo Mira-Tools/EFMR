@@ -30,6 +30,32 @@ def parse(data):
 
 
 class FrameReportTests(unittest.TestCase):
+    def test_game_low_pools_intervals_across_windows(self):
+        def dist(n, tail):
+            return f"game intervals count={n} deltasNs=10000000" + ",0" * (n - 2) + f",{tail}\n"
+        data = window(frames=198, extra=dist(198, 90_000_000)) + window(frames=3, extra=dist(3, 390_000_000))
+        session, = parse(HEADER + data)
+        result = report.summarize(session.windows)
+        self.assertEqual((result["p99_ms"], result["intervals"], result["max_interval_ms"]), (10, 201, 400))
+        self.assertAlmostEqual(result["game_low_1_fps"], 3000 / 510)
+        self.assertAlmostEqual(result["game_low_0_1_fps"], 2.5)
+        self.assertEqual(report.summarize(session.windows[-1:])["game_low_1_fps"], 2.5)
+        for bad in ("", dist(2, 0), "game intervals count=3 deltasNs=10000,0,\n",
+                    "game intervals count=3 deltasNs=0,0,0\n"):
+            session, = parse(HEADER + data + window(frames=3, extra=bad))
+            self.assertNotIn("game_low_1_fps", report.summarize(session.windows))
+
+    def test_driver_and_render_activity(self):
+        extra = ("queue driver lateScript50=2 noScript50=3 lateScriptLeadMs=144 driverWait50=1\n"
+                 "slow frame=4 intervalMs=85 by=P firstIndexedAtMs=65 renderCpuMs=16 "
+                 "driverOp=fence driverAtMs=-3.2 peakKernel=Merge.hlsl peakKernelMs=3.2\n")
+        session, = parse(HEADER + 2 * window(extra=extra))
+        result = report.summarize(session.windows)
+        self.assertEqual((result["late_script_50ms"], result["no_script_50ms"], result["driver_wait_50ms"]), (4, 6, 2))
+        self.assertEqual(result["late_script_lead_ms"], 288)
+        sample = session.windows[0]["slow_frames"][0]
+        self.assertEqual((sample["driverOp"], sample["driverAtMs"], sample["peakKernel"]), ("fence", -3.2, "Merge.hlsl"))
+
     def test_foreground_stalls_and_wait_peaks(self):
         def sample(slow, peak):
             return window(extra=f"queue driver focusedOver50=1 focusedOver50Ms={slow} acquireMaxMs={peak}\n")
