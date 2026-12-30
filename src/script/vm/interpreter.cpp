@@ -145,6 +145,12 @@ void Machine::run(Id id,unsigned depth) {
         drawing=&shader;
     }
     auto &commands=list->code;
+    auto charge=[&](size_t count) {
+        const auto skipped=std::min(count,budget);
+        budget-=skipped;
+        program.stats.instructions+=skipped;
+        if (skipped!=count) throw Fault{"command limit"};
+    };
     for (size_t pc=0;!aborted && pc<commands.size();) {
         if (!budget) throw Fault{"command limit"};
         --budget;
@@ -169,10 +175,7 @@ void Machine::run(Id id,unsigned depth) {
             const float count=input?float(input->instances):0.f;
             if (count>program.exprs[i.a].value) break;
             // Charge the skipped comparisons just as individual branches.
-            const auto skipped=std::min<size_t>(i.c,budget);
-            budget-=skipped;
-            program.stats.instructions+=skipped;
-            if (skipped!=i.c) throw Fault{"command limit"};
+            charge(i.c);
             pc=i.b;
             break;
         }
@@ -181,6 +184,16 @@ void Machine::run(Id id,unsigned depth) {
             set(i.a,eval(i.b));
             if (i.c) program.symbols[i.a].hasDefault=true;
             break;
+        case Op::SetLiteral: {
+            // The compiler excluded parameters, defaults, persistence,
+            // pass IDs and non-finite values. Preserve signed zero and undo.
+            auto &s=program.symbols[i.a];
+            if (std::bit_cast<u32>(s.val)!=i.b) {
+                if ((out || menuTransaction) && !s.savedValue) remember_value(i.a);
+                s.val=std::bit_cast<float>(i.b);
+            }
+            break;
+        }
         case Op::FillPool: fill_pool(i.a,eval(i.b));break;
         case Op::Preset:
             if (!program.presets.contains(i.a)) throw Fault{"unknown preset"};
@@ -246,6 +259,28 @@ void Machine::run(Id id,unsigned depth) {
             break;
         }
         case Op::Bind: bind(program.transfers[i.a]);break;
+        case Op::ClearBinding: {
+            auto &s=program.symbols[i.b];
+            if (!s.assigned || s.alias) {bind(program.transfers[i.a]);break;}
+            if (i.c) break; // unless_null
+            auto &dst=s.resource();
+            if (!dst.data && dst.original==-2 && !dst.offset && !dst.length &&
+                !dst.viewFormat && !std::bit_cast<u32>(dst.filter)) break;
+            assign_binding(i.b,dst,View{nullptr,0,0,-2});
+            break;
+        }
+        case Op::BindGeometry: {
+            // Only whole-slot REF with no copy limits. Keep lazy loading,
+            // missing geometry checks and alias resolution on the full path.
+            const auto &s=program.symbols[i.b];
+            if (!s.assigned || s.alias || !s.binding || !*s.binding || !imageCopies.empty()) {
+                bind(program.transfers[i.a]);
+                break;
+            }
+            if (i.c==16) slots.ib=*s.binding;
+            else slots.vb[i.c]=*s.binding;
+            break;
+        }
         case Op::ExtractConstants: extract_constants(*this,i);break;
         case Op::FilterAssign: filter_assign(i);break;
         case Op::FilterSlots: filter_slots(program.transfers[i.a]);break;
@@ -303,6 +338,27 @@ void Machine::run(Id id,unsigned depth) {
         case Op::AutoVertices: case Op::AutoIndexed: case Op::AutoInstanced: case Op::DrawIndirect:
             emit(i);break;
         case Op::Dispatch: case Op::DispatchIndirect: dispatch_shader(*list,i);break;
+        case Op::CheckPixels: {
+            // No descriptor or buffer rules apply here. A span with no
+            // bound resources and no matching game hashes has no callbacks.
+            const auto first=program.symbols[i.a].slot;
+            bool possible=false;
+            if (input) {
+                slots.ps.each([&](u32 slot,const View &v){
+                    if (slot-first<i.b && v.data) possible=true;
+                });
+                for (u32 j=0;j<i.b && !possible;++j) {
+                    const auto hash=input->imageHashes[first+j];
+                    possible=hash && program.triggers.contains(hash);
+                }
+            }
+            if (possible) check_texture(i.a,{},depth,i.c);
+            else {
+                charge(i.b-1);
+                pc+=i.b-1;
+            }
+            break;
+        }
         case Op::Check:
             if (i.b && program.symbols[i.a].name.starts_with("pool"))
                 check_texture(i.a,integer(eval(i.b)),depth,i.c);

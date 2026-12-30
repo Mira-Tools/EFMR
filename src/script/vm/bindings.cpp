@@ -69,7 +69,7 @@ View &Machine::view(Id id,Id index,Access access) {
     return *result;
 }
 View Machine::original_view(const Address &a) {
-    auto v=view(a.name,a.index);
+    const auto &v=view(a.name,a.index);
     if (v.data && v.data->image)
         for (const auto &copy:imageCopies) if (copy.missing && copy.target==v.data) return {};
     return v;
@@ -92,22 +92,21 @@ bool Machine::select_region(View &v,const Address &a,bool copying) {
 
 View Machine::source(const Address &a) {
     auto v=original_view(a);
-    return select_region(v,a,false)?v:View{};
+    if (!select_region(v,a,false)) return {};
+    return v;
+}
+
+// A REF can share its source bytes while interpreting the destination
+// as a different image or texel format.
+static void view_format(const Program &program,Id id,View &value) {
+    auto it=program.declarations.find(id);
+    if (it!=program.declarations.end() && it->second.viewFormat)
+        value.viewFormat=it->second.viewFormat;
 }
 
 void Machine::bind(const Transfer &transfer) {
     if (transfer.to.last) return bind_range(transfer);
-    // Native command lists clear their temporary resources after each
-    // part. Skip resolving a null source, but keep first-use initialization
-    // and aliases on the normal path, and journal the clear for rollback.
     const auto &to=transfer.to;
-    if (!transfer.from.name && !to.index && !to.offset) {
-        auto &s=program.symbols[to.name];
-        if (s.kind==Name::Resource && s.assigned && !s.alias) {
-            if (!transfer.unlessNull) assign_binding(to.name,s.resource(),View{nullptr,0,0,-2});
-            return;
-        }
-    }
     auto value=original_view(transfer.from);
     const bool copying=transfer.copy || transfer.description;
     if (!select_region(value,transfer.from,copying)) {
@@ -116,14 +115,26 @@ void Machine::bind(const Transfer &transfer) {
         if (copying) return;
         value={};
     }
-    // A direct REF to a geometry slot replaces the entire binding. These
-    // slots have no declaration or saved symbol state. Preserve the slow
-    // path for missing geometry, limits, aliases and partial assignments.
-    if (!copying && value && !to.index && !to.offset && program.copyLimits.empty()) {
-        const auto &s=program.symbols[to.name];
-        if (!s.alias) {
+    // Direct whole-slot references dominate the save/restore pairs around
+    // each mesh. Named resources still need their format and draw journal.
+    if (!copying && !to.index && !to.offset && program.copyLimits.empty()) {
+        auto &s=program.symbols[to.name];
+        if (!s.alias && s.kind==Name::Resource && s.assigned) {
+            if (!value && transfer.unlessNull) return;
+            if (value.data) view_format(program,to.name,value);
+            if (!value) value.original=-2;
+            assign_binding(to.name,s.resource(),std::move(value));
+            return;
+        }
+        if (!s.alias && value) {
             if (s.kind==Name::Vertices) {slots.vb[s.slot]=std::move(value);return;}
             if (s.kind==Name::Indices) {slots.ib=std::move(value);return;}
+            if (!value.data || (!value.data->image && !value.data->texelViewSerial)) {
+                if (s.kind==Name::VertexViews) {slots.vs[s.slot]=std::move(value);return;}
+                if (s.kind==Name::PixelViews) {slots.ps[s.slot]=std::move(value);return;}
+                if (s.kind==Name::VertexConstants) {slots.vsCB[s.slot]=std::move(value);return;}
+                if (s.kind==Name::PixelConstants) {slots.psCB[s.slot]=std::move(value);return;}
+            }
         }
     }
     assign(transfer,std::move(value));
@@ -192,15 +203,9 @@ void Machine::assign(const Transfer &transfer,View value,std::optional<int> elem
         !program.declarations.contains(transfer.from.name)) throw Fault{"unknown geometry resource"};
     View &dst=element?pool_item(to.name,*element):view(to.name,to.index,to.offset?Access::Update:Access::Replace);
     if (&dst==program.symbols[none].binding.get()) return;
-    // REF aliases storage, but each declared resource may have its
-    // own interpretation of those bytes, including a sampled sRGB view
-    // or a differently formatted texel buffer over the same window.
     if (value.data && (value.data->image || (!transfer.copy && (value.data->texelViewSerial ||
-        program.symbols[to.name].kind==Name::Resource || program.symbols[to.name].name.starts_with("pool"))))) {
-        auto it=program.declarations.find(target(to.name));
-        if (it!=program.declarations.end() && it->second.viewFormat)
-            value.viewFormat=it->second.viewFormat;
-    }
+        program.symbols[to.name].kind==Name::Resource || program.symbols[to.name].name.starts_with("pool")))))
+        view_format(program,target(to.name),value);
     if (transfer.copy && value) {
         value=copy_input(value);
         if (!value) throw Fault{"unreadable copy"};

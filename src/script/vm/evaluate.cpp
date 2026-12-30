@@ -209,6 +209,19 @@ float Machine::query(const Expr &e) {
         if (!e.value) return program.pools.contains(id)?float(pool_state(id).capacity):-1.f;
         return float(pool_index(id,eval(Id(e.value))));
     }
+    // Actor selectors probe live constant-buffer windows on every pass.
+    // Their byte offsets never include a vertex or index adjustment.
+    constexpr float unknown=-1,missing=-2,notBuffer=-3,notTexture=-4;
+    const bool constant=n.starts_with("vs-cb") || n.starts_with("ps-cb") || n.starts_with("cs-cb");
+    if (method=="size" || (constant && method=="offset")) {
+        const auto &v=view(e.a,Id(e.value));
+        if (!v.data) return missing;
+        if (v.data->image) return notBuffer;
+        if (method=="offset") return float(int64_t(v.offset));
+        if (v.length) return float(v.length);
+        const auto bytes=v.data->buffer_size();
+        return bytes>v.offset?float(bytes-v.offset):unknown;
+    }
     if (method=="array") {
         // An explicit declaration belongs to the named resource. A slot
         // referring to it still sees the actual allocation's layer count.
@@ -220,17 +233,6 @@ float Machine::query(const Expr &e) {
         }
     }
     auto &v=view(e.a,Id(e.value));
-    // The command-list property API distinguishes missing resources,
-    // unknown metadata and requests for the wrong kind of resource.
-    constexpr float unknown=-1,missing=-2,notBuffer=-3,notTexture=-4;
-    const bool constant=n.starts_with("vs-cb") || n.starts_with("ps-cb") || n.starts_with("cs-cb");
-    if (method=="size") {
-        if (!v.data) return missing;
-        if (v.data->image) return notBuffer;
-        if (v.length) return float(v.length);
-        const auto bytes=v.data->buffer_size();
-        return bytes>v.offset?float(bytes-v.offset):unknown;
-    }
     if (method=="stride") {
         if (constant) return 16;
         if (!v.data) return missing;
@@ -261,7 +263,7 @@ float Machine::query(const Expr &e) {
             if (n=="ib") start=int64_t(input->first)*(method=="offset"?v.data->stride:v.index_width());
             if (n=="vb" || slot(n,"vb",16)>=0) start=int64_t(input->base)*v.data->stride;
         }
-        if (method=="offset") return constant || n=="ib" || n.starts_with("vb")?
+        if (method=="offset") return n=="ib" || n.starts_with("vb")?
             float(int64_t(v.offset)+start):unknown;
         if (!a[0] || !a[1] || a[2]) throw Fault{"expected hashregion(offset, size)"};
         const auto offset=arg(0),size=arg(1);
@@ -322,6 +324,10 @@ void Machine::specialize_comparisons() {
     for (auto &e:program.exprs) {
         Code op;
         switch (e.op) {
+        case Code::Not:
+            if (const auto &x=program.exprs[e.a];x.op==Code::Scalar)
+                e={Code::ScalarEq,x.a};
+            continue;
         case Code::Eq: op=Code::ScalarEq; break;
         case Code::Ne: op=Code::ScalarNe; break;
         case Code::Lt: op=Code::ScalarLt; break;
@@ -331,23 +337,41 @@ void Machine::specialize_comparisons() {
         default: continue;
         }
         const auto &left=program.exprs[e.a],&right=program.exprs[e.b];
-        if (left.op==Code::Scalar && right.op==Code::Num)
-            e={op,left.a,0,0,right.value};
+        if (left.op!=Code::Scalar) continue;
+        if (right.op==Code::Num) e={op,left.a,0,0,right.value};
+        else if (right.op==Code::Neg && program.exprs[right.a].op==Code::Num)
+            e={op,left.a,0,0,-program.exprs[right.a].value};
+    }
+    // The parser shares leaves, but each logical operator belongs to
+    // a single expression. Once the compiler has inspected its original
+    // shape, rotate (a && b) && c into a && (b && c), and likewise for
+    // ||. Start at the roots so the first test stays first at any depth.
+    for (size_t id=program.exprs.size();id>1;) {
+        auto &parent=program.exprs[--id];
+        if (parent.op!=Code::And && parent.op!=Code::Or) continue;
+        while (program.exprs[parent.a].op==parent.op) {
+            const auto left=parent.a;
+            auto &child=program.exprs[left];
+            parent.a=child.a;
+            child.a=child.b;
+            child.b=parent.b;
+            parent.b=left;
+        }
     }
 }
 
 float Machine::evaluate(const Expr &e) {
     switch(e.op) {
-    case Code::Num: return e.value;
-    case Code::Scalar: return program.symbols[e.a].val;
-    case Code::ScalarEq: return program.symbols[e.a].val==e.value;
-    case Code::ScalarNe: return program.symbols[e.a].val!=e.value;
-    case Code::ScalarLt: return program.symbols[e.a].val<e.value;
-    case Code::ScalarLe: return program.symbols[e.a].val<=e.value;
-    case Code::ScalarGt: return program.symbols[e.a].val>e.value;
-    case Code::ScalarGe: return program.symbols[e.a].val>=e.value;
-    case Code::And: return eval(e.a) && eval(e.b);
-    case Code::Or: return eval(e.a) || eval(e.b);
+    case Code::And: case Code::Or: {
+        const bool stop=e.op==Code::Or;
+        auto *next=&e;
+        for (;;) {
+            if (bool(eval(next->a))==stop) return stop;
+            const auto tail=next->b;
+            next=&program.exprs[tail];
+            if (next->op!=e.op) return bool(eval(tail));
+        }
+    }
     case Code::LegacyVertex:
         // Only a matched mesh may use a directory-local filter. It wins
         // over a generic ShaderRegex in another pack, never an exact hook.

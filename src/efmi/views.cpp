@@ -138,9 +138,9 @@ View View::record() const {
         saved->converted.clear();
         data->recorded=std::move(saved);
     }
-    auto v=*this;
-    v.data=data->recorded;
-    return v;
+    // Pin the snapshot directly. Copying the live allocation just to
+    // replace it would take two extra atomic references for each slot.
+    return {data->recorded,offset,length,original,viewFormat,filter};
 }
 DrawSlots::DrawSlots(const Slots &slots):ib(slots.ib.record()),wideBlend(slots.wideBlend) {
     slots.vb.each([&](u32 i,const View &v){if (v.data) vb[i]=v.record();});

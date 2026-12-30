@@ -108,6 +108,73 @@ draw=4096,0
     return 0;
 }
 
+static int live_conditions() {
+    const fs::path mods="live-conditions-case/Mods";
+    fs::create_directories(mods);
+    std::ofstream(mods/"actor.ini")<<R"(namespace=actor
+[Constants]
+global persist $mode=0
+global $slot=2
+[ResourceSaved]
+[TextureOverrideActor]
+hash=deaf0011
+match_index_count=3
+$mode=first_index-1
+if $mode==-1 && $slot && (vs-cb2->Size==64 || vs-cb1->Size==64 || vs-cb3->Size==64) && vs-cb[$slot]->Offset==32
+    ResourceSaved=ref vs-cb2
+elif !$mode || $mode<-1 || ($mode>1 && vs-cb3->Size==64)
+    ResourceSaved=ref vs-cb4
+    vb1=ref ResourceUndeclared
+else
+    ResourceSaved=unless_null ref vs-cb5
+endif
+vs-cb1=ref ResourceSaved
+ps-cb1=ref ResourceSaved
+vs-t0=ref ResourceSaved
+ps-t0=ref ResourceSaved
+vb0=ref ResourceSaved
+ib=ref ResourceSaved
+handling=skip
+drawindexed=3,0,0
+if first_index==2
+    ResourceSaved=null
+    ResourceSaved=null
+endif
+)";
+    ef::Scripts vm;
+    vm.load(mods);
+    CHECK(!vm.stats().invalid);
+    auto source=std::make_shared<ef::Data>();
+    source->bytes=std::make_shared<ef::Bytes>(96);
+    const ef::View window{source,32,64,-1,17,1.5f};
+    std::vector<std::string> reads;
+    ef::Input in{0xdeaf0011,3};
+    in.resolve=[&](std::string_view name) {
+        reads.emplace_back(name);
+        if (name=="vs-cb2") return window;
+        if (name=="vs-cb4") return ef::View{source,0,16};
+        return ef::View{};
+    };
+    auto saved=[&](const ef::Output &result) {
+        if (!result.skip || result.failed || result.draws.size()!=1) return false;
+        const auto &slots=result.draws.front().slots;
+        using S=ef::DrawSlots;
+        const auto snapshot=window.record();
+        return slots.ib==snapshot && slots.vb[0]==snapshot &&
+               slots.get(S::VertexConstants,1)==snapshot && slots.get(S::PixelConstants,1)==snapshot &&
+               slots.get(S::VertexViews,0)==snapshot && slots.get(S::PixelViews,0)==snapshot;
+    };
+    CHECK(saved(vm.execute(in)));
+    CHECK(reads.size()==1 && reads.back()=="vs-cb2");
+    in.first=1;
+    CHECK(vm.execute(in).failed && vm.value("$\\actor\\mode")==-1);
+    CHECK(reads.size()==2 && reads.back()=="vs-cb4");
+    in.first=2;
+    CHECK(saved(vm.execute(in)) && vm.value("$\\actor\\mode")==1);
+    CHECK(reads.size()==3 && reads.back()=="vs-cb5");
+    return 0;
+}
+
 static int frame_operands() {
     const fs::path mods="frame-operands-case/Mods", pack=mods/"native";
     fs::create_directories(pack);
@@ -148,6 +215,7 @@ $api=stereo_active+stereo_available+sli+dx12
 
 int main() {
     CHECK(legacy_commands()==0);
+    CHECK(live_conditions()==0);
     CHECK(frame_operands()==0);
     CHECK(label_guard()==0);
     fs::path base="script-case", dir=base/"Mods";

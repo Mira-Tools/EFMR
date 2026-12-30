@@ -62,7 +62,10 @@ hash=1234567b
 match_index_count=3
 handling=skip
 $trace=0
+checktextureoverride=ps-t0
+checktextureoverride=ps-t1
 checktextureoverride=ps-t2
+checktextureoverride=ps-t3
 drawindexed=3,$trace,0
 
 [TextureOverrideCheckPre]
@@ -144,6 +147,14 @@ if instance_count > $bits
     $bits=$bits+16
 endif
 drawindexed=3,$bits,0
+[TextureOverrideLimitChecks]
+hash=12345681
+match_index_count=3
+handling=skip
+$trace=9
+$copy=2
+$stored=1
+run=CommandListChecks0
 )";
     std::ofstream(mods/"z.ini")<<R"(namespace=Phase
 [CommandListInner]
@@ -163,7 +174,18 @@ hash=87654321
 match_priority=2
 $trace=$trace*10+2
 post $trace=$trace*10+4
+[TextureOverrideRebind]
+hash=87654322
+ps-t3=ref ps-t5
 )";
+    {
+        std::ofstream file(mods/"checks.ini");
+        file<<"namespace=Phase\n";
+        for (unsigned i=0;i<17;++i)
+            file<<"[CommandListChecks"<<i<<"]\nrun=CommandListChecks"<<i+1<<"\nrun=CommandListChecks"<<i+1<<"\n";
+        file<<"[CommandListChecks17]\n";
+        for (unsigned slot=60;slot<68;++slot) file<<"checktextureoverride=ps-t"<<slot<<"\n";
+    }
     Scripts vm;
     vm.load(mods);
     CHECK(!vm.stats().invalid);
@@ -186,6 +208,19 @@ post $trace=$trace*10+4
     CHECK(vm.value("$\\phase\\copy")==13212);
     CHECK(draw(0x1234567a,0,132,132));
     CHECK(draw(0x1234567b,0,12,1234));
+    // The first callback can inject a new match into the same span.
+    Input rebind{0x1234567b,3};
+    rebind.imageHashes[1]=0x87654322;
+    rebind.resolve=[](std::string_view name) {
+        if (name!="ps-t5") return View{};
+        auto image=std::make_shared<Data>();
+        image->image=true;
+        image->imageHash=0x87654321;
+        return View{std::move(image)};
+    };
+    const auto changed=vm.execute(rebind);
+    CHECK(!changed.failed && changed.draws.size()==1 && changed.draws.front().draw.first==12);
+    CHECK(vm.value("$\\phase\\trace")==1234);
     CHECK(draw(0x1234567c,0,1234,1234));
     CHECK(draw(0x1234567d,0,1,12));
     CHECK(draw(0x12345678,0,13,132));
@@ -209,4 +244,13 @@ post $trace=$trace*10+4
         CHECK(!o.failed && o.draws.size()==1 && o.draws.front().draw.first==bits);
         CHECK(vm.stats().instructions-before==8u+std::popcount(bits));
     }
+    // The last eight-slot span crosses the budget after its sixth check.
+    const auto before=vm.stats().instructions;
+    const auto trace=vm.value("$\\phase\\trace");
+    Input checks{0x12345681,3};
+    checks.imageHashes[64]=0x87654320;
+    const auto failed=vm.execute(checks);
+    CHECK(failed.failed && failed.reason=="command limit" && !failed.skip && failed.draws.empty());
+    CHECK(vm.stats().instructions-before==500000 && vm.value("$\\phase\\trace")==trace);
+    CHECK(vm.value("$\\phase\\copy")==13212 && vm.value("$\\phase\\stored")==5656);
 }

@@ -255,7 +255,14 @@ struct Machine {
         if (e.op==Code::Num) return e.value;
         if (e.op==Code::Scalar) return program.symbols[e.a].val;
         if (e.op==Code::ScalarEq) return program.symbols[e.a].val==e.value;
-        return evaluate(e);
+        switch (e.op) {
+        case Code::ScalarNe: return program.symbols[e.a].val!=e.value;
+        case Code::ScalarLt: return program.symbols[e.a].val<e.value;
+        case Code::ScalarLe: return program.symbols[e.a].val<=e.value;
+        case Code::ScalarGt: return program.symbols[e.a].val>e.value;
+        case Code::ScalarGe: return program.symbols[e.a].val>=e.value;
+        default: return evaluate(e);
+        }
     }
     float evaluate(const Expr &e);
     float read(Id id);

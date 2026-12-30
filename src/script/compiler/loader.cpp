@@ -5,6 +5,7 @@
 #include "script/functions.h"
 #include "script/vm/machine.h"
 #include <algorithm>
+#include <bit>
 
 namespace ef::script {
 // Conditions before the first section apply to the whole file, including
@@ -278,6 +279,49 @@ static void specialize_reads(Program &p) {
     }
 }
 
+// Run after phase projection, copy-limit discovery and graphics analysis.
+// Keep each source instruction in place so every jump and implicit post
+// still has the same entry point and command budget.
+static void specialize_operands(Program &p) {
+    const bool exactImages=!p.bufferCommands && p.imageCommands.empty();
+    for (auto &[_,list]:p.lists) {
+        auto &code=list.code;
+        for (size_t pc=0;pc<code.size();++pc) {
+            auto &i=code[pc];
+            if (i.op==Op::Set && !i.c) {
+                const auto &e=p.exprs[i.b];
+                const auto &s=p.symbols[i.a];
+                if (e.op==Code::Num && std::isfinite(e.value) && s.kind==Name::Scalar && !s.persist && !s.passId)
+                    i={Op::SetLiteral,i.a,std::bit_cast<u32>(e.value)};
+            } else if (i.op==Op::Bind) {
+                const auto &t=p.transfers[i.a];
+                if (t.to.last || t.to.index || t.to.offset) continue;
+                const auto &dst=p.symbols[t.to.name];
+                if (!t.from.name && dst.kind==Name::Resource)
+                    i={Op::ClearBinding,i.a,t.to.name,Id(t.unlessNull)};
+                else if (!t.copy && !t.description && !t.from.index && !t.from.offset && !t.from.last &&
+                         p.copyLimits.empty() && p.symbols[t.from.name].kind==Name::Resource &&
+                         (dst.kind==Name::Vertices || dst.kind==Name::Indices))
+                    i={Op::BindGeometry,i.a,t.from.name,dst.kind==Name::Indices?16u:dst.slot};
+            } else if (exactImages && i.op==Op::Check && !i.b && p.symbols[i.a].kind==Name::PixelViews) {
+                // Only the first check owns the shortcut. A callback may
+                // rebind any later slot, requiring the ordinary sequence.
+                const auto first=p.symbols[i.a].slot;
+                size_t n=1;
+                while (pc+n<code.size()) {
+                    const auto &next=code[pc+n];
+                    if (next.op!=Op::Check || next.b || next.c!=i.c) break;
+                    const auto &s=p.symbols[next.a];
+                    if (s.kind!=Name::PixelViews || s.slot!=first+n) break;
+                    ++n;
+                }
+                if (n>=4) { i.op=Op::CheckPixels; i.b=Id(n); }
+                pc+=n-1;
+            }
+        }
+    }
+}
+
 void Compiler::load(const fs::path &mods,std::stop_token stop) {
     root=fs::absolute(mods).parent_path();
     RecursiveIncludes search(fs::absolute(mods));
@@ -326,5 +370,6 @@ void Compiler::load(const fs::path &mods,std::stop_token stop) {
     if (auto it=program.triggers.find(0);it!=program.triggers.end())
         for (const auto &t:it->second)
             if (t.post || !program.lists.at(t.command).code.empty()) program.imageCommands.push_back(t);
+    specialize_operands(program);
 }
 } // namespace ef::script

@@ -31,7 +31,8 @@ enum class Op : unsigned char {
     ActiveTexture, ActiveParameter, ImportSkeleton, RequirePose, Shape, Proportions, NoFade, Translucent, Preset,
     Abort, ResetLimit, CheckRange, FillPool, CaptureOrOpaque, BindBackBuffer, IdentityQuery,
     DrawIndirect, RenderIndirect, DispatchIndirect, Palette, NativeTranslucent, FollowAnchor, Follow,
-    BranchInstances, FilterAssign, FilterSlots, ExtractConstants
+    BranchInstances, FilterAssign, FilterSlots, ExtractConstants,
+    CheckPixels, SetLiteral, ClearBinding, BindGeometry
 };
 struct Instruction {
     Op op;
