@@ -154,7 +154,7 @@ class FrameReportTests(unittest.TestCase):
         self.assertNotIn("rain_samples", stats)
 
     def test_sparse_compute_and_pass_counters_and_separate_reload_costs(self):
-        extra = ("compute batches=2 deviceLocal=1 avoidedSubmissions=38\n"
+        extra = ("compute batches=2 deviceLocal=1 avoidedSubmissions=38 deviceSingles=5 singleUploadKB=17450\n"
                  "indirect calls=9 known=6 expandedDraws=10 unresolved=2 drawIndex=1 "
                  "state=0 counter=1 writable=1 usage=0 noWrites=0 unknownBytes=0 partial=1 preserved=4\n"
                  "TTL requests=8 lit=4 compatibleTargets=3 matchingDepthCopies=1 storedInputs=2 estimatedFits=0 limited=1\n"
@@ -168,6 +168,7 @@ class FrameReportTests(unittest.TestCase):
         session, = parse(HEADER.replace(".90", ".127") + window() + reloads + window(extra=extra) + window())
         stats = report.summarize(session.windows)
         self.assertAlmostEqual(stats["reload_switch_ms"], 20.3)
+        self.assertEqual((stats["device_single_dispatches"], stats["single_upload_kb"]), (5, 17450))
         self.assertEqual((stats["reload_longest_ms"], stats["reload_background_ms"]), (11.1, 4700))
         self.assertEqual((stats["reload_activate_ms"], stats["reload_resources_ms"]), (4, 1.1))
         self.assertEqual((stats["reloads"], stats["reload_failures"], stats["reload_hits"]), (2, 1, 206))
@@ -183,11 +184,12 @@ class FrameReportTests(unittest.TestCase):
         self.assertNotIn("ttl_requests", last)
 
     def test_window_memory_pressure_and_absent_extension(self):
-        first = window(extra="memory MiB usage=1100 budget=1024 fileImages=420 sharedFiles=2 evictedFiles=0 released=0 reusedImages=9 changedImages=0\n")
-        second = window(extra="memory MiB usage=960 budget=1000 fileImages=280 sharedFiles=3 evictedFiles=4 released=140 reusedImages=1 changedImages=3\n")
+        first = window(extra="memory MiB usage=1100 budget=1024 computeScratch=0 fileImages=420 sharedFiles=2 evictedFiles=0 released=0 reusedImages=9 changedImages=0\n")
+        second = window(extra="memory MiB usage=960 budget=1000 computeScratch=23.75 fileImages=280 sharedFiles=3 evictedFiles=4 released=140 reusedImages=1 changedImages=3\n")
         session, = parse(HEADER + first + second)
         summary = report.summarize(session.windows)
         self.assertEqual((summary["min_headroom_mib"], summary["max_files_mib"]), (-76, 420))
+        self.assertEqual(summary["max_compute_scratch_mib"], 23.75)
         self.assertEqual((summary["shares"], summary["evicted"], summary["released_mib"]), (5, 4, 140))
         self.assertEqual((summary["reused_images"], summary["changed_images"]), (10, 3))
         absent, = parse(HEADER + window(extra="memory MiB usage=0 budget=0 fileImages=64\n"))

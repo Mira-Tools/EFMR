@@ -220,6 +220,9 @@ bool Kernels::Impl::dispatch(const std::filesystem::path &path,Compute &cs) {
         } else w.pBufferInfo=&info;
         writes.push_back(w);
     }
+    // This submission owns its transfer plan. Neither a failed iteration
+    // match nor an ordinary host dispatch can inherit the previous plan.
+    local.bytes=0;
     u32 steps=1;
     if (cs.iterations.count && outputs.size()==1) if (auto read=reverse_bindings(k,cs,writes,infos,cursor)) {
         const auto &a=cs.inputs[cs.iterations.input];
@@ -234,6 +237,8 @@ bool Kernels::Impl::dispatch(const std::filesystem::path &path,Compute &cs) {
     }
     if (reused) ++stats.replays;
     else {
+        if (steps==1 && outputs.size()==1 && outputs.front().size>=(1u<<20))
+            stage_large_output(k,cs,infos,cursor);
         if (!submit(k,cs,writes,steps)) return false;
         if (remember) recent.complete(k.pipeline,mapped);
     }
@@ -286,10 +291,10 @@ bool Kernels::Impl::submit(Kernel &k,const Compute &cs,const std::vector<VkWrite
         resetQueries(cmd,timestamps,0,2);
         stamp(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,timestamps,0);
     }
-    const bool onDevice=steps>1 && local.bytes;
-    if (onDevice) transfer_iterations(true);
+    const bool onDevice=local.bytes!=0;
+    if (onDevice) transfer_local(true);
     record_iterations(k,cs,steps);
-    if (onDevice) transfer_iterations(false);
+    if (onDevice) transfer_local(false,steps>1?2:1);
     if (sample) stamp(cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,timestamps,1);
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     barrier.srcAccessMask=onDevice?VK_ACCESS_TRANSFER_WRITE_BIT:VK_ACCESS_SHADER_WRITE_BIT;

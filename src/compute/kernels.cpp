@@ -111,14 +111,19 @@ void Kernels::finish_prewarm() {
     if (context && context->worker.joinable()) context->worker.join();
 }
 void Kernels::advance_images(uint64_t ms) {
-    if (context) context->files.frame(ms);
+    if (!context) return;
+    context->frameMs=ms;
+    context->files.frame(ms);
 }
 void Kernels::image_budget(uint64_t usage,uint64_t budget,uint64_t capacity) {
     if (!context) return;
     context->imageHints.expire();
     context->files.budget(usage,budget,capacity);
     context->allowLocal=!budget || (usage<budget && budget-usage>std::min<uint64_t>(budget/10,1ull<<30));
-    if (!context->allowLocal) context->release_iterations();
+    // Infrequent wardrobe changes can leave tens of MiB unused for
+    // minutes. Keep the buffer for a burst and drop it on pressure or idle.
+    if (!context->allowLocal || (context->local.buffer && context->frameMs>=context->local.usedMs &&
+        context->frameMs-context->local.usedMs>=5000)) context->release_iterations();
 }
 const ComputeStats *Kernels::current_stats() const {
     return context?&context->stats:nullptr;
@@ -126,6 +131,7 @@ const ComputeStats *Kernels::current_stats() const {
 ComputeStats Kernels::take_stats() {
     if (!context) return {};
     auto result=std::exchange(context->stats,ComputeStats{});
+    result.localCapacity=context->local.capacity;
     auto &files=context->files;
     result.fileBytes=files.bytes;
     result.peakFileBytes=files.peak;

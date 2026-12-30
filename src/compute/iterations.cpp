@@ -56,7 +56,6 @@ std::optional<size_t> Kernels::Impl::reverse_bindings(Kernel &k,const Compute &c
         }
         k.reversePool=pool;k.reverse=set;
     }
-    local.bytes=0;
     if (a.size()%4==0 && reserve_iterations(bytes)) {
         local.bytes=bytes;
         for (auto &info:infos) if (info.buffer==scratch) info.buffer=local.buffer;

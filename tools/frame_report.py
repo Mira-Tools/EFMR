@@ -50,7 +50,8 @@ OPTIONAL_COUNTS = {
                         "evicted": "prewarm_evicted", "late": "prewarm_late",
                         "throttled": "prewarm_throttled", "queueFull": "prewarm_queue_full"},
     "compute batches=": {"batches": "compute_batches", "deviceLocal": "device_batches",
-                         "avoidedSubmissions": "avoided_submissions"},
+                         "avoidedSubmissions": "avoided_submissions", "deviceSingles": "device_single_dispatches",
+                         "singleUploadKB": "single_upload_kb"},
     "private passes submissions=": {"submissions": "private_submissions", "reused": "private_reused",
                                     "rejected": "private_rejected", "waitMs": "private_wait_ms"},
     "indirect calls=": {"calls": "indirect_calls", "known": "indirect_known",
@@ -169,7 +170,7 @@ def add_line(row, line):
             row["usage_mib"] = values["usage"]
             row["headroom_mib"] = values["budget"] - values["usage"]
             row["budget_mib"] = values["budget"]
-        copy_values(row, values, {"capacity": "capacity_mib", "fileImages": "files_mib",
+        copy_values(row, values, {"capacity": "capacity_mib", "fileImages": "files_mib", "computeScratch": "compute_scratch_mib",
                     "sharedFiles": "shares", "evictedFiles": "evicted", "released": "released_mib",
                     "reusedImages": "reused_images", "changedImages": "changed_images"})
     elif line.startswith("draw lock "):
@@ -375,7 +376,7 @@ def summarize(rows):
     for key in sorted(common):
         if key.endswith("_f") and frames:
             out[key] = sum(r[key] * r["frames"] for r in rows) / frames
-    for key in ("usage_mib", "files_mib", "headroom_mib"):
+    for key in ("usage_mib", "files_mib", "headroom_mib", "compute_scratch_mib"):
         if key in common:
             values = (r[key] for r in rows)
             if key == "headroom_mib":
@@ -478,7 +479,7 @@ def table(report, summary_only):
         ("Variants", "variants_deferred variants_immediate variants_candidates variants_built variants_failed variants_createMs variants_longestMs variants_firstDrawMs variants_firstPatchMs"),
         ("Slowest", "slowest_frame slowest_intervalMs slowest_gamePipelineMs slowest_setupMs slowest_firstDrawMs"),
         ("Peak sampled pipeline cost", "pipeline_frame pipeline_intervalMs pipeline_gamePipelineMs pipeline_editedOnlyMs pipeline_mixedMs pipeline_firstDrawMs pipeline_gameCache pipeline_privateCache pipeline_editedPrivate"),
-        ("Memory", "max_usage_mib min_headroom_mib max_files_mib shares evicted released_mib reused_images changed_images"),
+        ("Memory", "max_usage_mib min_headroom_mib max_files_mib max_compute_scratch_mib shares evicted released_mib reused_images changed_images"),
     ):
         if label == "Game intervals" and "intervals" not in s:
             continue

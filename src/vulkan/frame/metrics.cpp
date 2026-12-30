@@ -309,11 +309,14 @@ void log_frame() {
                <<" unavailableRain="<<std::exchange(rt->metrics.unavailableRain,0ull)<<'\n';
     const auto compute=rt->kernels.take_stats();
     rt->metrics.computeReported.add(compute);
-    if (compute.batches) out<<"compute batches="<<compute.batches<<" deviceLocal="<<compute.localBatches
-        <<" avoidedSubmissions="<<compute.mergedDispatches<<'\n';
+    if (compute.batches || compute.localSingles)
+        out<<"compute batches="<<compute.batches<<" deviceLocal="<<compute.localBatches
+           <<" avoidedSubmissions="<<compute.mergedDispatches<<" deviceSingles="<<compute.localSingles
+           <<" singleUploadKB="<<compute.localSingleBytes/1024<<'\n';
     constexpr double MiB=1024.0*1024;
     out<<"memory MiB usage="<<rt->budget.usage/MiB<<" budget="<<rt->budget.limit/MiB
            <<" peak="<<rt->budget.peak/MiB<<" capacity="<<rt->budget.capacity/MiB
+           <<" computeScratch="<<compute.localCapacity/MiB
            <<" fileImages="<<compute.fileBytes/MiB<<" peakFileImages="<<compute.peakFileBytes/MiB
            <<" sharedFiles="<<compute.fileShares<<" evictedFiles="<<compute.evictedFiles
            <<" released="<<compute.evictedBytes/MiB

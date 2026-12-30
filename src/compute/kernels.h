@@ -31,7 +31,7 @@ struct ComputeStats {
     uint64_t fileBytes{},peakFileBytes{},fileShares{},evictedFiles{},evictedBytes{};
     uint64_t reusedImages{},changedImages{};
     double sampledGpuNs{};
-    uint64_t warmImages{},warmWaitNs{},transparentClears{};
+    uint64_t warmImages{},warmWaitNs{},transparentClears{},localSingles{},localSingleBytes{},localCapacity{};
 };
 class Kernels {
     struct Impl;

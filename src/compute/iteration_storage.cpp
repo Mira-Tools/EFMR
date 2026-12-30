@@ -1,8 +1,8 @@
 #include "context.h"
 
 namespace ef {
-// One private compute queue dispatch is live at a time. Only the initial
-// inputs cross to device memory and the two final output ranges return.
+// One private compute submission is live at a time. Only the initial
+// inputs cross to device memory and the final output ranges return.
 void Kernels::Impl::release_iterations() {
     if (local.buffer) DestroyBuffer(d,local.buffer,nullptr);
     if (local.memory) FreeMemory(d,local.memory,nullptr);
@@ -40,11 +40,35 @@ bool Kernels::Impl::reserve_iterations(VkDeviceSize bytes) {
     return false;
 }
 
-void Kernels::Impl::transfer_iterations(bool upload) {
+// Large clothing and shape passes repeatedly access scattered positions.
+// Use the same private buffer as alternating passes. Keep host scratch and
+// the original descriptors if staging would outweigh the work or fail.
+void Kernels::Impl::stage_large_output(const Kernel &k,const Compute &cs,std::span<VkDescriptorBufferInfo> infos,
+                                        VkDeviceSize bytes) {
+    if (!allowLocal || !k.slots.replayable || bytes>(32u<<20) || cs.iterations.count ||
+        cs.groups[0]<1024 || cs.groups[1]!=1 || cs.groups[2]!=1 || infos.size()!=k.slots.bindings.size()) return;
+    VkBufferCopy output{};
+    for (size_t i=0;i<infos.size();++i) {
+        const auto &r=k.slots.bindings[i];
+        // Replayable interfaces contain only uniform and storage buffers.
+        if (r.descriptors!=1) return;
+        if (r.binding<192) continue;
+        const auto &info=infos[i];
+        if (info.buffer!=scratch || info.range%4 || info.offset>bytes || info.range>bytes-info.offset) return;
+        output={info.offset,info.offset,info.range};
+    }
+    if (!output.size || !reserve_iterations(bytes)) return;
+    local.bytes=bytes;
+    local.outputs[0]=output;
+    for (auto &info:infos) if (info.buffer==scratch) info.buffer=local.buffer;
+}
+
+void Kernels::Impl::transfer_local(bool upload,u32 outputs) {
     constexpr auto shader=VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
     constexpr auto transfer=VK_PIPELINE_STAGE_TRANSFER_BIT;
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     if (upload) {
+        local.usedMs=frameMs;
         VkBufferCopy region{0,0,local.bytes};
         CmdCopyBuffer(cmd,scratch,local.buffer,1,&region);
         barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -54,8 +78,12 @@ void Kernels::Impl::transfer_iterations(bool upload) {
         barrier.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
         barrier.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
         CmdPipelineBarrier(cmd,shader,transfer,0,1,&barrier,0,nullptr,0,nullptr);
-        CmdCopyBuffer(cmd,local.buffer,scratch,2,local.outputs);
-        ++stats.localBatches;
+        CmdCopyBuffer(cmd,local.buffer,scratch,outputs,local.outputs);
+        if (outputs==2) ++stats.localBatches;
+        else {
+            ++stats.localSingles;
+            stats.localSingleBytes+=local.bytes;
+        }
     }
 }
 }

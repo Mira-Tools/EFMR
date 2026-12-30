@@ -68,7 +68,9 @@ struct Kernels::Impl {
         VkDeviceMemory memory{};
         VkDeviceSize capacity{},bytes{};
         VkBufferCopy outputs[2]{};
+        uint64_t usedMs{};
     } local;
+    uint64_t frameMs{};
     bool allowLocal=true;
     struct StaticInput {
         VkBuffer buffer{};
@@ -137,7 +139,9 @@ struct Kernels::Impl {
     bool finish(uint64_t &waitNs);
     bool reserve_iterations(VkDeviceSize bytes);
     void release_iterations();
-    void transfer_iterations(bool upload);
+    void stage_large_output(const Kernel &k,const Compute &cs,std::span<VkDescriptorBufferInfo> infos,
+                            VkDeviceSize bytes);
+    void transfer_local(bool upload,u32 outputs=0);
     std::optional<size_t> reverse_bindings(Kernel &k,const Compute &cs,std::vector<VkWriteDescriptorSet> writes,
                                            std::span<VkDescriptorBufferInfo> infos,VkDeviceSize bytes);
     void record_iterations(const Kernel &k,const Compute &cs,u32 count);
