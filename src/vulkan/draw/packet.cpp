@@ -60,13 +60,31 @@ static void previous_positions(VkCommandBuffer cmd,const CommandState &s,const e
     draw.history=true;
 }
 
-bool prepare_packet(VkCommandBuffer cmd,const CommandState &s,GraphicsPipeline &layout,
-    const ef::Input &in,const ef::Packet &packet,BatchDraw &draw,PoseUploads *poses) {
-    draw.draw=packet.draw;draw.instances=packet.instances;draw.start=packet.start;
-    if (!draw.instances || !draw.draw.count) return false;
-    const auto &slots=packet.slots;
-    draw.wide=slots.wideBlend && layout.blendOffset!=UINT32_MAX;
-    draw.nonIndexed=packet.nonIndexed;
+// Reuse validated geometry only within one immutable command-list result.
+// Consecutive material passes can draw the same index range. Mapped input,
+// history exchanges and pose staging must still run at their original points.
+static bool reuse_geometry(const GraphicsPipeline &layout,const ef::DrawSlots &a,const ef::DrawSlots &b,
+                           const BatchDraw &prior,BatchDraw &draw) {
+    if (layout.historyStream || prior.nonIndexed || draw.nonIndexed || !prior.ib.buffer ||
+        prior.wide!=draw.wide || prior.draw.count!=draw.draw.count || prior.draw.first!=draw.draw.first ||
+        prior.draw.base!=draw.draw.base) return false;
+    auto same=[](const View &x,const View &y) {
+        return x.data==y.data && x.original==y.original && x.offset==y.offset && x.length==y.length &&
+               x.viewFormat==y.viewFormat && (!x.data || (x.original<0 && !x.data->mapped));
+    };
+    if (!same(a.ib,b.ib)) return false;
+    for (size_t j=0;j<a.vb.size();++j)
+        if (layout.perVertex[j] && !same(a.vb[j],b.vb[j])) return false;
+    draw.ib=prior.ib;
+    draw.type=prior.type;
+    draw.maxVertex=prior.maxVertex;
+    draw.vb=prior.vb;
+    draw.stride=prior.stride;
+    return true;
+}
+
+static bool prepare_geometry(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipeline &layout,
+                             const ef::Input &in,const ef::DrawSlots &slots,BatchDraw &draw) {
     if (draw.nonIndexed) {
         draw.maxVertex=int64_t(draw.draw.first)+draw.draw.count-1;
         if (draw.maxVertex>UINT32_MAX) return false;
@@ -166,6 +184,11 @@ bool prepare_packet(VkCommandBuffer cmd,const CommandState &s,GraphicsPipeline &
         if (s.sized[j]) available=std::min(available,s.sizes[j]);
         if (uint64_t(draw.maxVertex)>=available/strideAt(j)) return false;
     }
+    return true;
+}
+
+static bool prepare_material(VkCommandBuffer cmd,const CommandState &s,GraphicsPipeline &layout,
+                             const ef::Input &in,const ef::Packet &packet,BatchDraw &draw,PoseUploads *poses) {
     if (packet.graphics && !packet.blendConstants) {
         draw.step="custom";
         auto variant=custom_pipeline(layout,packet.graphics,draw.wide,s.raster);
@@ -201,7 +224,23 @@ bool prepare_packet(VkCommandBuffer cmd,const CommandState &s,GraphicsPipeline &
     // A custom pass may read its images by texel position. Only the
     // game's own material shaders receive reduced Mod textures.
     const u32 textureLimit=packet.graphics?0:rt->scripts.options().textureMaxSize;
-    return prepare_sets(cmd,s,layout,slots,draw,poses,textureLimit);
+    return prepare_sets(cmd,s,layout,packet.slots,draw,poses,textureLimit);
+}
+
+size_t prepare_packets(VkCommandBuffer cmd,const CommandState &s,GraphicsPipeline &layout,const ef::Input &in,
+                       std::span<const ef::Packet> packets,std::span<BatchDraw> batch,PoseUploads *poses) {
+    for (size_t i=0;i<packets.size();++i) {
+        const auto &packet=packets[i];
+        auto &draw=batch[i];
+        draw.draw=packet.draw;draw.instances=packet.instances;draw.start=packet.start;
+        if (!draw.instances || !draw.draw.count) return i;
+        draw.wide=packet.slots.wideBlend && layout.blendOffset!=UINT32_MAX;
+        draw.nonIndexed=packet.nonIndexed;
+        const bool reused=i && !poses && reuse_geometry(layout,packets[i-1].slots,packet.slots,batch[i-1],draw);
+        if (!reused && !prepare_geometry(cmd,s,layout,in,packet.slots,draw)) return i;
+        if (!prepare_material(cmd,s,layout,in,packet,draw,poses)) return i;
+    }
+    return packets.size();
 }
 
 // Combine adjacent edits only. Dynamic offsets follow set order, then the

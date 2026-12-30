@@ -165,7 +165,7 @@ bool scripted_draw(VkCommandBuffer cmd,CommandState &s,u32 hash,const DrawArgs &
     std::pmr::vector<BatchDraw> batch(&arena);
     batch.reserve(result.draws.size());
     for (size_t i=0;i<result.draws.size();++i) batch.emplace_back(&arena);
-    for (size_t i=0;i<batch.size();++i) if (!prepare_packet(cmd,s,layout,in,result.draws[i],batch[i],poses?&*poses:nullptr)) {
+    if (const auto i=prepare_packets(cmd,s,layout,in,result.draws,batch,poses?&*poses:nullptr);i<batch.size()) {
         if (hunt) rt->hunting.resolve(hunt,{"fallback",batch[i].step,i});
         if (rt->diagnostics.enabled && rt->diagnostics.statistics && rt->metrics.reasons.size()<512) {
             std::ostringstream msg;

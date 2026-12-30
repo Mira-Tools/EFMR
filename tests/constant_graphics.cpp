@@ -16,6 +16,55 @@ const auto game=handle<VkPipeline>(1),masked=handle<VkPipeline>(2),blend=handle<
 const auto set=handle<VkDescriptorSet>(9);
 const auto command=handle<VkCommandBuffer>(10);
 constexpr Color prior{.5f,.125f,.375f,.875f};
+void repeated_geometry() {
+    CommandState s;
+    s.ib.buffer=handle<VkBuffer>(31);
+    s.vb[0].buffer=handle<VkBuffer>(32);
+    GraphicsPipeline layout;
+    layout.perVertex[0]=true;layout.stride[0]=12;
+    auto file=[](const char *path,u32 name,u32 stride,ef::Bytes bytes) {
+        ef::View v{std::make_shared<ef::Data>()};
+        auto &d=*v.data;
+        d.file=path;d.stride=stride;d.bytes=std::make_shared<ef::Bytes>(std::move(bytes));
+        rt->uploads.get(d,[&](const auto &) {
+            auto owner=std::make_shared<Upload>();
+            owner->buffer=handle<VkBuffer>(name);owner->bytes=d.bytes->size();
+            return owner;
+        });
+        return v;
+    };
+    ef::Slots slots;
+    slots.ib=file("geometry.ib",41,2,{0,0,1,0,2,0,3,0});
+    slots.ib.data->format="r16_uint";
+    slots.vb[0]=file("geometry.vb",42,12,ef::Bytes(36));
+    const ef::Packet part{ef::DrawSlots(slots),{3,0,0},1,0};
+    std::array<ef::Packet,2> packets{part,part};
+    auto prepare=[&]() {
+        std::array<BatchDraw,2> batch;
+        const auto done=prepare_packets(command,s,layout,ef::Input{},packets,batch);
+        if (done==2) CHECK(batch[1].maxVertex==2 && batch[1].ib.buffer==handle<VkBuffer>(41) &&
+                           batch[1].vb[0].buffer==handle<VkBuffer>(42));
+        return done;
+    };
+    const auto hits=rt->meshes.indexHits;
+    CHECK(prepare()==2 && hits==rt->meshes.indexHits);
+    layout.historyStream=true;
+    CHECK(prepare()==2 && rt->meshes.indexHits==hits+2);
+    layout.historyStream=false;
+    packets[1].draw.first=1;
+    CHECK(prepare()==1);
+    packets[1]=part;packets[1].slots.ib.offset=2;
+    CHECK(prepare()==1);
+    packets[1]=part;packets[1].slots.vb[0].length=24;
+    CHECK(prepare()==1);
+    packets[1]=part;packets[1].draw.base=-1;
+    CHECK(prepare()==1);
+    packets[1]=part;packets[1].instances=0;
+    CHECK(prepare()==1);
+    rt->recordings[command].pins.clear();
+    rt->uploads.clear();
+}
+
 struct {
     VkPipeline bound{};
     Color value{},result{};
@@ -138,7 +187,7 @@ void exercise(bool dynamic,const ef::Output &packets) {
     ef::Input in{0x11223344,3};in.outputs=3;
     spy.plain=true;
     BatchDraw other;
-    CHECK(prepare_packet(command,s,g,in,plain,other));
+    CHECK(prepare_packets(command,s,g,in,{&plain,1},{&other,1})==1);
     record_packet(command,s,g,other);
     const Color mixed{.25f,.5f,.5f,.125f};
     CHECK(spy.built==2 && spy.result==mixed && spy.value==prior && g.blends.size()==2);
@@ -180,6 +229,7 @@ int main() {
         install();
         exercise(false,result);
         exercise(true,result);
+        repeated_geometry();
         track_meshes=false;rt=nullptr;
         std::cout<<"blend snapshots=2 retainedMaterial=3 dynamicRestore=ok staticRestore=ok\n";
     } catch (const std::exception &e) {std::cerr<<e.what()<<'\n';return 1;}
