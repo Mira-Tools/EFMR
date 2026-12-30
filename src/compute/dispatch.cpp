@@ -1,4 +1,5 @@
 #include "context.h"
+#include "dispatch_packing.h"
 #include "texel_format.h"
 #include <algorithm>
 #include <bit>
@@ -11,19 +12,6 @@ namespace ef {
 namespace {
 struct OutputRange { View target; size_t offset, size; const Register *repack{}; };
 
-// Preserve the number of records seen by GetDimensions and the unused
-// bytes in each record, in both directions. Typed views use their VkFormat.
-void copy_records(unsigned char *dst,u32 dstStride,const unsigned char *src,u32 srcStride,size_t count,bool paired) {
-    // Only reflected pairs of vec3 have both a packed stride and an
-    // interior gap. GetDimensions still sees one record per pair.
-    if (paired) {dstStride/=2;srcStride/=2;count*=2;}
-    const auto width=std::min(dstStride,srcStride);
-    for (size_t i=0;i<count;++i) {
-        memcpy(dst,src,width);
-        if (dstStride>width) memset(dst+width,0,dstStride-width);
-        dst+=dstStride;src+=srcStride;
-    }
-}
 static bool texture_type(VkDescriptorType type) {
     return type==VK_DESCRIPTOR_TYPE_STORAGE_IMAGE || type==VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
            type==VK_DESCRIPTOR_TYPE_SAMPLER;

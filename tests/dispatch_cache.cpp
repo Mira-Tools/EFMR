@@ -1,9 +1,21 @@
 #include "compute/dispatch_cache.h"
+#include "compute/dispatch_packing.h"
 #include <iostream>
 using namespace ef;
 #define CHECK(expr) do {if (!(expr)) {std::cerr<<"Failed line "<<__LINE__<<" "<<#expr<<"\n";return 1;}}while(0)
 
 int main() {
+    for (auto [from,to]:std::array<std::pair<u32,u32>,5>{{{12,16},{16,12},{12,12},{8,16},{24,20}}}) {
+        for (u32 n:{0,1,2,3,31,1025}) for (bool paired:{false,true}) {
+            const auto records=n*(paired?2:1);
+            Bytes src(records*from+1),dst(records*to+5,0xad),expected=dst;
+            for (size_t i=0;i<src.size();++i) src[i]=static_cast<unsigned char>(i*203);
+            for (u32 i=0;i<records;++i) for (u32 b=0;b<to;++b)
+                expected[2+i*to+b]=b<from?src[1+i*from+b]:0;
+            copy_records(dst.data()+2,to*(paired?2:1),src.data()+1,from*(paired?2:1),n,paired);
+            CHECK(dst==expected);
+        }
+    }
     DispatchCache cache;
     const auto pipeline=reinterpret_cast<VkPipeline>(1);
     const auto file=reinterpret_cast<VkBuffer>(2);
