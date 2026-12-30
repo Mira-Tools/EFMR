@@ -9,7 +9,7 @@ using namespace ef::vk;
 #define CHECK(test) do {if (!(test)) {std::cerr<<"Failed "<<__LINE__<<": " #test "\n";return 1;}} while (0)
 namespace {
 template<class T> T handle(uintptr_t n){return reinterpret_cast<T>(n);}
-u32 writes{},copies{},allocated{};
+u32 writes{},copies{},allocated{},copyRegions{};
 VkImageView image{};
 VkDescriptorBufferInfo uniform{};
 
@@ -107,6 +107,54 @@ height=2
     region.transferDst=true;
     upload(texture);
     CHECK(!read().data->differenceFormat);
+    active=nullptr;
+    return 0;
+}
+
+int copy_runs() {
+    auto runtime=std::make_unique<Runtime>();
+    rt=runtime.get();
+    const auto device=handle<VkDevice>(1);
+    active=device;
+    api.CreateDescriptorSetLayout=[](VkDevice,const VkDescriptorSetLayoutCreateInfo *,
+                                      const VkAllocationCallbacks *,VkDescriptorSetLayout *out) {
+        static uintptr_t id=1;
+        *out=handle<VkDescriptorSetLayout>(++id);
+        return VK_SUCCESS;
+    };
+    api.DestroyDescriptorSetLayout=[](VkDevice,VkDescriptorSetLayout,const VkAllocationCallbacks *) {};
+    std::array<VkDescriptorSetLayoutBinding,9> bindings{};
+    for (u32 i=0;i<bindings.size();++i)
+        bindings[i]={i,VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,1,VK_SHADER_STAGE_FRAGMENT_BIT};
+    VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    ci.bindingCount=u32(bindings.size());
+    ci.pBindings=bindings.data();
+    auto range=[&](u32 first,u32 last) {
+        VkDescriptorSetLayout layout{};
+        if (onCreateDescriptorSetLayout(device,&ci,nullptr,&layout)!=VK_SUCCESS) return false;
+        const auto run=rt->desc.shapes.at(layout)->copyRun;
+        onDestroyDescriptorSetLayout(device,layout,nullptr);
+        return run.first==first && run.last==last;
+    };
+    CHECK(range(0,8));
+    const auto middle=bindings[4];
+    bindings[4].stageFlags=VK_SHADER_STAGE_VERTEX_BIT;
+    CHECK(range(0,3));
+    bindings[4]=middle;bindings[4].descriptorCount=2;
+    CHECK(range(0,3));
+    bindings[4]=middle;bindings[4].descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    CHECK(range(0,3));
+    bindings[4]=middle;
+    VkDescriptorSetLayoutBindingFlagsCreateInfo flags{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
+    ci.pNext=&flags;
+    CHECK(range(0,0));
+    ci.pNext=nullptr;
+    for (auto &b:bindings) b.binding+=252;
+    CHECK(range(252,255));
+    auto sampler=handle<VkSampler>(42);
+    bindings.back().descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings.back().pImmutableSamplers=&sampler;
+    CHECK(range(0,0));
     active=nullptr;
     return 0;
 }
@@ -294,6 +342,7 @@ int packet_bindings() {
 
 int main() {
     CHECK(filtered_upload()==0);
+    CHECK(copy_runs()==0);
     auto runtime=std::make_unique<Runtime>();
     rt=runtime.get();
     api.AllocateDescriptorSets=[](VkDevice,const VkDescriptorSetAllocateInfo *,VkDescriptorSet *out){
@@ -305,7 +354,9 @@ int main() {
             if (w[i].pImageInfo) image=w[i].pImageInfo->imageView;
             if (w[i].pBufferInfo) uniform=*w[i].pBufferInfo;
         }
-        for (u32 i=0;i<n;++i) copies|=1u<<c[i].dstBinding;
+        copyRegions=n;
+        for (u32 i=0;i<n;++i)
+            for (u32 j=0;j<c[i].descriptorCount;++j) copies|=1u<<(c[i].dstBinding+j);
     };
     CommandState state;
     GraphicsPipeline layout;
@@ -401,6 +452,17 @@ int main() {
     ref.data->image=true;
     ref.data->imageViewSerial=102;
     ref.original=DrawSlots::source_slot(DrawSlots::PixelViews,2);
+    src.shape->copyRun={0,30};
+    {
+        DrawSlots split(Slots{});
+        split.bind(DrawSlots::PixelViews,17,ref);
+        split.bind(DrawSlots::PixelViews,10,ref);
+        BatchDraw draw;
+        writes=copies=copyRegions=0;
+        CHECK(prepare_sets(cmd,state,layout,split,draw,nullptr));
+        // Three image spans and the following unmodified dynamic binding.
+        CHECK(writes==((1u<<10)|(1u<<17)) && copies==~writes && copyRegions==4);
+    }
     for (u32 i=30;i>=3;--i) many.bind(DrawSlots::PixelViews,i,ref);
     BatchDraw first,second,third;
     writes=copies=0;

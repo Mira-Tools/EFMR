@@ -27,6 +27,9 @@ struct SetShape {
     std::vector<Binding> bindings;
     u32 dynamicCount{};
     bool replayBindings{};
+    // Inclusive unit-binding run proven compatible at layout creation.
+    // Equal endpoints disable bulk copies. Fits in the existing padding.
+    struct CopyRun {uint8_t first{},last{};} copyRun;
     const Binding *find(u32 index) const {
         if (index<bindings.size() && bindings[index].binding==index) return &bindings[index];
         auto it=std::lower_bound(bindings.begin(),bindings.end(),index,

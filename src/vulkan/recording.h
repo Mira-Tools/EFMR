@@ -43,7 +43,8 @@ struct Recording {
     };
     struct Bank {
         VkDescriptorPool pool{};
-        u32 remaining{},next{};
+        u32 remaining{};
+        uint8_t next{},last{}; // FIFO replacement and last successful lookup
         struct Built {
             uint64_t version{};
             VkDescriptorSet set{};

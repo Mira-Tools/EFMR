@@ -151,8 +151,11 @@ static bool make_set(VkCommandBuffer cmd,const CommandState &s,u32 index,std::sp
     }
     // Offsets belong to the bind command, not the set. Recompute them
     // above even when both the donor and all uploaded ranges are unchanged.
-    if (!replay) for (const auto &built:bank.built) {
+    if (!replay) for (size_t n=0;n<bank.built.size();++n) {
+        const auto slot=(bank.last+n)%bank.built.size();
+        const auto &built=bank.built[slot];
         if (!built.set || built.version!=set.version || built.replacements!=resolved) continue;
+        bank.last=uint8_t(slot);
         made.replacement=built.set;
         ++rt->metrics.setsReused;
         return true;
@@ -186,12 +189,24 @@ static bool make_set(VkCommandBuffer cmd,const CommandState &s,u32 index,std::sp
     copies.reserve(set.shape->bindings.size()-resolved.size());
     writes.reserve(resolved.size());
     auto next=resolved.begin();
-    for (auto &b:set.shape->bindings) {
+    const auto &bindings=set.shape->bindings;
+    const auto run=set.shape->copyRun;
+    for (size_t i=0;i<bindings.size();++i) {
+        const auto &b=bindings[i];
         if (next==resolved.end() || next->binding!=b.binding) {
             VkCopyDescriptorSet copy{VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET};
             copy.srcSet=use.set;copy.dstSet=made.replacement;
             copy.srcBinding=copy.dstBinding=b.binding;
             copy.descriptorCount=b.descriptorCount;
+            // VkCopyDescriptorSet can cross the proven run, but never copy
+            // over an explicit replacement. The changes are in binding order.
+            if (b.binding>=run.first && b.binding<run.last) {
+                const auto limit=next==resolved.end()?u32(run.last)+1:std::min(u32(run.last)+1,next->binding);
+                if (limit>b.binding) {
+                    copy.descriptorCount=limit-b.binding;
+                    i+=copy.descriptorCount-1;
+                }
+            }
             copies.push_back(copy);
             continue;
         }
@@ -206,7 +221,8 @@ static bool make_set(VkCommandBuffer cmd,const CommandState &s,u32 index,std::sp
     }
     api.UpdateDescriptorSets(rt->device,u32(writes.size()),writes.data(),u32(copies.size()),copies.data());
     if (replay) replay->rememberSet(made.replacement,extended,index,set,resolved,bank.pool);
-    auto &built=bank.built[bank.next++%bank.built.size()];
+    bank.last=uint8_t(bank.next++%bank.built.size());
+    auto &built=bank.built[bank.last];
     built.set=made.replacement;
     built.version=set.version;
     built.replacements.swap(resolved);

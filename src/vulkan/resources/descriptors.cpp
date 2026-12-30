@@ -40,6 +40,8 @@ VkResult VKAPI_CALL onCreateDescriptorSetLayout(VkDevice d,const VkDescriptorSet
         shape->device=d;
         shape->replayBindings=!ci->pNext;
         shape->bindings.reserve(ci->bindingCount);
+        SetShape::CopyRun run{};
+        u32 firstInRun=0;
         for(u32 i=0;i<ci->bindingCount;++i) {
             const auto &b=ci->pBindings[i];
             if ((b.descriptorType==VK_DESCRIPTOR_TYPE_SAMPLER ||
@@ -47,7 +49,21 @@ VkResult VKAPI_CALL onCreateDescriptorSetLayout(VkDevice d,const VkDescriptorSet
                 shape->replayBindings=false;
             if (b.descriptorType>VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT || b.descriptorCount>4096) return result;
             if (b.descriptorCount) shape->bindings.push_back({b.binding,b.descriptorType,b.descriptorCount});
+            // Only join adjacent unit bindings with the same type and stage
+            // mask. Any extension chain or immutable sampler disables this
+            // for the entire layout, including a sampler seen later.
+            if (shape->replayBindings && ci->bindingCount>=4) {
+                const auto *prev=i?ci->pBindings+i-1:nullptr;
+                if (!prev || prev->binding>=UINT8_MAX || prev->binding+1!=b.binding ||
+                    prev->descriptorCount!=1 || b.descriptorCount!=1 ||
+                    b.descriptorType!=prev->descriptorType || b.stageFlags!=prev->stageFlags ||
+                    (b.descriptorType!=VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE &&
+                     b.descriptorType!=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)) firstInRun=b.binding;
+                else if (b.binding-firstInRun>=3 && b.binding-firstInRun>u32(run.last-run.first))
+                    run={uint8_t(firstInRun),uint8_t(b.binding)};
+            }
         }
+        if (shape->replayBindings) shape->copyRun=run;
         std::sort(shape->bindings.begin(),shape->bindings.end(),[](auto &x,auto &y){return x.binding<y.binding;});
         u32 first=0;
         for(auto &b:shape->bindings) {
