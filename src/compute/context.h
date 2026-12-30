@@ -1,7 +1,7 @@
 #pragma once
 #include "kernels.h"
 #include "dispatch_cache.h"
-#include "file_textures.h"
+#include "image_prewarm.h"
 #include "module_cache.h"
 #include "efmi/small_kernels.h"
 #include "shader/shader.h"
@@ -108,6 +108,7 @@ struct Kernels::Impl {
     ComputeStats stats;
     DispatchCache recent;
     FileTextures files;
+    ImagePrewarm imageHints;
     using Clock=std::chrono::steady_clock;
     static uint64_t elapsed(Clock::time_point start) {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count();
@@ -129,13 +130,6 @@ struct Kernels::Impl {
     Kernel &program(std::string source,bool background);
     void cancel_prewarm();
     void warm(std::vector<std::filesystem::path> files);
-    struct DecodedImage {
-        FileTextures::Probe probe;
-        ImagePixels pixels;
-        std::unique_ptr<unsigned char[]> storage;
-        size_t bytes{};
-        static std::unique_ptr<DecodedImage> read(const std::filesystem::path &file,FileTextures::Probe probe);
-    };
     std::shared_ptr<Texture> ensure_image(std::shared_ptr<Data> data,bool write,u32 limit=0,DecodedImage *decoded=nullptr);
     bool image_binding(const Register &r,Compute &cs,VkDescriptorImageInfo &image,DecodedImage *decoded);
     bool dispatch(const std::filesystem::path &path,Compute &cs);

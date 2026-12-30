@@ -261,6 +261,7 @@ struct Program {
     std::vector<std::pair<Id,unsigned>> legacyUidFlags;
     Id legacyHud{};
     std::unordered_map<Id,Decl> declarations;
+    std::unordered_map<uint64_t,Id> imageHints;
     std::unordered_map<Id,TextureFilter> filters;
     std::unordered_map<Id,Pool> pools;
     std::unordered_map<u32,std::vector<Trigger>> triggers;

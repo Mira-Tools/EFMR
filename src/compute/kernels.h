@@ -31,6 +31,7 @@ struct ComputeStats {
     uint64_t fileBytes{},peakFileBytes{},fileShares{},evictedFiles{},evictedBytes{};
     uint64_t reusedImages{},changedImages{};
     double sampledGpuNs{};
+    uint64_t warmImages{},warmWaitNs{},transparentClears{};
 };
 class Kernels {
     struct Impl;
@@ -43,7 +44,8 @@ public:
         const std::filesystem::path &cacheRoot={},VkPipelineCache cache={});
     void stop();
     void reload();
-    void prewarm(std::vector<std::filesystem::path> files);
+    void prewarm(std::vector<std::filesystem::path> files,
+                 const std::function<std::filesystem::path(uint64_t)> &imagePath={});
     void finish_prewarm();
     ComputeStats take_stats();
     void advance_images(uint64_t ms);

@@ -226,6 +226,7 @@ public:
     // Present only for the single verified legacy UI script.
     std::optional<bool> legacy_hud_hidden() const;
     std::vector<std::filesystem::path> compute_files() const;
+    std::filesystem::path image_hint(uint64_t key) const;
     bool reads_game_texture(u32 width,u32 height) const;
     void present(const Frame &frame = {});
     // Frame thread only. Indices and views expire at the next reload.

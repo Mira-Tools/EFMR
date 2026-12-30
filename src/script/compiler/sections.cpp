@@ -26,7 +26,10 @@ void Compiler::load_resource(const Section &s,const fs::path &dir) {
         auto [k,raw]=pair_of(line);
         auto v=lower(raw);
         try {
-            if (k=="filename") d.path=asset(root,dir,raw);
+            if (k=="filename") {
+                d.path=asset(root,dir,raw);
+                if (d.path.extension()==L".png") program.imageHints[fs::hash_value(d.path)]=id;
+            }
             else if (k=="format") {take(v,"dxgi_format_");d.fmt=v;d.viewFormat=format_code(v);}
             else if (k=="type") {
                 d.image=v.find("texture")!=string::npos;

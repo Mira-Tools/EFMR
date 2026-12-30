@@ -43,7 +43,7 @@ void reload_scripts(bool pressed,bool requested) {
     }
     control_loaded();
     const auto activated=Clock::now();
-    rt->kernels.prewarm(std::move(build.shaders));
+    rt->kernels.prewarm(std::move(build.shaders),[](uint64_t key){return rt->scripts.image_hint(key);});
     rt->replaySamplers.reload();
     for (auto &[_,commands]:rt->commands) {commands.restore.reject();commands.scene.primary=false;}
     rt->setRestoreTracking(false);

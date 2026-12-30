@@ -4,23 +4,6 @@
 #include <ostream>
 
 namespace ef {
-std::unique_ptr<Kernels::Impl::DecodedImage> Kernels::Impl::DecodedImage::read(const std::filesystem::path &file,
-                                                                           FileTextures::Probe probe) {
-    const auto begin=Clock::now();
-    auto image=std::make_unique<DecodedImage>();
-    image->probe=std::move(probe);
-    // The same read lock stays live through alias validation on the queue
-    // thread. No VM resources, mapped staging pages or device calls here.
-    if (!read_pixels(file,image->pixels,[&](size_t bytes) {
-        if (bytes>64ull*1024*1024) return std::span<unsigned char>{};
-        image->bytes=bytes;
-        image->storage=std::make_unique_for_overwrite<unsigned char[]>(bytes);
-        return std::span(image->storage.get(),bytes);
-    })) return {};
-    image->probe.workerNs=elapsed(begin);
-    return image;
-}
-
 std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,bool write,u32 limit,DecodedImage *decoded) {
     if (!data || (!data->image && data->file.empty()) || !queue || lost) return {};
     // Never substitute a cleared Mod texture for a bound game image.
@@ -47,6 +30,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     // the upload on the next reload even if the file length is unchanged.
     FileTextures::Probe probe;
     const auto started=Clock::now();
+    if (fromFile && !fromGame) imageHints.visit(data->file);
     if (fromFile && !fromGame && !write) {
         if (decoded) probe=std::move(decoded->probe);
         else probe.open(data->file);
@@ -54,12 +38,22 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     }
     if (fromGame && !data->gamePixels(&pixels)) return {};
     bool transparent=false;
+    uint64_t decodeNs{};
     if (fromFile) {
         const auto decoding=Clock::now();
         Bytes encoded;
+        std::unique_ptr<DecodedImage> warm;
         if (write && !fromGame && data->file.extension()==L".png") {
             probe.open(data->file);
             transparent=files.transparent_source(probe,encoded,pixels);
+        } else if (!decoded && !limit && probe.stream && probe.version && imageHints.pending(data->file)) {
+            warm=imageHints.take(data->file,probe.version);
+            if (warm) {
+                ++stats.warmImages;
+                stats.warmWaitNs+=elapsed(decoding);
+                probe.workerNs=warm->probe.workerNs;
+                decoded=warm.get();
+            }
         }
         // The private queue has completed its previous submission. Decode
         // directly into its coherent upload buffer, including each DDS mip.
@@ -75,7 +69,8 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
             ++stats.decoded;
         }
         probe.stream.reset();
-        stats.decodeNs+=elapsed(decoding);
+        decodeNs=elapsed(decoding);
+        stats.decodeNs+=decodeNs;
         if (limit) ++stats.reducedImages;
         data->image=true;
         // Scripts keep the file's own extent. Only the reduced copy differs.
@@ -174,9 +169,13 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,0,nullptr,0,nullptr,1,&barrier);
     if (!finish(stats.imageWaitNs)) return {};
     ++stats.images;
-    if (fromFile && !write && !fromGame)
+    if (transparent) ++stats.transparentClears;
+    if (fromFile && !write && !fromGame) {
         files.add(*data,t,probe.version,limit,probe.stamp,probe.workerNs+elapsed(started));
-    else {
+        if (!limit && probe.version && std::max(decodeNs,probe.workerNs)>=10'000'000 &&
+            t->mips==1 && size_t(t->width)*t->height<=4096ull*4096 && data->file.extension()==L".png")
+            imageHints.remember(data->file);
+    } else {
         data->fileTexture.reset();
         data->texture=t;
     }

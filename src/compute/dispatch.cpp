@@ -36,6 +36,7 @@ bool Kernels::Impl::dispatch(const std::filesystem::path &path,Compute &cs) {
     for (auto n:cs.groups) if (n>65535) return false;
     auto [it,created]=paths.try_emplace(path);
     if (created) {
+        imageHints.visit(path);
         const auto firstUse=Clock::now();
         std::string source;
         if (!include_file(path,source,0)) {
@@ -76,14 +77,16 @@ bool Kernels::Impl::dispatch(const std::filesystem::path &path,Compute &cs) {
     std::array<Pending,2> pending{};
     size_t queued=0,taken=0;
     const Data *first=nullptr;
-    for (size_t i=0;i<bindings.size() && queued<pending.size();++i) {
+    const auto available=std::min(pending.size(),imageHints.free_slots());
+    for (size_t i=0;i<bindings.size() && queued<available;++i) {
         const auto &r=bindings[i];
         if (r.type!=VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE || !r.sampled2D || r.binding<32 || r.binding>=160) continue;
         const auto &data=cs.inputs[r.binding-32].data;
         if (!data || data->texture || !data->fileTexture.expired() || data->gamePixels ||
             data->file.extension()!=L".png" || files.get(*data)) continue;
         if (!first) {first=data.get();continue;}
-        if (first->file==data->file || (queued && pending[0].source->file==data->file)) continue;
+        if (first->file==data->file || (queued && pending[0].source->file==data->file) ||
+            imageHints.pending(data->file)) continue;
         // A second path may already share an immutable upload. Avoid a
         // redundant WIC decode and a blocking future for that input.
         FileTextures::Probe probe;
@@ -94,6 +97,8 @@ bool Kernels::Impl::dispatch(const std::filesystem::path &path,Compute &cs) {
             ++queued;
         } catch (const std::system_error &) {break;}
     }
+    // Keep the same two-image memory ceiling for imminent and predicted layers.
+    const auto reserved=imageHints.reserve(queued);
     for (size_t i=0;i<bindings.size();++i) {
         if (!texture_type(bindings[i].type)) continue;
         std::unique_ptr<DecodedImage> decoded;

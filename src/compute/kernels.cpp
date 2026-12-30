@@ -40,6 +40,7 @@ bool ComputeQueue::reserve(VkPhysicalDevice gpu,VkDeviceCreateInfo &ci,
 
 void Kernels::Impl::clear_cache(bool reloading) {
     cancel_prewarm();
+    if (reloading) imageHints.reset();
     recent.reset();
     if (reloading) files.reload();
     else files.clear();
@@ -98,8 +99,10 @@ Kernels::Kernels()=default;
 Kernels::~Kernels()=default;
 void Kernels::stop() {context.reset();}
 void Kernels::reload() {if(context) context->clear_cache(true);}
-void Kernels::prewarm(std::vector<std::filesystem::path> files) {
+void Kernels::prewarm(std::vector<std::filesystem::path> files,
+                      const std::function<std::filesystem::path(uint64_t)> &imagePath) {
     if (context) {
+        if (imagePath) context->imageHints.resolve(imagePath);
         try {context->warm(std::move(files));}
         catch (const std::system_error &) { *context->log<<"Compiling shaders on first use"<<std::endl; }
     }
@@ -112,6 +115,7 @@ void Kernels::advance_images(uint64_t ms) {
 }
 void Kernels::image_budget(uint64_t usage,uint64_t budget,uint64_t capacity) {
     if (!context) return;
+    context->imageHints.expire();
     context->files.budget(usage,budget,capacity);
     context->allowLocal=!budget || (usage<budget && budget-usage>std::min<uint64_t>(budget/10,1ull<<30));
     if (!context->allowLocal) context->release_iterations();
@@ -154,6 +158,7 @@ void Kernels::start(VkDevice device,const VkPhysicalDeviceMemoryProperties &memo
     if (p->CreateFence(device,&fi,nullptr,&p->fence)!=VK_SUCCESS) return;
     p->setup_timestamps(get,queue);
     p->modules.open(cacheRoot);
+    p->imageHints.open(cacheRoot);
     p->pipelineCache=cache;
     context=std::move(p);
 }

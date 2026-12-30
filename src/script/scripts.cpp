@@ -85,6 +85,13 @@ std::vector<fs::path> Scripts::compute_files() const {
     }
     return {files.begin(),files.end()};
 }
+fs::path Scripts::image_hint(uint64_t key) const {
+    const auto &p=impl->program;
+    const auto it=p.imageHints.find(key);
+    if (it==p.imageHints.end()) return {};
+    const auto &path=p.declarations.at(it->second).path;
+    return fs::hash_value(path)==key && path.extension()==L".png"?path:fs::path{};
+}
 void Scripts::present(const Frame &frame) { impl->present_frame(frame); }
 const std::vector<OverlayItem> &Scripts::overlay() const {return impl->menu;}
 bool Scripts::gamepad_menu() const {return impl->menuFocus.pointer==menu::Pointer::Gamepad;}

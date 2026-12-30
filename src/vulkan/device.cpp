@@ -109,7 +109,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         }
         auto shaders=rt->scripts.compute_files();
         if (!shaders.empty()) rt->graphicsCache.recorded(rt->graphicsCache.handle);
-        rt->kernels.prewarm(std::move(shaders));
+        rt->kernels.prewarm(std::move(shaders),[](uint64_t key){return rt->scripts.image_hint(key);});
         if (queue.family!=UINT32_MAX && rt->budget.capacity>=(12ull<<30)) {
             const auto begin=std::chrono::steady_clock::now();
             if (ScriptSetup::prepare_cloth(rt->scripts))
