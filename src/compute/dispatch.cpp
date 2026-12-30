@@ -72,7 +72,7 @@ bool Kernels::Impl::dispatch(const std::filesystem::path &path,Compute &cs) {
     std::vector<VkDescriptorImageInfo> images(bindings.size());
     // Material merges read several independent PNG layers. Overlap at
     // most two later layers with the first decode and its GPU upload.
-    struct Pending {size_t index;std::future<std::unique_ptr<DecodedImage>> job;};
+    struct Pending {size_t index;const Data *source;std::future<std::unique_ptr<DecodedImage>> job;};
     std::array<Pending,2> pending{};
     size_t queued=0,taken=0;
     const Data *first=nullptr;
@@ -83,9 +83,14 @@ bool Kernels::Impl::dispatch(const std::filesystem::path &path,Compute &cs) {
         if (!data || data->texture || !data->fileTexture.expired() || data->gamePixels ||
             data->file.extension()!=L".png" || files.get(*data)) continue;
         if (!first) {first=data.get();continue;}
-        if (first->file==data->file) continue;
+        if (first->file==data->file || (queued && pending[0].source->file==data->file)) continue;
+        // A second path may already share an immutable upload. Avoid a
+        // redundant WIC decode and a blocking future for that input.
+        FileTextures::Probe probe;
+        probe.open(data->file);
+        if (!probe.stream || files.alias(*data,probe)) continue;
         try {
-            pending[queued]={i,std::async(std::launch::async,DecodedImage::read,data->file)};
+            pending[queued]={i,data.get(),std::async(std::launch::async,DecodedImage::read,data->file,std::move(probe))};
             ++queued;
         } catch (const std::system_error &) {break;}
     }

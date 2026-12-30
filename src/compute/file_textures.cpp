@@ -76,6 +76,35 @@ void FileTextures::Probe::open(const std::filesystem::path &path) {
     stamp.reset();
 }
 
+bool FileTextures::transparent_source(Probe &probe,Bytes &encoded,ImagePixels &pixels) const {
+    encoded.clear();
+    auto *source=probe.stream.get();
+    if (!source || _fseeki64(source,0,SEEK_END)) return false;
+    const auto size=_ftelli64(source);
+    if (size<8 || size>(64<<10) || _fseeki64(source,0,SEEK_SET)) return false;
+    encoded.resize(size_t(size));
+    if (std::fread(encoded.data(),1,encoded.size(),source)!=encoded.size() ||
+        std::memcmp(encoded.data(),"\x89PNG\r\n\x1a\n",8)) {
+        encoded.clear();
+        return false;
+    }
+    auto it=transparent.find(encoded);
+    if (it==transparent.end()) return false;
+    pixels=it->second;
+    return true;
+}
+
+bool FileTextures::remember_transparent(Bytes encoded,const ImagePixels &pixels,const unsigned char *rgba) {
+    // A fully transparent pixel may still carry colour. Check every byte
+    // of WIC's actual single-level RGBA output before using a zero clear.
+    if (encoded.empty() || transparent.size()>=16 || !pixels.bytes.empty() || pixels.levels.size()!=1 ||
+        (pixels.format!=VK_FORMAT_R8G8B8A8_UNORM && pixels.format!=VK_FORMAT_R8G8B8A8_SRGB)) return false;
+    const auto size=size_t(pixels.width)*pixels.height*4;
+    if (size<(1<<20) || size>(64<<20) || *rgba || std::memcmp(rgba,rgba+1,size-1)) return false;
+    transparent.emplace(std::move(encoded),pixels);
+    return true;
+}
+
 std::shared_ptr<Texture> FileTextures::alias(Data &d,Probe &probe,u32 limit) {
     const auto color=format(d);
     const auto &version=probe.version;
@@ -90,7 +119,7 @@ std::shared_ptr<Texture> FileTextures::alias(Data &d,Probe &probe,u32 limit) {
     }
     auto *file=probe.stream.get();
     if (!file || version.size>(512ull<<20)) return {};
-    probe.stamp=version?sample(file,version.size):digest(file);
+    if (!probe.stamp) probe.stamp=version?sample(file,version.size):digest(file);
     if (!probe.stamp) return {};
     const auto [first,last]=contents.equal_range({version.size,*probe.stamp,color,limit});
     for (auto it=first;it!=last;++it) {

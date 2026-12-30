@@ -134,7 +134,7 @@ struct Kernels::Impl {
         ImagePixels pixels;
         std::unique_ptr<unsigned char[]> storage;
         size_t bytes{};
-        static std::unique_ptr<DecodedImage> read(const std::filesystem::path &file);
+        static std::unique_ptr<DecodedImage> read(const std::filesystem::path &file,FileTextures::Probe probe);
     };
     std::shared_ptr<Texture> ensure_image(std::shared_ptr<Data> data,bool write,u32 limit=0,DecodedImage *decoded=nullptr);
     bool image_binding(const Register &r,Compute &cs,VkDescriptorImageInfo &image,DecodedImage *decoded);

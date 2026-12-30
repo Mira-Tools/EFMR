@@ -4,11 +4,11 @@
 #include <ostream>
 
 namespace ef {
-std::unique_ptr<Kernels::Impl::DecodedImage> Kernels::Impl::DecodedImage::read(const std::filesystem::path &file) {
+std::unique_ptr<Kernels::Impl::DecodedImage> Kernels::Impl::DecodedImage::read(const std::filesystem::path &file,
+                                                                           FileTextures::Probe probe) {
     const auto begin=Clock::now();
     auto image=std::make_unique<DecodedImage>();
-    image->probe.open(file);
-    if (!image->probe.stream) return {};
+    image->probe=std::move(probe);
     // The same read lock stays live through alias validation on the queue
     // thread. No VM resources, mapped staging pages or device calls here.
     if (!read_pixels(file,image->pixels,[&](size_t bytes) {
@@ -53,20 +53,29 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
         if (auto resident=files.alias(*data,probe,limit)) return resident;
     }
     if (fromGame && !data->gamePixels(&pixels)) return {};
+    bool transparent=false;
     if (fromFile) {
         const auto decoding=Clock::now();
+        Bytes encoded;
+        if (write && !fromGame && data->file.extension()==L".png") {
+            probe.open(data->file);
+            transparent=files.transparent_source(probe,encoded,pixels);
+        }
         // The private queue has completed its previous submission. Decode
         // directly into its coherent upload buffer, including each DDS mip.
-        if (decoded) {
-            if (!allocate(decoded->bytes)) return {};
-            std::memcpy(mapped,decoded->storage.get(),decoded->bytes);
-            pixels=std::move(decoded->pixels);
-        } else if (!read_pixels(data->file,pixels,[this](size_t size) {
-            return allocate(size)?std::span(mapped,size):std::span<unsigned char>{};
-        },limit)) return {};
+        if (!transparent) {
+            if (decoded) {
+                if (!allocate(decoded->bytes)) return {};
+                std::memcpy(mapped,decoded->storage.get(),decoded->bytes);
+                pixels=std::move(decoded->pixels);
+            } else if (!read_pixels(data->file,pixels,[this](size_t size) {
+                return allocate(size)?std::span(mapped,size):std::span<unsigned char>{};
+            },limit)) return {};
+            if (!encoded.empty()) transparent=files.remember_transparent(std::move(encoded),pixels,mapped);
+            ++stats.decoded;
+        }
         probe.stream.reset();
         stats.decodeNs+=elapsed(decoding);
-        ++stats.decoded;
         if (limit) ++stats.reducedImages;
         data->image=true;
         // Scripts keep the file's own extent. Only the reduced copy differs.
@@ -135,7 +144,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
     CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
-    if (fromFile || fromGame) {
+    if ((fromFile || fromGame) && !transparent) {
         // Keep only the advance table from the exact file generation
         // uploaded here. Writes and game images never inherit this table.
         if (fromFile && !write && t->width==256 && t->height==96 &&
@@ -155,7 +164,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
         CmdCopyImage(cmd,old->image,VK_IMAGE_LAYOUT_GENERAL,t->image,barrier.newLayout,t->mips,copies.data());
     } else {
         VkClearColorValue zero{};
-        if (data->opaqueBlank) zero.float32[3]=1;
+        if (!transparent && data->opaqueBlank) zero.float32[3]=1;
         CmdClearColorImage(cmd,t->image,barrier.newLayout,&zero,1,&vi.subresourceRange);
     }
     barrier.oldLayout=barrier.newLayout;

@@ -182,6 +182,63 @@ int independent_images(bool journal) {
     return 0;
 }
 
+int transparent_images() {
+    namespace fs=std::filesystem;
+    const auto path=fs::absolute("residency-case/clear.png");
+    fs::create_directories(path.parent_path());
+    FileTextures files;
+    ImagePixels info;
+    info.width=info.height=512;
+    info.format=VK_FORMAT_R8G8B8A8_SRGB;
+    info.levels.resize(1);
+    Bytes rgba(MiB,0),encoded;
+    const auto read=[&](const char *suffix,ImagePixels &result) {
+        std::ofstream(path,std::ios::binary)<<"\x89PNG\r\n\x1a\n"<<suffix;
+        FileTextures::Probe probe;
+        probe.open(path);
+        return files.transparent_source(probe,encoded,result);
+    };
+    ImagePixels found;
+    CHECK(!read("abc",found) && !encoded.empty());
+    rgba[rgba.size()-2]=1; // zero alpha alone is insufficient
+    CHECK(!files.remember_transparent(encoded,info,rgba.data()));
+    rgba[rgba.size()-2]=0;
+    info.levels.resize(2);
+    CHECK(!files.remember_transparent(encoded,info,rgba.data()));
+    info.levels.resize(1);
+    CHECK(files.remember_transparent(encoded,info,rgba.data()));
+    CHECK(!read("abe",found));
+    CHECK(read("abc",found) && found.width==512 && found.height==512 &&
+          found.format==info.format && found.levels.size()==1 && found.bytes.empty());
+    files.clear();
+    CHECK(!read("abc",found));
+    return 0;
+}
+
+int pressure_images() {
+    FileTextures files;
+    Data expensive,reused,a,b;
+    expensive.file="slow.png";reused.file="visible.dds";a.file="a.dds";b.file="b.dds";
+    files.frame(1);
+    files.add(expensive,image(),{},0,{},40'000'000);
+    files.add(reused,image());
+    files.frame(20);
+    CHECK(files.get(reused));
+    files.add(a,image());
+    files.frame(50);
+    files.add(b,image());
+    files.frame(3000);
+    files.budget(1900*MiB,2000*MiB,4000*MiB);
+    files.frame(3010);
+    CHECK(!a.uploaded() && b.uploaded() && reused.uploaded() && expensive.uploaded());
+    files.frame(3020);
+    CHECK(!b.uploaded() && reused.uploaded() && expensive.uploaded());
+    files.budget(2400*MiB,2000*MiB,4000*MiB);
+    files.frame(3030);
+    CHECK(!reused.uploaded() && !expensive.uploaded() && !files.bytes);
+    return 0;
+}
+
 int idle_images() {
     namespace fs=std::filesystem;
     const auto root=fs::absolute("residency-idle");
@@ -376,6 +433,8 @@ int main() {
     CHECK(!shared_images());
     CHECK(!independent_images(true));
     CHECK(!independent_images(false));
+    CHECK(!transparent_images());
+    CHECK(!pressure_images());
     CHECK(!idle_images());
     CHECK(!reload_images());
     CHECK(!reload_meshes());

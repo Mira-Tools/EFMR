@@ -35,9 +35,12 @@ class FileTextures {
     using Content=std::tuple<uint64_t,Stamp,int,u32>;
     std::multimap<Source,const Table::value_type *> sources;
     std::multimap<Content,const Table::value_type *> contents;
+    // Empty PNGs are often copied to many independent writable targets.
+    // Remember the small encoded input, never a writable image or its pixels.
+    std::map<Bytes,ImagePixels> transparent;
     std::vector<Table::iterator> cold;
     uint64_t now{},remaining{},generation=1,nextTrim{};
-    bool idle{};
+    bool idle{},urgent{};
     static constexpr uint64_t inactiveMs=180'000;
     static int format(const Data &d) {
         // Only these two overrides alter the uploaded format. A view's
@@ -124,6 +127,8 @@ public:
         void open(const std::filesystem::path &path);
     };
     std::shared_ptr<Texture> alias(Data &d,Probe &probe,u32 limit=0);
+    bool transparent_source(Probe &probe,Bytes &encoded,ImagePixels &pixels) const;
+    bool remember_transparent(Bytes encoded,const ImagePixels &pixels,const unsigned char *rgba);
     void add(Data &d,const std::shared_ptr<Texture> &t,FileVersion version={},u32 limit=0,
              std::optional<Stamp> stamp={},uint64_t uploadNs=0) {
         const auto first=uploadNs<=12'000'000?std::optional(now):std::nullopt;
@@ -136,6 +141,7 @@ public:
         cold.clear();
         sources.clear();
         contents.clear();
+        transparent.clear();
         files.clear();
         bytes=remaining=nextTrim=0;
     }
@@ -165,6 +171,7 @@ public:
         // them. Keep the working set, small icons and expensive decodes.
         // The normal pressure policy takes precedence.
         idle=!remaining;
+        urgent=!limit || usage>=limit || remaining>512*MiB;
         if (idle) {
             constexpr uint64_t keep=512*MiB;
             if (bytes<=keep || now<nextTrim) return;
@@ -177,7 +184,12 @@ public:
             if (t.use_count()==1 && now-t->lastSampleMs>=(idle?inactiveMs:2000)) cold.push_back(it);
         }
         std::sort(cold.begin(),cold.end(),[](auto a,auto b) {
-            return a->second.resident->texture->lastSampleMs>b->second.resident->texture->lastSampleMs;
+            // Reclaim one-shot, inexpensive layers before a reusable map
+            // or a slow first decode. Within each class use oldest first.
+            auto rank=[](const Resident &r) {
+                return std::tuple{!r.uploadedMs,!r.single_use(),r.texture->lastSampleMs};
+            };
+            return rank(*a->second.resident)>rank(*b->second.resident);
         });
     }
     void frame(uint64_t time) {
@@ -185,7 +197,8 @@ public:
         // Spread driver destruction over multiple frames. A candidate can
         // have become visible again since the budget sample.
         const unsigned checks=idle?1:16;
-        for (unsigned n=0,i=0;remaining && !cold.empty() && n<4 && i<checks;++i) {
+        const unsigned releases=urgent?4:1;
+        for (unsigned n=0,i=0;remaining && !cold.empty() && n<releases && i<checks;++i) {
             auto it=cold.back();
             cold.pop_back();
             auto &t=it->second.resident->texture;
