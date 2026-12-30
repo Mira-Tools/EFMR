@@ -4,13 +4,14 @@
 #include <tuple>
 
 namespace ef {
+class ShaderModules;
 struct GraphicsSource {
     std::vector<u32> words;
     Interface reflection;
 };
 using GraphicsSources=std::map<std::tuple<std::filesystem::path,VkShaderStageFlagBits,bool>,GraphicsSource>;
 const GraphicsSource &graphics_source(GraphicsSources &cache,const std::filesystem::path &file,
-                                      VkShaderStageFlagBits stage,bool invertY=false);
+                                      VkShaderStageFlagBits stage,bool invertY=false,ShaderModules *modules=nullptr);
 struct GraphicsLink {
     const char *failure{};
     u32 slot=UINT32_MAX;

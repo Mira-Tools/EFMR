@@ -94,7 +94,7 @@ struct Kernels::Impl {
     // different Mods can share one compiled kernel on this device.
     std::map<std::filesystem::path,Kernel *> paths;
     std::unordered_map<std::string,Kernel> programs;
-    ComputeModules modules;
+    ShaderModules modules;
     VkPipelineCache pipelineCache{};
     std::mutex programMutex;
     std::jthread worker;

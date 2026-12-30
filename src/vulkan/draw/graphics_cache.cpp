@@ -1,5 +1,6 @@
 #include "graphics_cache.h"
 #include "variant_profile.h"
+#include "compute/module_cache.h"
 #include "efmi/rules.h"
 #include "vulkan/resources/descriptors.h"
 #include <windows.h>
@@ -186,6 +187,10 @@ void GraphicsCache::start(VkDevice device,PFN_vkGetDeviceProcAddr get,const VkPh
         profile=std::make_shared<VariantProfile>();
         if (!file.empty()) load_hints(*this);
     } catch (...) { /* Native predictions also work without history. */ }
+    if (handle && !file.empty()) try {
+        programs=std::make_shared<ShaderModules>();
+        programs->open(base,32ull<<20,ShaderModules::Group::Graphics);
+    } catch (...) { /* Direct HLSL compilation remains available. */ }
     log<<"Graphics cache load="<<(handle?status:"unavailable")<<" bytes="<<loadedBytes
        <<" hintFamilies="<<(profile?profile->history.size():0)<<'\n';
 }
@@ -214,7 +219,7 @@ void GraphicsCache::checkpoint(VkDevice device,std::ostream &log,uint64_t nowMs)
     if (!handle || file.empty()) return;
     const bool hints=profile && profile->dirty;
     const bool driverData=used && query && nowMs>=nextExport;
-    if (!hints && !driverData) return;
+    if (!hints && !driverData && !(programs && programs->pending())) return;
     try {
         auto job=std::make_shared<PipelineExport>();
         // The small hint file can advance even when the large driver cache
@@ -224,6 +229,7 @@ void GraphicsCache::checkpoint(VkDevice device,std::ostream &log,uint64_t nowMs)
         job->worker=std::jthread([this,device,out=job.get()] {
             SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
             if (!out->hints.empty()) try {out->savedHints=save_hints(*this,out->hints);} catch (...) {}
+            if (programs) programs->flush();
             if (out->driverData) try {out->status=save(*this,device,out->bytes,out->checksum);} catch (...) {}
             out->complete.store(true);
         });
@@ -244,6 +250,7 @@ void GraphicsCache::close(VkDevice device,std::ostream &log) {
     if (profile && profile->dirty && !file.empty()) try {
         save_hints(*this,snapshot(*profile));
     } catch (...) {}
+    if (programs) programs->flush();
     if (handle && used && query && !file.empty()) {
         size_t bytes{};
         u32 crc{};

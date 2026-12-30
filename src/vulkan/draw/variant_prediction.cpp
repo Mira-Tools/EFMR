@@ -4,6 +4,7 @@
 #include "variant_build.h"
 #include "variant_profile.h"
 #include "efmi/rules.h"
+#include "compute/module_cache.h"
 #include "vulkan/runtime_state.h"
 #include <algorithm>
 #include <chrono>
@@ -217,11 +218,13 @@ void GraphicsCache::report(std::ostream &log) {
         b=std::exchange(profile->background,{});
     }
     auto &w=profile->window;
-    if (b.built || b.failed || w.learned || w.ready || w.waited || w.learnedMisses || w.sync || w.slow[0].ns)
+    const auto hits=programs?programs->take_hits():0;
+    const auto compiled=programs?programs->take_compiled():0;
+    if (hits || compiled || b.built || b.failed || w.learned || w.ready || w.waited || w.learnedMisses || w.sync || w.slow[0].ns)
         log<<"variant demand learned="<<w.learned<<" learnedReady="<<w.ready<<" learnedWait="<<w.waited
            <<" learnedMiss="<<w.learnedMisses<<" sync="<<w.sync<<" syncMs="<<w.syncNs/1e6
            <<" background="<<b.built<<" backgroundFailed="<<b.failed<<" backgroundMs="<<b.ns/1e6
-           <<" backgroundMaxMs="<<b.longest/1e6
+           <<" backgroundMaxMs="<<b.longest/1e6<<" graphicsSpvHits="<<hits<<" graphicsCompiled="<<compiled
            <<" families="<<profile->history.size()<<'\n';
     for (const auto &row:w.slow) if (row.ns)
         log<<"variant slow frame="<<row.frame<<" ms="<<row.ns/1e6<<" mode="<<row.mode<<" path="<<row.reason

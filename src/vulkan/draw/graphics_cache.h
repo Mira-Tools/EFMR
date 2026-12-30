@@ -5,6 +5,7 @@
 #include <memory>
 #include <span>
 
+namespace ef {class ShaderModules;}
 namespace ef::vk {
 struct DescriptorState;
 struct PipelineExport;
@@ -22,6 +23,7 @@ struct GraphicsCache {
     uint64_t nextExport{};
     std::shared_ptr<PipelineExport> pending;
     std::shared_ptr<VariantProfile> profile;
+    std::shared_ptr<ShaderModules> programs;
 
     void start(VkDevice device,PFN_vkGetDeviceProcAddr get,const VkPhysicalDeviceProperties &properties,
                const std::filesystem::path &base,std::ostream &log);

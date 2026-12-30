@@ -62,7 +62,7 @@ std::shared_ptr<CustomPipeline> custom_pipeline(GraphicsPipeline &layout,const s
     const Interface *vs=&layout.vs,*ps=&layout.ps;
     auto link=[&](const fs::path &file,VkShaderStageFlagBits stage,const Interface *&io,VkShaderModule &out) -> GraphicsLink {
         if (file.empty()) return {};
-        const auto &compiled=graphics_source(rt->graphicsSources,file,stage,invertY);
+        const auto &compiled=graphics_source(rt->graphicsSources,file,stage,invertY,rt->graphicsCache.programs.get());
         std::vector<u32> words;
         auto result=link_graphics(compiled,*io,set,words,edits.extra);
         if (stage==VK_SHADER_STAGE_VERTEX_BIT && pass->vertex_only() &&

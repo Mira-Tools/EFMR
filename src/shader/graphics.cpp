@@ -1,17 +1,18 @@
 #include "graphics.h"
+#include "compute/module_cache.h"
 #include <spirv/unified1/spirv.h>
 #include <algorithm>
 
 namespace ef {
 const GraphicsSource &graphics_source(GraphicsSources &cache,const std::filesystem::path &file,
-                                      VkShaderStageFlagBits stage,bool invertY) {
+                                      VkShaderStageFlagBits stage,bool invertY,ShaderModules *modules) {
     invertY=invertY && stage==VK_SHADER_STAGE_VERTEX_BIT;
     auto [it,created]=cache.try_emplace(std::tuple{file,stage,invertY});
     auto &shader=it->second;
     if (created) {
         std::string body,error;
         if (!include_file(file,body)) return shader;
-        shader.words=compile_hlsl(body,stage,error,invertY);
+        shader.words=modules?modules->compile(body,error,stage,invertY):compile_hlsl(body,stage,error,invertY);
         if (!shader.words.empty()) shader.reflection=reflect(shader.words);
     }
     return shader;

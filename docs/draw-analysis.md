@@ -425,6 +425,10 @@ The six longest intervals of at least 20 ms per window appear as `slow frame` ro
 
 ## Pipeline cache storage
 
+Custom vertex and pixel shaders use a separate 32 MiB compiler cache under `ShaderCache/EFMR/Graphics`. A module lookup uses the expanded HLSL including its dependencies, the shader stage, the vertex viewport orientation and a compiler build stamp. EFMR validates SPIR-V on read and repeats the binding, varying and state checks for the current game pipeline. F10 clears the path lookup so edits are visible on the next use. Missing, stale or damaged entries recompile normally.
+
+Up to 8 MiB of newly compiled modules can await publication between checkpoints. A background worker checks the directory budget and writes the files. `graphicsSpvHits` counts modules reused from storage or the pending batch. `graphicsCompiled` counts calls to the HLSL compiler for these passes.
+
 The runtime saves its private graphics pipeline cache under `ShaderCache/EFMR/graphics.vkcache` beside the active DLL. If the cache was used, a background worker can save it during a reporting interval. Checkpoints are spaced at least 30 seconds apart, or 90 seconds when the previous payload reached 64 MiB. An orderly shutdown waits for that worker and saves any further changes. The payload is limited to 192 MiB. Larger caches use the subset returned by [vkGetPipelineCacheData](https://docs.vulkan.org/refpages/latest/refpages/source/vkGetPipelineCacheData.html). An unchanged payload leaves the file untouched.
 
 `Graphics cache load=restored` records the bytes the driver accepted at startup. Individual pipeline hits depend on the driver. A changed device, driver or cache UUID, a malformed file, or rejected data starts with an empty cache. The runtime never saves an application-supplied handle. F10 keeps the device cache alive.
