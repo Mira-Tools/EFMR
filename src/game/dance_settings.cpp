@@ -59,6 +59,7 @@ Settings parse_settings(std::string_view text) {
         else if (key=="loop") ok=flag(value,s.loop);
         else if (key=="camera") ok=flag(value,s.camera);
         else if (key=="music") ok=flag(value,s.music);
+        else if (key=="face") ok=flag(value,s.face);
         else if (key=="squad") ok=flag(value,s.squad);
         else if (key=="stop_on_move") ok=flag(value,s.stopOnMove);
         else if (key=="stop_in_fight") ok=flag(value,s.stopInFight);

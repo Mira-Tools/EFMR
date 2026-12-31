@@ -37,7 +37,6 @@ class Engine {
     engine::Call<void(Object,float *)> scale,getBounds,setBounds;
     Object solverType{},skinType{};
     size_t squad=SIZE_MAX,animatorAt=SIZE_MAX;
-    std::string text(const engine::Live &live,Object string) const;
 public:
     void bind(engine::Binder &b);
     Object main() const {return mainCharacter();}

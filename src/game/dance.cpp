@@ -3,6 +3,7 @@
 #include "camera.h"
 #include "camera_settings.h"
 #include "dance_settings.h"
+#include "face.h"
 #include "game_state.h"
 #include "world_tick.h"
 #include "motion/clock.h"
@@ -41,6 +42,7 @@ struct Bone {
 };
 struct Dancer {
     actor::Rig rig;
+    face::Rig face;
     std::unique_ptr<motion::Retarget> map;
     size_t part{};
     motion::Place place;
@@ -59,6 +61,7 @@ struct Module {
     engine::Live game;
     engine::Link link;
     actor::Engine actors;
+    face::Engine faces;
     state::Reader scenes;
     Call<int32_t()> frameCount;
     Call<bool(Object)> idling;
@@ -73,6 +76,7 @@ struct Module {
     void (*updateSolver)(Object,const void *){};
     void (*clothUpdate)(Object,const void *){};
     void (*playIdle)(Object,Object,const void *){};
+    void (*updateFace)(Object,float,const void *){};
     // Someone dances: the hooks have work.
     std::atomic<bool> live{};
     Probe tick{"CameraManager.TailLateTick"},solver{"BipedIK.UpdateSolver"},cloth{"ClothManager.ClothUpdate"};
@@ -81,7 +85,7 @@ struct Module {
     std::mutex guard;
     Settings published;
     std::vector<motion::Set> sets;
-    std::vector<std::string> problems;
+    std::vector<std::string> problems,notes;
     uint32_t generation{};
     bool scanned{};
     Order order;
@@ -109,7 +113,7 @@ struct Module {
     Weak muted{};
     int muteCheck{};
 
-    std::atomic<uint64_t> starts{},stops{},writes{},failures{},skippedSolvers{},clothWrites{};
+    std::atomic<uint64_t> starts{},stops{},writes{},failures{},skippedSolvers{},clothWrites{},faceWrites{};
     std::atomic<const char *> lastStop{""};
 
     // Render thread only.
@@ -128,6 +132,9 @@ struct Module {
 Module &mod() {static auto *m=new Module;return *m;}
 bool on_main(const Module &s) {return s.link.on_main();}
 float smooth(float t) {return t*t*(3-2*t);}
+// How much of the performance shows, eased.
+float presence(const Module &s) {return smooth(std::clamp(s.weight,0.f,1.f));}
+bool hook_faces(Module &s);
 
 void publish(Module &s,Status::Phase phase) {
     std::lock_guard lock(s.guard);
@@ -140,6 +147,11 @@ void problem(Module &s,std::string text) {
     std::lock_guard lock(s.guard);
     s.status.phase=Status::Idle;
     s.status.problem=std::move(text);
+}
+
+void note(Module &s,std::string text) {
+    std::lock_guard lock(s.guard);
+    s.notes.push_back(std::move(text));
 }
 
 // The game's own music pauses its place in the world under this name and
@@ -172,7 +184,9 @@ void leave(Module &s,Dancer &d) {
                 s.actors.place(t,bone.game);
         }
         s.actors.grow(s.game,d.rig,false);
+        if (!d.face.empty()) s.faces.restore(s.game,d.face);
     }
+    s.faces.release(s.game,d.face);
     s.actors.release(s.game,d.rig);
 }
 void finish(Module &s,const char *why) {
@@ -195,6 +209,27 @@ void end(Module &s,const char *why,float fade) {
     s.ending=true;
     s.fade=fade;
     s.lastStop=why;
+}
+
+// A dance goes on without its face, whatever keeps it from moving.
+void drop_face(Module &s,Dancer &d) {
+    s.failures.fetch_add(1,std::memory_order_relaxed);
+    s.faces.release(s.game,d.face);
+}
+void take_face(Module &s,Dancer &d,const motion::Performance::Dancer &part) {
+    if (!s.active.face || !motion::expressive(part.expression())) return;
+    std::string text="face unavailable: missing "+s.faces.lacks();
+    try {
+        if (s.faces.lacks().empty() && s.faces.capture(s.game,d.rig.entity,part.expression(),*part.motion,d.face,text) &&
+            !hook_faces(s)) {
+            text="face unavailable: hook";
+            s.faces.release(s.game,d.face);
+        }
+    } catch (...) {
+        text="face unavailable: failed";
+        drop_face(s,d);
+    }
+    note(s,std::move(text));
 }
 
 bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t index) {
@@ -242,6 +277,7 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
         }
         if (s.idling && s.stopIdling && s.idling(d.rig.animation)) s.stopIdling(d.rig.animation,true);
         s.actors.grow(s.game,d.rig,true);
+        take_face(s,d,show->dancers[d.part]);
         s.dancers.push_back(std::move(d));
     }
     s.headScale=head>0?std::clamp(head/(headUnits*unit),.5f,2.f):1.f;
@@ -353,7 +389,7 @@ void advance(Module &s) {
         camera::stage(&pose);
     } else camera::stage(nullptr);
     for (size_t i=0;i<s.poses.size();++i) s.show->dancers[i].solver->evaluate(at,s.poses[i]);
-    const float w=smooth(std::clamp(s.weight,0.f,1.f));
+    const float w=presence(s);
     for (auto &d:s.dancers) {
         if (!d.map) continue;
         const auto root=s.actors.pose(d.rig.root);
@@ -498,23 +534,47 @@ void play_idle(Object self,Object id,const void *method) {
     s.playIdle(self,id,method);
 }
 
+// The game poses every face in turn, those of passers-by included. It
+// writes what a dancer's motion says over its own result.
+void update_face(Object self,float dt,const void *method) {
+    auto &s=mod();
+    const auto find=[&] {
+        const auto it=std::find_if(s.dancers.begin(),s.dancers.end(),[&](const Dancer &d) {return d.face.core==self;});
+        return it==s.dancers.end()?nullptr:&*it;
+    };
+    auto *d=s.live.load(std::memory_order_relaxed) && on_main(s)?find():nullptr;
+    if (d && s.active.face) try {s.faces.hold_blink(d->face);} catch (...) {drop_face(s,*d);}
+    s.updateFace(self,dt,method);
+    if (!d) return;
+    guarded(s,[&] {advance(s);});
+    // The performance may have ended just now.
+    if (d=find();!d) return;
+    try {
+        s.faces.write(s.game,d->face,s.clock.time*motion::frameRate,s.active.face?presence(s):0);
+        s.faceWrites.fetch_add(1,std::memory_order_relaxed);
+    } catch (...) {drop_face(s,*d);}
+}
+
+template<class F> bool install(HMODULE game,Object method,F detour,F &original) {
+    const auto target=entry(method,game);
+    void *next{};
+    if (!target || MH_CreateHook(target,reinterpret_cast<void *>(detour),&next)!=MH_OK) return false;
+    original=reinterpret_cast<F>(next);
+    if (MH_EnableHook(target)==MH_OK) return true;
+    MH_RemoveHook(target);
+    original=nullptr;
+    return false;
+}
+// Only a performance with expressions needs this hook.
+bool hook_faces(Module &s) {
+    return s.updateFace || install(s.game.module,s.faces.updateInfo,&update_face,s.updateFace);
+}
 template<class F> void hook(Binder &b,Object klass,const char *name,std::initializer_list<Param> params,F detour,F &original,Probe *probe) {
     if (original) return;
-    Call<void(Object)> method; // for the lookup, whatever the parameters are
-    if (!b.want(method,klass,name,Void,params)) return;
-    const auto target=entry(method.info,b.game);
-    void *next{};
-    bool enabled=MH_CreateHook(target,reinterpret_cast<void *>(detour),&next)==MH_OK;
-    if (enabled) {
-        original=reinterpret_cast<F>(next);
-        enabled=MH_EnableHook(target)==MH_OK;
-        if (!enabled) {
-            MH_RemoveHook(target);
-            original=nullptr;
-        }
-    }
     const Binder::Part part(b);
-    if (!enabled) b.lack(std::string(name)+" hook");
+    Call<void(Object)> method; // for the lookup, whatever the parameters are
+    if (!b.call(method,klass,name,Void,params)) return;
+    if (!install(b.game,method.info,detour,original)) b.lack(std::string(name)+" hook");
     else if (probe) probe->hooked.store(true,std::memory_order_release);
 }
 bool discover(Binder &b) {
@@ -524,6 +584,7 @@ bool discover(Binder &b) {
     s.game.bind(b);
     s.actors.bind(b);
     s.scenes.bind(b);
+    s.faces.bind(b);
     Call<void(Object,float)> late;
     b.call(late,b.type("Beyond.Gameplay.View","CameraManager"),"TailLateTick",Void,{{Float}});
     {
@@ -681,7 +742,7 @@ void on_frame() {
 void report(std::ostream &log) {
     auto &s=mod();
     Module::Snapshot now{s.link.state.load(),s.starts.load(),s.stops.load(),s.failures.load()};
-    std::vector<std::string> problems;
+    std::vector<std::string> problems,notes;
     size_t sets{};
     {
         std::lock_guard lock(s.guard);
@@ -689,13 +750,15 @@ void report(std::ostream &log) {
         now.problem=s.status.problem;
         sets=s.sets.size();
         std::swap(problems,s.problems);
+        std::swap(notes,s.notes);
     }
     for (const auto &p:problems) log<<"Motion set left out: "<<p<<'\n';
+    for (const auto &n:notes) log<<"Motion "<<n<<'\n';
     if (now==s.reported) return;
     s.reported=now;
     log<<"Motion "<<engine::label(now.state)<<" sets="<<sets<<" starts="<<now.starts<<" stops="<<now.stops
        <<" lastStop="<<s.lastStop.load()<<" writes="<<s.writes.load()<<" solversSkipped="<<s.skippedSolvers.load()
-       <<" clothWrites="<<s.clothWrites.load()<<" failures="<<now.failures;
+       <<" clothWrites="<<s.clothWrites.load()<<" faceWrites="<<s.faceWrites.load()<<" failures="<<now.failures;
     if (!now.problem.empty()) log<<" problem=\""<<now.problem<<'"';
     // Written by the connecting thread before it publishes the state.
     if (now.state==engine::Link::Unavailable && !s.link.missing.empty()) log<<" missing="<<s.link.missing;

@@ -87,6 +87,7 @@ add_library(efrules STATIC
   src/motion/stage.h src/motion/music.cpp src/motion/music.h
   src/motion/clock.h src/motion/library.cpp src/motion/library.h
   src/motion/performance.cpp src/motion/performance.h
+  src/motion/expression.cpp src/motion/expression.h
   src/game/dance_settings.cpp src/game/dance_settings.h
   src/script/options.cpp src/script/options.h
   src/script/replace_file.cpp src/script/replace_file.h
@@ -171,6 +172,7 @@ target_link_libraries(efrules PRIVATE windowscodecs ole32 advapi32 bcrypt mfuuid
 target_include_directories(efrules PUBLIC src)
 # Bone names of the motion format are Japanese.
 set_source_files_properties(src/motion/skeleton.cpp src/motion/retarget.cpp src/motion/library.cpp
+  src/motion/expression.cpp tests/motion_expression.cpp
   tests/motion_skeleton.cpp tests/motion_retarget.cpp PROPERTIES COMPILE_OPTIONS /utf-8)
 
 add_library(efruntime STATIC
@@ -190,6 +192,7 @@ add_library(efruntime STATIC
   src/game/camera.cpp src/game/camera.h
   src/game/game_state.cpp src/game/game_state.h
   src/game/actor_rig.cpp src/game/actor_rig.h src/game/dance.cpp src/game/dance.h
+  src/game/face.cpp src/game/face.h
   src/game/close_view.h src/game/close_view_runtime.cpp src/game/close_view_runtime.h
   src/game/squad_fx.cpp src/game/squad_fx.h
   src/game/world_tick.cpp
@@ -389,7 +392,7 @@ foreach(lib IN ITEMS efrules efruntime efvulkan efmr_loader)
 endforeach()
 
 enable_testing()
-foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes motion_vmd motion_skeleton motion_retarget motion_library motion_music dance_settings squad_slots world_tick hdr_math key_latch unprovided)
+foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes motion_vmd motion_skeleton motion_retarget motion_expression motion_library motion_music dance_settings squad_slots world_tick hdr_math key_latch unprovided)
   add_executable(${test}_tests tests/${test}.cpp)
   target_link_libraries(${test}_tests PRIVATE efrules)
   add_test(NAME ${test} COMMAND ${test}_tests)

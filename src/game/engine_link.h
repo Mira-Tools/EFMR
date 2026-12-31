@@ -109,11 +109,21 @@ struct Live {
     Weak (*keep)(Object,bool){};
     // Object.m_CachedPtr, null once Unity destroyed the native side.
     size_t cachedPtr=SIZE_MAX;
+    HMODULE module{};
     void bind(Binder &b) {
+        module=b.game;
         b.exported(keep,"il2cpp_gchandle_new");
         cachedPtr=b.offset(b.type("UnityEngine","Object"),"m_CachedPtr");
     }
     bool alive(Object o) const {return o && field(o,cachedPtr)!=nullptr;}
+    // Names of bones and controls are ASCII. Anything else reads as '?'.
+    std::string text(Object string) const {
+        std::string out;
+        const int n=string?api.string_length(string):0;
+        const auto chars=n>0?api.string_chars(string):nullptr;
+        for (int i=0;i<n;++i) out+=chars[i]<0x80?char(chars[i]):'?';
+        return out;
+    }
     Object read_static(Object slot) const {
         Object value{};
         if (slot) fields.field_static_get_value(slot,&value);

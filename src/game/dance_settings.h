@@ -14,7 +14,7 @@ struct Settings {
     std::array<int,KeyCount> keys{};      // virtual keys, 0 when unbound
     std::array<std::string,KeyCount> names;
     std::string folder="Motions";         // beside the runtime
-    bool loop{},camera=true,music=true;
+    bool loop{},camera=true,music=true,face=true;
     bool squad{};                         // a solo is danced by all four
     bool stopOnMove=true,stopInFight=true;
     float volume=.6f,fade=.4f;

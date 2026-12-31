@@ -48,6 +48,7 @@ previous=off
 loop=off
 camera=on
 music=on
+face=on
 volume=0.6
 squad=off
 stop_on_move=on
@@ -62,6 +63,40 @@ camera_fov=0
 - With `squad=on` a motion for one dancer is danced by the whole squad, each on their own spot. A performance with several motions always gives the second and later parts to the other members, in one formation around the main character.
 - `camera_distance` multiplies the distance of the camera, `camera_height` raises its target in metres and `camera_fov` widens the view in degrees. Height and distance already follow the height of the character.
 
+- `face=off` leaves the face to the game. Without expressions in the files the face is never touched, whatever this says.
+
+## Expressions
+
+The lips, eyelids and brows follow the expressions of `face.vmd`, or of the motion itself when there is no such file. The eyes follow the `両目`, `左目` and `右目` bones.
+
+MikuMikuDance names expressions of the model. The game poses a face with controls such as `eye_happy_m_L_ctrl`, and a character often lists controls it has no data for. Each expression therefore has a list of controls, and the first one with bones on this character is used.
+
+| Expression | Controls, best first |
+| --- | --- |
+| まばたき, はぅ | `eye_thinkcloseeyes_a`, any `eye_*close*` |
+| 笑い | `eye_happy_l`, `eye_happy_m`, `eye_relax_a` |
+| ウィンク, ウィンク右 | `eye_happy_l`, `eye_happy_m`, `eye_thinkcloseeyes_a`, on one side |
+| ウィンク２, ウィンク２右 | `eye_thinkcloseeyes_a`, `eye_happy_l`, `eye_happy_m`, on one side |
+| なごみ, びっくり, 悲しい | `eye_relax_a` |
+| じーっ, じと目 | `eye_attack_a` |
+| あ, ワ | `mouth_a_normal`, `mouth_surprised_l_a`, `mouth_surprised_s_a`, `A` |
+| い, う, え, お | `mouth_i_normal` and so on, `I`, `U`, `E`, `O`, else `mouth_a_normal` opened by 0.35, 0.3, 0.5 or 0.7 |
+| にやり, にっこり, にやり２ | `mouth_happy_s`, `mouth_happy_m`, `mouth_happy_l` |
+| 真面目, 怒り | `brow_angry*`, `brow_attack_a` |
+| 困る | `brow_sad*`, `brow_relax_a` |
+| にこり | `brow_relax_a` |
+| 上, 下, 前 | `brow_offset_u`, `brow_offset_d` |
+
+Vowels share one mouth and closing shapes one pair of eyelids: together they never exceed the full weight. Expressions with their own blinking pause the game's. A control takes its bones over from the game's expression by its weight, so the game's own face shows wherever the motion says nothing.
+
+The table is in `src/motion/expression.cpp`. When a performance starts, the log names what it found, once per dancer:
+
+```text
+Motion face controls=74/132 matched=あ,い,まばたき unmatched=照れ available=mouth_a_normal_ctrl,...
+```
+
+`controls` counts those with bones among all the character lists. `available` appears only next to unmatched names and helps to extend the table. Expressions shown by materials or blend shapes, such as blushing, are not supported.
+
 ## While it plays
 
 - The clock follows the music when there is any, and real time otherwise. The game's own music is muted meanwhile. Pausing the game holds the dance.
@@ -72,4 +107,4 @@ camera_fov=0
 
 ## Diagnostics
 
-The interval log has one `Motion` line when something changed: the state, the number of sets, how often performances started and stopped, why the last one stopped, and the counters of the places where the pose is written. `solversSkipped` counts foot placement left out for a dancer and `clothWrites` counts poses renewed right before cloth. A folder that cannot be used is named once with the reason.
+The interval log has one `Motion` line when something changed: the state, the number of sets, how often performances started and stopped, why the last one stopped, and the counters of the places where the pose is written. `solversSkipped` counts foot placement left out for a dancer and `clothWrites` counts poses renewed right before cloth and `faceWrites` faces written after the game's own. A folder that cannot be used is named once with the reason.

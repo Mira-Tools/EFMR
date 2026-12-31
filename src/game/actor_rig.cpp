@@ -119,15 +119,6 @@ void Engine::bind(engine::Binder &b) {
     solverType=type(solver);
     skinType=type(skin);
 }
-std::string Engine::text(const engine::Live &live,Object string) const {
-    if (!string) return {};
-    const int length=live.api.string_length(string);
-    const auto chars=live.api.string_chars(string);
-    std::string out;
-    // Bone names are ASCII. Anything else cannot match one.
-    for (int i=0;i<length;++i) out+=chars[i]<0x80?char(chars[i]):'?';
-    return out;
-}
 bool Engine::members(const engine::Live &,std::array<Object,4> &out) const {
     out={};
     const auto owner=player();
@@ -164,7 +155,7 @@ bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string
         const int children=childCount(parent);
         for (int c=0;c<children && nodes.size()<maxTransforms;++c) {
             const auto t=child(parent,c);
-            nodes.push_back({t,int(i),text(live,name(t))});
+            nodes.push_back({t,int(i),live.text(name(t))});
         }
     }
     for (size_t i=1;i<nodes.size();++i) if (body_bone(nodes[i].name))
