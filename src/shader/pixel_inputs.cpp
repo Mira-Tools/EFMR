@@ -22,9 +22,10 @@ struct Decoration {
 };
 struct Input {
     Decoration flags;
-    u32 id{},loads{},mask{};
+    u32 id{},mask{};
 };
-struct Value {u32 origins{},width{},handled{};};
+struct InputPointer {u32 slot{},laneMask{},handled{};};
+struct Value {u32 origins{},width{},handled{},scalarMask{1};};
 u32 width(const shader::SampleGraph &g,u32 type) {
     if (auto v=g.op(type,SpvOpTypeVector,4)) return v[3]<=4?v[3]:0;
     return g.op(type,SpvOpTypeFloat) || g.op(type,SpvOpTypeInt)?1:0;
@@ -49,7 +50,7 @@ std::optional<std::string> pixel_inputs(const Interface &stage,std::span<const u
     if (stage.stage!=VK_SHADER_STAGE_FRAGMENT_BIT || stage.complexIO) return {};
     shader::SampleGraph g;
     std::unordered_map<u32,Decoration> decorations;
-    std::unordered_map<u32,u32> slots;
+    std::unordered_map<u32,InputPointer> pointers;
     std::unordered_map<u32,Value> values;
     std::array<Input,17> inputs{};
     bool valid=true;
@@ -74,17 +75,32 @@ std::optional<std::string> pixel_inputs(const Interface &stage,std::span<const u
             const auto slot=d.position?0:d.location+1;
             if (inputs[slot].id) {valid=false;return;}
             inputs[slot]={d,p[2]};
-            slots.emplace(p[2],slot);
+            pointers.emplace(p[2],InputPointer{slot});
             return;
         }
         if (!g.functions) return;
+        // A scalar input load can select a vector lane through a pointer instead
+        // of extracting it from a full vector. Only a constant index proves the lane.
+        if ((op==SpvOpAccessChain || op==SpvOpInBoundsAccessChain) && n==5) {
+            auto base=pointers.find(p[3]);
+            if (base==pointers.end()) return;
+            auto var=g.op(p[3],SpvOpVariable);
+            auto ptr=var?g.op(var[1],SpvOpTypePointer,4):nullptr;
+            auto vec=ptr?g.op(ptr[3],SpvOpTypeVector,4):nullptr;
+            auto index=g.op(p[4],SpvOpConstant,4);
+            if (!vec || vec[3]>4 || !index || index[3]>=vec[3]) {valid=false;return;}
+            ++base->second.handled;
+            pointers.emplace(p[2],InputPointer{base->second.slot,1u<<index[3]});
+            return;
+        }
         if (op==SpvOpLoad && n>=4) {
-            auto slot=slots.find(p[3]);
-            if (slot==slots.end()) return;
+            auto ptr=pointers.find(p[3]);
+            if (ptr==pointers.end()) return;
+            auto &[slot,mask,handled]=ptr->second;
             const auto w=width(g,p[1]);
-            if (!w) {valid=false;return;}
-            ++inputs[slot->second].loads;
-            values.emplace(p[2],Value{1u<<slot->second,w});
+            if (!w || (mask && w!=1)) {valid=false;return;}
+            ++handled;
+            values.emplace(p[2],Value{1u<<slot,w,0,mask?mask:1});
             return;
         }
         u32 forward=0;
@@ -95,7 +111,7 @@ std::optional<std::string> pixel_inputs(const Interface &stage,std::span<const u
             if (source==values.end()) continue;
             auto &v=source->second;
             ++v.handled;
-            if (v.width==1) read(v.origins,1);
+            if (v.width==1) read(v.origins,v.scalarMask);
             else if (op==SpvOpCompositeExtract && at==3 && n==5 && p[4]<v.width)
                 read(v.origins,1u<<p[4]);
             else if (op==SpvOpVectorShuffle && n>=7 && (at==3 || at==4)) {
@@ -122,13 +138,15 @@ std::optional<std::string> pixel_inputs(const Interface &stage,std::span<const u
         if (forward) values.emplace(p[2],Value{forward,width(g,p[1])});
     });
     if (!parsed || !valid) return {};
+    for (const auto &[id,ptr]:pointers)
+        if (!ptr.handled || ptr.handled!=g.ids[id].uses) return {};
     for (auto &[id,value]:values)
         if (g.ids[id].uses!=value.handled) return {};
     std::string result;
     for (u32 i=0;i<inputs.size();++i) {
-        const auto &[d,id,loads,mask]=inputs[i];
+        const auto &[d,id,mask]=inputs[i];
         if (!id) continue;
-        if (loads!=g.ids[id].uses || !mask) return {};
+        if (!mask) return {};
         if (!i) result+="dcl_input_ps_siv linear noperspective";
         else {
             result+=d.flat?"dcl_input_ps constant":"dcl_input_ps linear";

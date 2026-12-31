@@ -72,6 +72,8 @@ int main() {
     CHECK(identify("value.a < values.x")==SingleShadow::None);
     CHECK(identify("value.r < 0.5")==SingleShadow::None);
     CHECK(identify("value.r < values.x || value.a < values.y")==SingleShadow::None);
+    auto modified=fragment("(value.r *= 0.5) < values.x",error);
+    CHECK(!modified.empty() && single_shadow(modified,reflect(modified)).role==SingleShadow::None);
     auto words=fragment("value.r < values.x",error);
     auto ps=reflect(words);
     auto sample=single_shadow(words,ps);

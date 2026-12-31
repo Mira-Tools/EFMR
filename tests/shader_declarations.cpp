@@ -98,6 +98,12 @@ int main() {
     CHECK(!ps.t[0].float2D() && !ps.t[1].float2D());
     for (u32 i=0;i<ps.t.size();++i) CHECK(ps.t[i].dimension()==dims[i]);
 
+    // Scalar loads through input pointers must keep the original vector lane.
+    auto last=compile("float4 main(float4 v:TEXCOORD0):SV_Target {return v.w;}");
+    CHECK(pixel_inputs(reflect(last),last)=="dcl_input_ps linear v1.w\n");
+    auto dynamic=compile("uint lane; float4 main(float4 v:TEXCOORD0):SV_Target {return v[lane & 3];}");
+    CHECK(!pixel_inputs(reflect(dynamic),dynamic));
+
     GraphicsSource replacement{words,ps};
     std::vector<u32> linked;u32 extras{};
     CHECK(link_graphics(replacement,ps,0,linked,extras));

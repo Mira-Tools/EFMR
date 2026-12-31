@@ -6,6 +6,7 @@ namespace ef {
 namespace {
 struct ShadowGraph:shader::SampleGraph {
     u32 sampleId{},uvId{},killBlock{},block{},sampleCount{},kills{};
+    u32 storedSample{},storeBlock{},laneLoad{};
     struct Branch {u32 cond,yes,no;};
     std::vector<Branch> branches;
     std::vector<u32> loc0;
@@ -24,6 +25,14 @@ struct ShadowGraph:shader::SampleGraph {
             ++sampleCount;
         }
         if (ins.opcode==SpvOpLabel) block=p[1];
+        if (ins.opcode==SpvOpStore && ins.num_words==3 && sampleId && p[2]==sampleId) {
+            storedSample=p[1];
+            storeBlock=block;
+        }
+        if (ins.opcode==SpvOpLoad && ins.num_words==4 && storedSample && block==storeBlock) {
+            auto path=op(p[3],SpvOpAccessChain,5);
+            if (path && path[3]==storedSample) laneLoad=ins.result_id;
+        }
         if (ins.opcode==SpvOpBranchConditional) branches.push_back({p[1],p[2],p[3]});
         if (ins.opcode==SpvOpKill) {++kills;killBlock=block;}
     }
@@ -38,8 +47,22 @@ struct ShadowGraph:shader::SampleGraph {
         return cb && cb[3]==SpvStorageClassUniform;
     }
 
+    bool sample_channel(u32 id,u32 lane) const {
+        if (channel(id,lane)==sampleId) return true;
+        // The sampler result may pass through a local variable. Require the
+        // store and the one scalar read in the same block, with no other uses.
+        if (!laneLoad || id!=laneLoad) return false;
+        auto local=op(storedSample,SpvOpVariable,4);
+        if (!local || local[3]!=SpvStorageClassFunction || ids[storedSample].uses!=2) return false;
+        auto load=op(id,SpvOpLoad,4);
+        auto path=load?op(load[3],SpvOpAccessChain,5):nullptr;
+        if (!path || path[3]!=storedSample || ids[load[3]].uses!=1) return false;
+        auto index=op(path[4],SpvOpConstant,4);
+        return index && index[3]==lane;
+    }
+
     bool times_alpha(u32 a,u32 b) const {
-        return (channel(a,3)==sampleId && uniform(b)) || (channel(b,3)==sampleId && uniform(a));
+        return (sample_channel(a,3) && uniform(b)) || (sample_channel(b,3) && uniform(a));
     }
 
     SingleShadow role(u32 cond) const {
@@ -54,7 +77,7 @@ struct ShadowGraph:shader::SampleGraph {
             x=sub[3];limit=sub[4];
         }
         if (!uniform(limit)) return {};
-        if (channel(x,0)==sampleId) return SingleShadow::Discard;
+        if (sample_channel(x,0)) return SingleShadow::Discard;
         auto mul=op(x,SpvOpFMul,5);
         return mul && times_alpha(mul[3],mul[4])?SingleShadow::Diffuse:SingleShadow::None;
     }
