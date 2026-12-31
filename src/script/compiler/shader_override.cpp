@@ -153,7 +153,9 @@ void Compiler::load_shader_override(const Section &s,Id key,const fs::path &dir)
             // The runtime skips the section before building the draw input.
             if (!native || v!="follow_scale") return reject("unsupported condition");
             scaled=program.stats.features.followScale=true;
-        } else if (name=="depth_filter" || name=="model" || name=="disable_scissor" ||
+        } else if (name=="model" || (name=="depth_filter" && v=="none")) {
+            // A name for exported files, and the default.
+        } else if (name=="depth_filter" || name=="disable_scissor" ||
                    name=="condition" || name.starts_with("match_")) {
             // An ignored condition could turn a scoped skip into a global one.
             return reject("unsupported condition");

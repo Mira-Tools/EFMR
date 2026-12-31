@@ -28,6 +28,7 @@ void Compiler::load_resource(const Section &s,const fs::path &dir) {
     auto &d=program.declarations[id];
     for (auto &line:s.lines) {
         auto [k,raw]=pair_of(line);
+        if (raw.empty()) continue;
         auto v=lower(raw);
         try {
             if (k=="filename") {
@@ -65,6 +66,7 @@ void Compiler::load_pool(const Section &s) {
     auto &p=program.pools[id];
     for (auto &line:s.lines) {
         auto [k,v]=pair_of(lower(line));
+        if (v.empty()) continue;
         if (k=="pool_index_type") p.mode=v=="spatial"?Pool::Spatial:v=="fifo"?Pool::Fifo:Pool::Ring;
         else if (k=="pool_size") p.sizeExpr=expression(v);
         else if (k=="pool_spatial_radius") p.radiusExpr=expression(v);

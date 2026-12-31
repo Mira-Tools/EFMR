@@ -213,6 +213,65 @@ post x100=unknown_operand
     return 0;
 }
 
+// Section settings are not commands, and a line without a value is none.
+static int section_settings() {
+    const fs::path mods="section-settings-case/Mods";
+    fs::create_directories(mods);
+    std::ofstream(mods/"a.buf",std::ios::binary).write("ABCDEFGH",8);
+    std::ofstream(mods/"limit.ini")<<R"(namespace=limit
+[TextureOverrideVertexLimitRaise]
+hash=20000001
+match_index_count=3
+override_byte_stride=40
+override_vertex_count=9000
+uav_byte_stride=4
+format=28
+width=1
+height=1
+width_multiply=2.0
+height_multiply=2.0
+iteration=1,2
+expand_region_copy=true
+deny_cpu_read=true
+)";
+    std::ofstream(mods/"model.ini")<<R"(namespace=model
+[Constants]
+global $kept=5
+global $blank =
+[ResourceA]
+filename=a.buf
+stride=8
+format=
+[TextureOverrideModel]
+hash=20000001
+match_index_count=3
+$kept =
+run =
+ps-t0 =
+vb0=ref ResourceA
+vb0 =
+handling=skip
+drawindexed=3,0,0
+[ShaderOverrideNamed]
+hash=0123456789abcdef
+model=body
+depth_filter=none
+$kept=6
+[ShaderOverrideScoped]
+hash=0123456789abcdee
+depth_filter=depth_active
+$kept=7
+)";
+    ef::Scripts vm;
+    vm.load(mods);
+    // Only the condition that cannot be tested rejects its section.
+    CHECK(vm.stats().ignoredSettings==11 && vm.stats().invalid==1 && vm.stats().shaderOverrides==1);
+    const auto out=vm.execute({0x20000001,3});
+    CHECK(!out.failed && out.skip && out.draws.size()==1 && out.draws[0].slots.vb[0].read()[0]=='A');
+    CHECK(vm.value("$\\model\\kept")==5 && vm.defined("$\\model\\blank"));
+    return 0;
+}
+
 static int label_guard() {
     const fs::path mods="text-signature-case/Mods";
     fs::create_directories(mods);
@@ -359,6 +418,7 @@ $api=stereo_active+stereo_available+sli+dx12
 int main() {
     CHECK(legacy_commands()==0);
     CHECK(isolation()==0);
+    CHECK(section_settings()==0);
     CHECK(live_conditions()==0);
     CHECK(frame_operands()==0);
     CHECK(label_guard()==0);

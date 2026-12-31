@@ -40,6 +40,8 @@ EFF 和 BEM 作者包可用[离线导入工具](author-import.md)生成单独的
 
 一行无法识别时，只有所在的 `[TextureOverride]` 或 `[ShaderOverride]` 段不生效，同一网格上的其他段和其他 Mod 照常运行。`[Constants]`、`[Present]` 和按键回调跳过这一行后继续执行。引用了不存在的 `CommandList`、`CustomShader`、`Preset` 或几何资源的行会被忽略。如果这样会让模型只剩隐藏而没有替换，则保留游戏原来的部件。原生 `.efvk` 入口仍须全部有效。
 
+`[TextureOverride]` 里的 `override_vertex_count`、`override_byte_stride`、`uav_byte_stride`、`iteration`、`expand_region_copy`、`deny_cpu_read`、`format`、`width`、`height` 和两个 `_multiply` 设置只针对 D3D11 资源，这里读过后忽略，日志的 `ignoredSettings` 是它们的数量。替换网格使用自己的缓冲区，不需要抬高顶点上限。没有写值的行也会忽略。
+
 [资源和资源池查询](resource-queries.md)可以读取纹理层数、缓冲区大小、资源池容量、槽位和身份。查询文件缓冲区大小时无需载入完整文件。
 
 表达式支持 `tan`、`asin`、`acos`、`atan`、`sign`、`trunc`、`rsqrt`、`exp`、`exp2`、`log`、`saturate` 和 `random`。移位按有符号 32 位整数计算。`random(x)` 产生从零到 x 方向的随机值，不能用于静态文件加载条件或受限的原生菜单命令。

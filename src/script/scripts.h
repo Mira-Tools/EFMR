@@ -167,6 +167,8 @@ struct Statistics {
     size_t unprovided{};
     // Commands left out because they name a section that no file declares.
     size_t missingReferences{};
+    // Settings that only concern D3D11 resources.
+    size_t ignoredSettings{};
     MaterialFeatures features;
     uint64_t instructions{}, dispatches{}, matches{}, errors{}, keyActivations{},coreNs{},missingTextures{};
 };

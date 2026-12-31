@@ -81,6 +81,14 @@ static bool implicit_copy(SV dst,SV src) {
     return type!=category(src);
 }
 
+// Settings of the D3D11 resource behind a hash. A replacement draws its own
+// buffers here, so there is nothing to enlarge, convert or keep readable.
+static bool resource_setting(SV key) {
+    constexpr SV names[]={"override_vertex_count","override_byte_stride","uav_byte_stride","format","width","height",
+                          "width_multiply","height_multiply","iteration","expand_region_copy","deny_cpu_read"};
+    return std::find(std::begin(names),std::end(names),key)!=std::end(names);
+}
+
 void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool after) {
     auto &list=program.lists[id];
     auto &code=list.code;
@@ -143,12 +151,21 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 continue;
             }
             auto [key,value]=pair_of(line);
+            // A cleared assignment leaves its target alone. Only a
+            // declaration means something without a value.
+            if (!native && value.empty() && line.find('=')!=string::npos && !key.starts_with("local ") &&
+                !key.starts_with("global ") && !key.starts_with("persist ")) continue;
+            if (!native && section.name.starts_with("textureoverride") && resource_setting(key)) {
+                if (!after) ++program.stats.ignoredSettings;
+                continue;
+            }
             // D3D frame analysis is inactive in the Vulkan interpreter.
             if (!native && (key=="analyse_options" || key=="dump")) continue;
             if (!native && section.name.starts_with("shaderoverride") && (key=="hash_vulkan" || key=="hash_dx12")) continue;
             if (key=="hash" || key.starts_with("match_") || key=="filter_index" ||
                 key=="allow_duplicate_hash" || key=="priority" || key=="condition" ||
-                (key=="only_when" && section.name.starts_with("shaderoverride"))) continue;
+                ((key=="only_when" || key=="model" || key=="depth_filter") &&
+                 section.name.starts_with("shaderoverride"))) continue;
             if (native && (key=="palette.layout" || key=="palette.draw")) {
                 if (section.name!="present" && !section.name.starts_with("commandlist"))
                     throw Fault{"expected palette in Present or a command list"};
