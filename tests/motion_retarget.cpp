@@ -132,6 +132,15 @@ int main() {
     CHECK(near(body["Bip001_L_Foot"],{-.09f,.08f+2*map.scale(),-.02f+3*map.scale()},.004f));
     CHECK(near(body["Bip001_R_Foot"],{.09f,.08f,-.02f},.004f));
 
+    // A stage beside the root carries the whole performance along.
+    const auto foot=body["Bip001_L_Foot"],top=body["Bip001_Head"];
+    const Transform stage{{2,.5f,-1},euler(0,70,0)};
+    map.apply(p,placed,stage);
+    body.pose(placed);
+    CHECK(near(body["Bip001_L_Foot"],stage.position+rotate(stage.rotation,foot)) &&
+          near(body["Bip001_Head"],stage.position+rotate(stage.rotation,top)));
+    CHECK(near(body.turned("Bip001_Head",{0,0,1}),rotate(stage.rotation,{0,0,1})));
+
     // Turning the wrist about the forearm spreads along the twist bones.
     Vmd roll;
     const auto line=unit(source.bones[size_t(source.find("左手首"))].rest-source.bones[size_t(source.find("左ひじ"))].rest);

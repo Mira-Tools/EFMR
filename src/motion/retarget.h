@@ -40,7 +40,7 @@ class Retarget {
     int pelvis=-1,hips[2]{-1,-1};
     Vec3 gameHip{},sourceHip{};
     float ratio{};
-    void plant(const Leg &leg,const Pose &source);
+    void plant(const Leg &leg,const Pose &source,const Transform &stage);
     // Scratch of the last frame, in root space.
     std::vector<Vec3> position;
     std::vector<Quat> rotation;
@@ -51,7 +51,9 @@ public:
     Retarget(const Skeleton &source,std::vector<GameBone> game);
     // Metres of the game per MMD unit, from the length of the legs.
     float scale() const {return ratio;}
-    // The bones to write, parents first.
-    void apply(const Pose &source,std::vector<Placement> &out);
+    // The bones to write, parents first. `stage` places the performance in
+    // root space, so it can stand still while the character's root moves,
+    // and so several characters can share one formation.
+    void apply(const Pose &source,std::vector<Placement> &out,const Transform &stage={});
 };
 }

@@ -137,9 +137,10 @@ void Retarget::settle(size_t first) {
 
 // The proportions of the thigh and calf differ between the two bodies. Bend
 // the leg so the foot lands where the scaled motion puts it.
-void Retarget::plant(const Leg &leg,const Pose &source) {
+void Retarget::plant(const Leg &leg,const Pose &source,const Transform &stage) {
     const auto hip=position[size_t(leg.thigh)],knee=position[size_t(leg.calf)],foot=position[size_t(leg.foot)];
-    const auto goal=leg.rest+to_game(source.position[size_t(leg.source)]-sourceRest[size_t(leg.source)])*ratio;
+    const auto goal=stage.position+rotate(stage.rotation,
+        leg.rest+to_game(source.position[size_t(leg.source)]-sourceRest[size_t(leg.source)])*ratio);
     const auto line=goal-hip;
     const float reach=length(line);
     if (reach<1e-4f) return;
@@ -157,21 +158,21 @@ void Retarget::plant(const Leg &leg,const Pose &source) {
     calf=normalize(from_to(foot-knee,end-bent)*calf);
 }
 
-void Retarget::apply(const Pose &source,std::vector<Placement> &out) {
+void Retarget::apply(const Pose &source,std::vector<Placement> &out,const Transform &stage) {
     for (const auto &d:drives) {
         auto turn=source.rotation[size_t(d.source)];
         if (d.second>=0) turn=slerp(turn,source.rotation[size_t(d.second)],.5f);
-        rotation[size_t(d.bone)]=normalize(to_game(turn)*d.align*bones[size_t(d.bone)].rotation);
+        rotation[size_t(d.bone)]=normalize(stage.rotation*to_game(turn)*d.align*bones[size_t(d.bone)].rotation);
     }
     // The pelvis hangs from the point between the hip joints, because the
     // two skeletons put the bone itself at different heights.
     const auto middle=(source.position[size_t(hips[0])]+source.position[size_t(hips[1])])*.5f;
     const auto &bind=bones[size_t(pelvis)];
     const auto root=size_t(pelvis);
-    position[root]=gameHip+to_game(middle-sourceHip)*ratio-
+    position[root]=stage.position+rotate(stage.rotation,gameHip+to_game(middle-sourceHip)*ratio)-
         rotate(rotation[root]*inverse(bind.rotation),gameHip-bind.position);
     settle(0);
-    for (const auto &leg:legs) plant(leg,source);
+    for (const auto &leg:legs) plant(leg,source,stage);
     settle(0);
     for (const auto &t:twists) {
         const auto &limb=rotation[size_t(t.limb)];
