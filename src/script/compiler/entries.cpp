@@ -77,6 +77,7 @@ struct Manifest {
                     else if (feature=="animation" && !features.animation) features.animation=true;
                     else if (feature=="animation-drivers" && !features.animationDrivers) features.animationDrivers=true;
                     else if (feature=="engine-nodes" && !features.engineNodes) features.engineNodes=true;
+                    else if (feature=="engine-materials" && !features.engineMaterials) features.engineMaterials=true;
                     else return "unsupported capability "+feature;
                 }
             } else if (field=="proportion_read") {

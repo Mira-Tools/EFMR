@@ -40,3 +40,43 @@ offset = 0, $heels, 0
 - `Engine nodes model <名字> rules=<匹配的段数>`　每个模型记一次，可以据此填写 `model`。
 - 路径找不到或不唯一时，单独记一行，写明文件、段和路径。
 - `Engine nodes active …`　依次是段数、启用数、模型数、已解析的节点（`bound`）和正在移动的节点（`moved`）。由动画重写的节点会让 `writes` 一直增加。`menus=0` 表示没有接上菜单角色，`pausedFrames=0` 表示游戏暂停时不处理。
+
+## 引擎材质
+
+绘制层只看得到编译后的着色器和常量，调不了光滑度这类属性，也换不了着色器变体。声明 `engine-materials` 后，可以改游戏自己的材质：属性、关键字、Pass 和渲染队列。常量和变体由游戏按新值准备，换了网格的绘制自动继承。
+
+```ini
+[NativeEngineMaterialSkirt]
+mesh = S_actor_example_cloth_01_lod0
+mesh = S_actor_example_cloth_01_lod1
+slot = 0
+float = _Smoothness, $gloss
+color = _BaseColor, $r, $g, $b, 1
+keyword = _CLEARCOAT, $coat
+pass = DepthOnly, 0
+queue = 3000
+active = $outfit == 2
+```
+
+| 键 | 含义 |
+|---|---|
+| `mesh` | 渲染器所用网格的名字，不分大小写。可以写 1 到 8 行，例如同一部件的各级 LOD |
+| `slot` | 材质槽，从 0 开始，默认 0 |
+| `float` | 属性名和一个值，最多 32 行 |
+| `color`、`vector` | 属性名和四个值，最多 16 行和 8 行 |
+| `keyword` | 关键字和开关，大于 0.5 打开，最多 32 行。关键字只含大写字母、数字和下划线 |
+| `pass` | 着色器 Pass 名和开关，大于 0.5 打开，最多 16 行 |
+| `queue` | 渲染队列，取整后限制在 0 到 5000 |
+| `active` | 为零时还原全部值 |
+
+- 值是标量表达式，与节点偏移同时求值，所以菜单滑条、[动画驱动器和曲线](animation.md#duration-and-frequency-drivers)的输出可以直接写进来，例如 `float = _EmissionWeight, $glow` 或 `keyword = _CLEARCOAT, $glow > 1`。只在数值变化时写材质。任何一个值算出来不是数，整段当帧停用。
+- 游戏收集模型的渲染器之前，运行库把指定槽的材质换成这个渲染器专用的副本。游戏之后把副本当原件，受击、溶解等特效结束后仍是它。特效播放期间，新值也写进游戏临时复制的材质，特效自己正在控制的属性除外。
+- 规则出现前就在场的小队成员和菜单角色，由游戏自己的接口重新收集一次，每个模型只做一次。武器、NPC 等其他模型下次加载时生效。
+- 段停用、隐藏全部 Mod 或 F10 后不再有这一段时，写回开始时读到的值。游戏没有保留读取 Pass 开关的接口，所以停用后按写过的值推断：关过的还原为开，只开过的还原为关。
+- 材质没有的属性会跳过，并在日志记一次。多个段改同一属性时，按加载顺序由第一个启用的生效。
+- 换了关键字后，着色器变体随之改变，按着色器哈希匹配的规则可能对不上。按索引缓冲匹配的部件不受影响。
+
+### 日志
+
+- `Engine materials <网格> slots=<槽数> sections=<段数>`　接管了一个渲染器。
+- `Engine materials active …`　依次是段数、启用数、专用副本数（`copies`）和正在改的属性数（`held`）。`writes` 和 `effectWrites` 是写入次数，`refreshed` 是重新收集过的模型数。

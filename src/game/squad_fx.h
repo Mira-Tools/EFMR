@@ -23,5 +23,8 @@ bool shortcut_enabled() noexcept;
 bool outline_shown() noexcept;
 void on_frame();
 void report(std::ostream &log);
+// Main thread, before the game collects the renderers of a model anew and
+// forgets the materials added to it. The outline returns with the next scan.
+void detach_outline() noexcept;
 }
 }

@@ -131,7 +131,7 @@ struct MaterialFeatures {
     bool sparseShape{},bindCorrection{},poseDependencies{},posePass{},menuPalette{},translucentDraws{},proportionControls{};
     bool identityComponents{},menuState{},wideIdentity{},quantizedShape{},identityQuery{},identityConfirmed{},weightedBones{};
     bool followScale{},animation{},animationDrivers{};
-    bool engineNodes{};
+    bool engineNodes{},engineMaterials{};
 };
 struct Statistics {
     size_t files{}, sections{}, actions{}, overrides{}, selectors{}, callbacks{}, shaders{}, keys{}, invalid{};

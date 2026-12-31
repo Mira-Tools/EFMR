@@ -7,6 +7,7 @@
 #include "game/dance.h"
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
+#include "game/engine_material.h"
 #include "game/ink_look.h"
 #include "game/crash_upload.h"
 #include "game/controllers.h"
@@ -209,6 +210,7 @@ void log_frame() {
         squad::report(rt->log);
         dance::report(rt->log);
         nodes::report(rt->log);
+        materials::report(rt->log);
         ink::report(rt->log);
         controllers::report(rt->log);
         crash_upload::report(rt->log);

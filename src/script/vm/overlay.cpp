@@ -155,7 +155,7 @@ void Machine::present_frame(const Frame &f) {
         }
     }
     if (!program.animationCurves.empty()) sample_curves(program);
-    if (!program.nodeInputs.empty()) update_engine();
+    if (!program.nodeInputs.empty() || !program.materialInputs.empty()) update_engine();
     // Post lists can add a colour wheel above the panel. Draw the pad
     // pointer last, using the same client point as the hit test.
     if (menuPad && menuFocus.owner && menu.size()<4096 && frame.width && frame.height) {

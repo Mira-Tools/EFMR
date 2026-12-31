@@ -258,6 +258,8 @@ struct Machine {
     void present_frame(const Frame &f);
     void update_animations();
     void update_engine();
+    // Values of the section being evaluated, kept for its memory.
+    std::vector<std::array<float,4>> materialValues;
     void inherit_animations(const Machine &previous);
     void specialize_comparisons();
     // Most operands are plain numbers and variables. Read those in place.

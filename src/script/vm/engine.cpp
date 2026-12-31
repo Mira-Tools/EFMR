@@ -1,4 +1,5 @@
 #include "machine.h"
+#include <algorithm>
 #include <cmath>
 
 namespace ef::script {
@@ -42,5 +43,33 @@ void Machine::update_engine() {
         changed=true;
     }
     if (changed) ++state.nodeRevision;
+
+    changed=false;
+    for (size_t i=0;i<state.materials.size();++i) {
+        const auto &in=program.materialInputs[i];
+        const auto &properties=state.materials[i].properties;
+        auto &current=state.materialValues[i];
+        materialValues.assign(in.values.size(),{});
+        const bool active=guarded([&] {
+            if (in.active && eval(in.active)==0) return false;
+            for (size_t p=0;p<properties.size();++p) {
+                auto &out=materialValues[p];
+                for (unsigned k=0;k<properties[p].components();++k) {
+                    out[k]=eval(in.values[p][k]);
+                    if (!std::isfinite(out[k])) return false;
+                }
+                // Switches and queues only differ by what they come to.
+                if (properties[p].switches()) out[0]=out[0]>.5f?1.f:0.f;
+                else if (properties[p].kind==EngineMaterial::Property::Queue) out[0]=std::clamp(std::round(out[0]),0.f,5000.f);
+            }
+            return true;
+        });
+        if (!active) materialValues.assign(in.values.size(),{});
+        if (active==current.active && materialValues==current.values) continue;
+        current.active=active;
+        current.values.swap(materialValues);
+        changed=true;
+    }
+    if (changed) ++state.materialRevision;
 }
 } // namespace ef::script

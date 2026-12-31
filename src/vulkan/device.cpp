@@ -8,6 +8,7 @@
 #include "game/dance.h"
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
+#include "game/engine_material.h"
 #include "game/ink_look.h"
 #include "game/crash_upload.h"
 #include "game/controllers.h"
@@ -136,6 +137,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         dance::configure(rt->base,rt->scripts,rt->log);
         configure_binds();
         nodes::configure(rt->scripts,rt->log);
+        materials::configure(rt->scripts,rt->log);
         ink::configure(rt->scripts.options(),rt->log);
         crash_upload::configure(rt->scripts.options().blockLogUpload,rt->log);
         if (stats.uidLegacy || stats.uidConflicts) rt->log<<"UID scripts verified="<<stats.uidLegacy

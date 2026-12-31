@@ -30,9 +30,37 @@ struct EngineNodeValue {
     bool active{};
     bool operator==(const EngineNodeValue &) const=default;
 };
+// [NativeEngineMaterial...]: values of one of the game's own materials, for
+// what its shader offers but no draw can change.
+struct EngineMaterial {
+    struct Property {
+        enum Kind : uint8_t { Float, Color, Vector, Keyword, Pass, Queue } kind{};
+        std::string name;
+        unsigned components() const {return kind==Color || kind==Vector?4:1;}
+        // Off and on.
+        bool switches() const {return kind==Keyword || kind==Pass;}
+        bool operator==(const Property &) const=default;
+    };
+    std::string source,section;
+    // Names of the meshes whose renderers are meant, such as the levels of
+    // one part.
+    std::vector<std::string> meshes;
+    unsigned slot{};
+    std::vector<Property> properties;
+    bool operator==(const EngineMaterial &) const=default;
+};
+struct EngineMaterialValue {
+    bool active{};
+    // One entry per property. Single values use the first component.
+    std::vector<std::array<float,4>> values;
+    bool operator==(const EngineMaterialValue &) const=default;
+};
 struct EngineState {
     std::vector<EngineNode> nodes;
     std::vector<EngineNodeValue> nodeValues;
     uint64_t nodeRevision{};
+    std::vector<EngineMaterial> materials;
+    std::vector<EngineMaterialValue> materialValues;
+    uint64_t materialRevision{};
 };
 }

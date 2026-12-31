@@ -240,6 +240,12 @@ struct NodeInputs {
     Id active{};
 };
 
+// Four expressions per property of a [NativeEngineMaterial...] section.
+struct MaterialInputs {
+    std::vector<std::array<Id,4>> values;
+    Id active{};
+};
+
 // Compiled command lists, lookups and the symbols they reference. The
 // compiler's per-file scope and parser are released before the first draw.
 struct Program {
@@ -324,6 +330,7 @@ struct Program {
     }
     EngineState engine;
     std::vector<NodeInputs> nodeInputs;
+    std::vector<MaterialInputs> materialInputs;
     std::unordered_map<Id,PaletteBindings> palettes;
     std::vector<Id> menuCommands;
     std::vector<MaterialRule> materials;

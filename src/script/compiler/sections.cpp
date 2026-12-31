@@ -244,8 +244,9 @@ void Compiler::load_file(const File &f) {
             if (mod || modsFolder.empty()) load_animation(f,s);
             continue;
         }
-        if (native && s.name.starts_with("nativenode")) {
-            if (mod || modsFolder.empty()) load_engine_node(f,s);
+        if (native && (s.name.starts_with("nativenode") || s.name.starts_with("nativeenginematerial"))) {
+            if (mod || modsFolder.empty())
+                s.name.starts_with("nativenode")?load_engine_node(f,s):load_engine_material(f,s);
             continue;
         }
         if (s.name.starts_with("resource")) { load_resource(s,f.dir); continue; }

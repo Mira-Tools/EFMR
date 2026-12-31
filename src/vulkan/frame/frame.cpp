@@ -9,6 +9,7 @@
 #include "game/dance.h"
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
+#include "game/engine_material.h"
 #include "game/ink_look.h"
 #include "game/controllers.h"
 #include "key_input.h"
@@ -61,6 +62,7 @@ static void present_scripts() {
         squad::on_frame();
         dance::on_frame();
         nodes::on_frame();
+        materials::on_frame();
         ink::on_frame();
     }
     const auto now=std::chrono::steady_clock::now();
@@ -122,6 +124,7 @@ static void present_scripts() {
         rt->scripts.present(f);
         uid::script_hud(rt->scripts,hidden);
         nodes::publish(rt->scripts,hidden);
+        materials::publish(rt->scripts,hidden);
     }
     if (!f.actions.empty()) finish_control();
     static std::vector<menu::Rect> widgets;

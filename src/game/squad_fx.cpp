@@ -856,6 +856,12 @@ void sample(const Frame &input,std::ostream &log) {
     // The game is long past its launch: connect at once.
     if (s.state.load()==State::Pending && !s.nextAttempt) s.nextAttempt=GetTickCount64();
 }
+void detach_outline() noexcept {
+    auto &s=fx();
+    if (!on_main(s) || s.roster.empty()) return;
+    try {clear(s);} catch (...) {s.failures.fetch_add(1,std::memory_order_relaxed);}
+    s.nextScan=0;
+}
 bool shortcut_enabled() noexcept {return fx().shortcut.enabled();}
 bool outline_shown() noexcept {return fx().shortcut.shown();}
 
