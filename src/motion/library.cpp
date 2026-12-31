@@ -52,6 +52,18 @@ void guess(const fs::path &folder,Set &out) {
         } else if (out.music.empty() && contains(kind,{".wav",".mp3",".m4a",".aac",".flac",".wma"})) out.music=file;
     }
 }
+// The model the motions were made for, where there is no doubt about it.
+fs::path only_model(const fs::path &folder) {
+    fs::path found;
+    std::error_code error;
+    size_t files=0;
+    for (fs::directory_iterator it(folder,error),end;!error && it!=end && files<256;it.increment(error),++files)
+        if (it->is_regular_file(error) && lower(utf8(it->path().extension()))==".pmx") {
+            if (!found.empty()) return {};
+            found=it->path();
+        }
+    return found;
+}
 }
 
 bool read_set(const fs::path &folder,Set &out,std::string &problem) {
@@ -62,6 +74,7 @@ bool read_set(const fs::path &folder,Set &out,std::string &problem) {
     std::error_code error;
     if (!fs::is_regular_file(ini,error)) {
         guess(folder,out);
+        out.model=only_model(folder);
         if (!out.motions.empty() || !out.camera.empty()) return true;
         problem=out.id+": no motion files";
         return false;
@@ -74,7 +87,7 @@ bool read_set(const fs::path &folder,Set &out,std::string &problem) {
     std::string text{std::istreambuf_iterator<char>(in),{}};
     if (text.starts_with("\xef\xbb\xbf")) text.erase(0,3);
     std::vector<fs::path> motions(maxDancers),faces(maxDancers);
-    bool section{};
+    bool section{},model{};
     for (size_t at=0;at<text.size();) {
         const auto end=std::min(text.find('\n',at),text.size());
         const auto line=trim(std::string_view(text).substr(at,end-at));
@@ -98,6 +111,7 @@ bool read_set(const fs::path &folder,Set &out,std::string &problem) {
         if (key=="name") {if (!value.empty()) out.name=value;}
         else if (key=="camera") {if (!file(out.camera)) return false;}
         else if (key=="music") {if (!file(out.music)) return false;}
+        else if (key=="model") {if (!file(out.model)) return false;model=true;}
         else if (key=="audio_offset") {
             double v{};
             const auto parsed=std::from_chars(value.data(),value.data()+value.size(),v);
@@ -109,6 +123,8 @@ bool read_set(const fs::path &folder,Set &out,std::string &problem) {
         } else if (const int motion=numbered("motion",motions);motion>=0) {if (!motion) return false;}
         else if (const int face=numbered("face",faces);face>=0) {if (!face) return false;}
     }
+    // An empty entry asks for the usual skeleton.
+    if (!model) out.model=only_model(folder);
     // Dancers keep their numbers, so a gap ends the list.
     for (size_t i=0;i<maxDancers && !motions[i].empty();++i) {
         out.motions.push_back(motions[i]);

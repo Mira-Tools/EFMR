@@ -13,7 +13,7 @@ struct Set {
     std::filesystem::path folder;
     std::vector<std::filesystem::path> motions; // one per dancer
     std::vector<std::filesystem::path> faces;   // may be shorter, or empty
-    std::filesystem::path camera,music;
+    std::filesystem::path camera,music,model;
     double audioOffset{}; // music time = motion time + offset
 };
 // Reads one folder. set.ini names the files and is shared with other tools.

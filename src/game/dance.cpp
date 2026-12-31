@@ -301,6 +301,7 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
         s.status.current=index;
         s.status.problem.clear();
     }
+    if (!s.show->note.empty()) note(s,"set "+s.show->set.name+": "+s.show->note);
     s.starts.fetch_add(1,std::memory_order_relaxed);
     s.live=true;
     return true;

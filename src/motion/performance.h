@@ -8,7 +8,7 @@ namespace ef::motion {
 // sample it.
 struct Performance {
     Set set;
-    Skeleton skeleton;
+    Skeleton skeleton; // of the set's model, or the usual one
     struct Dancer {
         std::unique_ptr<const Vmd> motion,face; // face null: in the motion
         std::unique_ptr<const Solver> solver;

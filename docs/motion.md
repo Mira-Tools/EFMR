@@ -14,6 +14,7 @@ data\EFMR\Motions\
     dance.vmd
     camera.vmd
     music.mp3
+    model.pmx
 ```
 
 Without a `set.ini` the names decide. A `.vmd` with `camera` in its name is the camera, one with `face`, `lip` or `morph` holds expressions, and the others are motions for up to four dancers in name order. A motion file that contains only camera keys counts as the camera. The first audio file is the music. Windows decodes WAV, MP3, M4A, AAC, FLAC and WMA.
@@ -27,11 +28,25 @@ motion=dance.vmd
 motion2=second.vmd
 camera=camera.vmd
 face=face.vmd
+model=model.pmx
 music=music.wav
 audio_offset=0
 ```
 
 `motion2` to `motion4` belong to further dancers. `audio_offset` is in seconds: the music's time is the motion's time plus this offset, so a negative value starts the music later. Only files in the same folder are read. Folders whose name starts with `DISABLED` are left out. F10 reads the folders again.
+
+### The model a motion was made for
+
+A motion file holds no skeleton. Without one EFMR takes the usual proportions, which fit most motions but can lean the chest by a few degrees. If the folder holds the `.pmx` model the motion was made for, its skeleton is used instead: rest positions, parents, inherited rotations and movements, layers and IK chains. A single `.pmx` in the folder is found without a `set.ini`. Among several, `model` names the one to use, and an empty `model=` uses none.
+
+Only the bones are read, and of those only the body with everything it depends on. The mesh, textures and materials are never shown. The one model serves every dancer of the set. The older `.pmd` format is not read.
+
+When a performance starts, the log says which skeleton it uses. A model that is damaged, or lacks a bone of the body, is named with the reason, and the usual skeleton takes its place:
+
+```text
+Motion set My dance: skeleton of model.pmx with 96 bones, 14 bone tracks without a counterpart
+Motion set My dance: model.pmx left out: model without 左足首
+```
 
 ## Settings
 

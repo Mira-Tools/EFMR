@@ -18,12 +18,16 @@ int main() {
     touch("10 Last/dance.vmd");
     touch(L"2 \u821e/a.vmd");touch(L"2 \u821e/b.vmd");touch(L"2 \u821e/c.vmd");touch(L"2 \u821e/song.mp3");
     touch(L"2 \u821e/set.ini","\xef\xbb\xbf[set]\r\nname=\xe8\x88\x9e\r\nmotion=a.vmd\r\nmotion2 = b.vmd\r\n; note\r\n"
-        "face2=c.vmd\r\nmusic=song.mp3\r\naudio_offset=-0.25\r\nunknown=1\r\n");
+        "face2=c.vmd\r\nmodel=b.pmx\r\nmusic=song.mp3\r\naudio_offset=-0.25\r\nunknown=1\r\n");
     touch("Guess/Camera_x.vmd");touch("Guess/Main.vmd");touch("Guess/Lip.vmd");touch("Guess/t.flac");touch("Guess/readme.txt");
     touch("Escape/set.ini","[set]\nmotion=../10 Last/dance.vmd\n");
     touch("Missing/set.ini","[set]\nmotion=none.vmd\n");
     touch("Gap/a.vmd");touch("Gap/set.ini","[set]\nmotion3=a.vmd\n");
     touch("Empty/readme.txt");
+    // One model is taken unasked, one of two only by name.
+    touch("Guess/Body.PMX");
+    touch("10 Last/a.pmx");touch("10 Last/b.pmx");
+    touch(L"2 \u821e/a.pmx");touch(L"2 \u821e/b.pmx");
     touch("DISABLED_Off/a.vmd");
     std::vector<std::string> problems;
     const auto sets=read_library(root,problems);
@@ -36,6 +40,15 @@ int main() {
     const auto &guess=sets[2];
     CHECK(guess.motions.size()==1 && guess.motions[0].filename()=="Main.vmd" && guess.faces.size()==1 &&
           guess.camera.filename()=="Camera_x.vmd" && guess.music.filename()=="t.flac");
+    CHECK(full.model.filename()=="b.pmx" && sets[1].model.empty() && guess.model.filename()=="Body.PMX");
+    touch("Guess/set.ini","[set]\nmotion=Main.vmd\n");
+    Set again;
+    std::string problem;
+    CHECK(read_set(root/"Guess",again,problem) && again.model.filename()=="Body.PMX");
+    touch("Guess/set.ini","[set]\nmotion=Main.vmd\nmodel=\n");
+    CHECK(read_set(root/"Guess",again,problem) && again.model.empty());
+    touch("Guess/set.ini","[set]\nmotion=Main.vmd\nmodel=other.pmx\n");
+    CHECK(!read_set(root/"Guess",again,problem) && !problem.empty());
     CHECK(read_library(root/"none",problems).empty());
 
     constexpr double silent=std::numeric_limits<double>::quiet_NaN();
