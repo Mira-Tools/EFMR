@@ -8,6 +8,7 @@
 namespace ef {
 class Scripts;
 namespace dance {
+struct Settings;
 // Plays MikuMikuDance motions on the player's characters (docs/motion.md).
 // The game's animator keeps running. Its pose is replaced after it is
 // evaluated and before cloth reads it, so cloth, weapons and the replaced
@@ -18,6 +19,8 @@ namespace dance {
 void configure(const std::filesystem::path &base,const Scripts &scripts,std::ostream &log);
 void on_frame(std::ostream &log);
 void report(std::ostream &log);
+// Render thread only. The key codes after claims.
+const Settings &published_settings();
 
 struct Listed {std::string id,name;uint32_t dancers{};bool camera{},music{};};
 struct Status {

@@ -9,6 +9,7 @@
 #include <vector>
 
 namespace ef::camera {struct Settings;}
+namespace ef::dance {struct Settings;}
 namespace ef::control {
 // A shortcut of the user's own for an animation, a button or a slider of a
 // native menu: one line of efmr-binds.ini (docs/control.md).
@@ -51,8 +52,8 @@ class Binds {
 public:
     // Reads the file again and finds the targets in the loaded scripts. A
     // malformed file keeps the previous shortcuts.
-    void configure(const std::filesystem::path &base,const Scripts &scripts,const camera::Settings &cam,bool hunting,
-                   std::ostream &log);
+    void configure(const std::filesystem::path &base,const Scripts &scripts,const camera::Settings &cam,
+                   const dance::Settings &motion,bool hunting,std::ostream &log);
     bool empty() const {return binds.empty();}
     std::span<const Bind> list() const {return binds;}
     // A frame without key input forgets held keys. log takes the outcomes.

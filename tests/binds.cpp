@@ -1,6 +1,7 @@
 #include "control/binds.h"
 #include "control/protocol.h"
 #include "game/camera_settings.h"
+#include "game/dance_settings.h"
 #include "script/key_latch.h"
 #include <cmath>
 #include <fstream>
@@ -93,14 +94,15 @@ enabled_if=$unlocked
     CHECK(vm.stats().nativeEntries==1 && !vm.stats().fallbackPacks && vm.animations().size()==2);
     Binds binds;
     camera::Settings cam;
+    dance::Settings motion;
     auto configure=[&](std::string_view text,bool hunting=false) {
         std::ofstream(root/"efmr-binds.ini",std::ios::binary)<<text;
         log.str({});
-        binds.configure(root,vm,cam,hunting,log);
+        binds.configure(root,vm,cam,motion,hunting,log);
     };
     auto logged=[&](std::string_view text) {return log.str().find(text)!=std::string::npos;};
     // No file: nothing to do.
-    binds.configure(root,vm,cam,false,log);
+    binds.configure(root,vm,cam,motion,false,log);
     CHECK(binds.empty() && log.str().empty());
 
     configure(R"([binds]
@@ -125,6 +127,27 @@ f11=Mods\Coat\menu.efpart,NativeMenuMain,button 1
     CHECK(logged("conflict key=f7 action=button 1 section=nativemenumain source=mods\\coat\\menu.efpart with=menu 0\n"));
     CHECK(logged("conflict key=ctrl f8") && logged("with=script key 0\n") && logged("conflict key=f11") && logged("with=framework:mods_key\n"));
     CHECK(logged("target not found key=5") && logged("target not found key=6") && logged("ready key=ctrl 1"));
+
+    // The motion keys come before them too.
+    motion.keys[dance::Next]='1';
+    configure("[binds]\n1=Mods/Coat/main.efvk,NativeAnimationWave,toggle\nctrl 1=Mods/Coat/main.efvk,NativeAnimationWave,stop\n");
+    CHECK(logged("conflict key=1") && logged("with=motion:next\n") && logged("ready key=ctrl 1"));
+    motion={};
+    configure(R"([binds]
+1=Mods/Coat/main.efvk,NativeAnimationWave,toggle
+2=Mods\Coat\main.efvk,NativeAnimationClock,toggle
+3=Mods\Coat\main.efvk,NativeAnimationClock,stop
+ctrl 1=Mods\Coat\menu.efpart,NativeMenuMain,button 1
+ctrl 2=Mods\Coat\main.efvk,NativeMenuMain,button 1 secondary
+4=Mods\Coat\menu.efpart,NativeMenuMain,button 3
+right=Mods\Coat\menu.efpart,NativeMenuMain,slider 2 +0.1
+left=Mods\Coat\menu.efpart,NativeMenuMain,slider 2 -0.1
+f7=Mods\Coat\menu.efpart,NativeMenuMain,button 1
+ctrl f8=Mods\Coat\menu.efpart,NativeMenuMain,button 1
+f11=Mods\Coat\menu.efpart,NativeMenuMain,button 1
+5=Mods\Coat\menu.efpart,NativeMenuMain,slider 1 +0.1
+6=Mods\Gone\main.efvk,NativeAnimationWave,play
+)");
 
     float time=0;
     std::set<std::string> down;
@@ -228,7 +251,7 @@ f11=Mods\Coat\menu.efpart,NativeMenuMain,button 1
     configure("[binds]\n1=x\n");
     CHECK(binds.list().size()==8 && logged("User shortcuts unrecognised at line 2, keeping previous selection"));
     fs::remove(root/"efmr-binds.ini");
-    binds.configure(root,vm,cam,false,log);
+    binds.configure(root,vm,cam,motion,false,log);
     CHECK(binds.empty());
     return 0;
 }

@@ -1,6 +1,7 @@
 #include "binds.h"
 #include "protocol.h"
 #include "game/camera_settings.h"
+#include "game/dance_settings.h"
 #include "script/key_latch.h"
 #include "script/syntax.h"
 #include <algorithm>
@@ -127,8 +128,8 @@ BindFile parse_binds(std::string_view text) {
     return out;
 }
 
-void Binds::configure(const std::filesystem::path &base,const Scripts &scripts,const camera::Settings &cam,bool hunting,
-                      std::ostream &log) {
+void Binds::configure(const std::filesystem::path &base,const Scripts &scripts,const camera::Settings &cam,
+                      const dance::Settings &motion,bool hunting,std::ostream &log) {
     queue.clear();
     owners.clear();
     primed=false;
@@ -170,6 +171,10 @@ void Binds::configure(const std::filesystem::path &base,const Scripts &scripts,c
         else if (bare && cam.free_camera()) {
             const auto k=std::find(cam.keys.begin(),cam.keys.end(),input_code(b.key))-cam.keys.begin();
             if (k<std::ssize(cam.keys)) b.row="camera:"+std::string(camera::actionNames[k]);
+        }
+        if (!b.claim && b.row.empty() && bare) {
+            const auto k=std::find(motion.keys.begin(),motion.keys.end(),input_code(b.key))-motion.keys.begin();
+            if (k<std::ssize(motion.keys)) b.row="motion:"+std::string(dance::keyNames[k]);
         }
         const std::string_view result=!b.target?"target not found":b.active()?"ready":"conflict";
         log<<"User shortcut "<<result<<" key="<<b.chord<<" action="<<b.action<<" section="<<b.section<<" source="<<b.source;

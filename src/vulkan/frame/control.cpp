@@ -31,7 +31,8 @@ void start_control(const char *version) {
 }
 
 void configure_binds() {
-    rt->binds.configure(rt->base,rt->scripts,camera::published_settings(),rt->hunting.enabled(),rt->log);
+    rt->binds.configure(rt->base,rt->scripts,camera::published_settings(),dance::published_settings(),
+                        rt->hunting.enabled(),rt->log);
 }
 
 bool take_control() {

@@ -617,6 +617,9 @@ void configure(const std::filesystem::path &base,const Scripts &scripts,std::ost
     if (bound) request(s);
 }
 
+// Only configure writes it, on the same thread.
+const Settings &published_settings() {return mod().published;}
+
 std::vector<Listed> library(uint32_t &generation) {
     auto &s=mod();
     std::lock_guard lock(s.guard);
