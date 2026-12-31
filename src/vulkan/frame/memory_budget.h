@@ -9,6 +9,9 @@ struct MemoryBudget {
     VkPhysicalDevice gpu{};
     uint32_t local{};
     uint64_t capacity{},usage{},limit{},peak{},next{};
+    // System memory the driver uses for this process, including anything
+    // Windows moved off a full graphics card.
+    uint64_t shared{};
     void start(VkPhysicalDevice,const VkPhysicalDeviceMemoryProperties &,uint32_t version);
     bool due(uint64_t ms);
     void sample();

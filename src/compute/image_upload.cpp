@@ -4,14 +4,54 @@
 #include <ostream>
 
 namespace ef {
+// Create the image, its memory and its default view from the description
+// already in the texture. A failure leaves cleanup to the texture.
+bool Kernels::Impl::create_image(Texture &t,bool writable) {
+    t.device=d;t.createView=CreateImageView;
+    t.destroy=DestroyImage;t.destroyView=DestroyImageView;t.freeMemory=FreeMemory;
+    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    if (paired_format(t.format)!=VK_FORMAT_UNDEFINED) ci.flags|=VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+    ci.imageType=VK_IMAGE_TYPE_2D;ci.extent={t.width,t.height,1};
+    ci.format=t.format;ci.arrayLayers=1;ci.mipLevels=t.mips;ci.samples=VK_SAMPLE_COUNT_1_BIT;
+    ci.usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    if (writable) ci.usage|=VK_IMAGE_USAGE_STORAGE_BIT;
+    if (families.size()>1) {
+        ci.sharingMode=VK_SHARING_MODE_CONCURRENT;
+        ci.queueFamilyIndexCount=u32(families.size());
+        ci.pQueueFamilyIndices=families.data();
+    }
+    if (CreateImage(d,&ci,nullptr,&t.image)!=VK_SUCCESS) {t.image={};return false;}
+    VkMemoryRequirements requirements{};
+    GetImageMemoryRequirements(d,t.image,&requirements);
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize=requirements.size;
+    for (u32 i=0;i<properties.memoryTypeCount;++i) if ((requirements.memoryTypeBits&(1u<<i)) &&
+        (properties.memoryTypes[i].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
+        ai.memoryTypeIndex=i;
+        if (AllocateMemory(d,&ai,nullptr,&t.memory)==VK_SUCCESS) break;
+        t.memory={};
+    }
+    if (!t.memory || BindImageMemory(d,t.image,t.memory,0)!=VK_SUCCESS) return false;
+    t.allocation=requirements.size;
+    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vi.image=t.image;vi.viewType=VK_IMAGE_VIEW_TYPE_2D;vi.format=t.format;vi.components=t.components;
+    vi.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,t.mips,0,1};
+    if (CreateImageView(d,&vi,nullptr,&t.view)!=VK_SUCCESS) {t.view={};return false;}
+    return true;
+}
 std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,bool write,u32 limit,DecodedImage *decoded) {
     if (!data || (!data->image && data->file.empty()) || !queue || lost) return {};
     // Never substitute a cleared Mod texture for a bound game image.
     // Compute queues may not own the original image or its layout.
     if (data->gamePixels && (write || !data->gamePixels(nullptr))) return {};
     if (write) data->before_write();
+    if (data->texture && data->texture->composed) {
+        auto &t=*data->texture;
+        if (!t.resident() && !restore(t)) return {};
+        t.lastSampleMs=frameMs;
+    }
     if (data->texture && (!write || (data->texture.use_count()==1 &&
-        data->texture->format==VK_FORMAT_R8G8B8A8_UNORM))) return data->texture;
+        data->texture->format==VK_FORMAT_R8G8B8A8_UNORM))) return Texture::lease(data->texture);
     // Only an unmodified file can have a reduced copy. A file without
     // enough of its own levels shares the full-size upload instead.
     if (write || data->file.empty() || data->gamePixels) limit=0;
@@ -90,8 +130,6 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     const u32 width=limit?pixels.width:data->width,height=limit?pixels.height:data->height;
     if (!width || !height || width>16384 || height>16384) return {};
     auto t=std::make_shared<Texture>();
-    t->createView=CreateImageView;
-    t->device=d;t->destroy=DestroyImage;t->destroyView=DestroyImageView;t->freeMemory=FreeMemory;
     t->width=width;t->height=height;
     const auto maxLevels=u32(std::bit_width(std::max(t->width,t->height)));
     t->mips=limit?u32(pixels.levels.size()):old?old->mips:data->mips?std::min(data->mips,maxLevels):maxLevels;
@@ -101,33 +139,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     if (write && t->format==VK_FORMAT_R8G8B8A8_SRGB) t->format=VK_FORMAT_R8G8B8A8_UNORM;
     const bool writable=!fromGame && t->format==VK_FORMAT_R8G8B8A8_UNORM;
     if (write && !writable) return {};
-    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    if (paired_format(t->format)!=VK_FORMAT_UNDEFINED) ci.flags|=VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
-    ci.imageType=VK_IMAGE_TYPE_2D;ci.extent={t->width,t->height,1};
-    ci.format=t->format;ci.arrayLayers=1;ci.mipLevels=t->mips;ci.samples=VK_SAMPLE_COUNT_1_BIT;
-    ci.usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    if (writable) ci.usage|=VK_IMAGE_USAGE_STORAGE_BIT;
-    if (families.size()>1) {
-        ci.sharingMode=VK_SHARING_MODE_CONCURRENT;
-        ci.queueFamilyIndexCount=u32(families.size());
-        ci.pQueueFamilyIndices=families.data();
-    }
-    if (CreateImage(d,&ci,nullptr,&t->image)!=VK_SUCCESS) return {};
-    VkMemoryRequirements requirements{};
-    GetImageMemoryRequirements(d,t->image,&requirements);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize=requirements.size;
-    for(u32 i=0;i<properties.memoryTypeCount;++i) if ((requirements.memoryTypeBits&(1u<<i)) &&
-        (properties.memoryTypes[i].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
-        ai.memoryTypeIndex=i;
-        if (AllocateMemory(d,&ai,nullptr,&t->memory)==VK_SUCCESS) break;
-    }
-    if (!t->memory || BindImageMemory(d,t->image,t->memory,0)!=VK_SUCCESS) return {};
-    t->allocation=requirements.size;
-    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image=t->image;vi.viewType=VK_IMAGE_VIEW_TYPE_2D;vi.format=t->format;vi.components=t->components;
-    vi.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,t->mips,0,1};
-    if (CreateImageView(d,&vi,nullptr,&t->view)!=VK_SUCCESS) return {};
+    if (!create_image(*t,writable)) return {};
     if (fromGame) {
         if (!allocate(pixels.bytes.size())) return {};
         memcpy(mapped,pixels.bytes.data(),pixels.bytes.size());
@@ -136,7 +148,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     barrier.image=t->image;
     barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
-    barrier.subresourceRange=vi.subresourceRange;
+    barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,t->mips,0,1};
     barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
     CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
@@ -161,7 +173,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     } else {
         VkClearColorValue zero{};
         if (!transparent && data->opaqueBlank) zero.float32[3]=1;
-        CmdClearColorImage(cmd,t->image,barrier.newLayout,&zero,1,&vi.subresourceRange);
+        CmdClearColorImage(cmd,t->image,barrier.newLayout,&zero,1,&barrier.subresourceRange);
     }
     barrier.oldLayout=barrier.newLayout;
     barrier.newLayout=VK_IMAGE_LAYOUT_GENERAL;
@@ -179,8 +191,13 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     } else {
         data->fileTexture.reset();
         data->texture=t;
+        if (writable && t->allocation>=ComposedImages::minimum) {
+            t->composed=true;
+            t->lastSampleMs=frameMs;
+            composed.add(t);
+        }
     }
-    return t;
+    return Texture::lease(t);
 }
 bool Kernels::Impl::image_binding(const Register &r,Compute &cs,VkDescriptorImageInfo &image,DecodedImage *decoded) {
     if (r.type==VK_DESCRIPTOR_TYPE_SAMPLER) {

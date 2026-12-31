@@ -172,7 +172,10 @@ def add_line(row, line):
             row["budget_mib"] = values["budget"]
         copy_values(row, values, {"capacity": "capacity_mib", "fileImages": "files_mib", "computeScratch": "compute_scratch_mib",
                     "sharedFiles": "shares", "evictedFiles": "evicted", "released": "released_mib",
-                    "reusedImages": "reused_images", "changedImages": "changed_images"})
+                    "reusedImages": "reused_images", "changedImages": "changed_images",
+                    "sharedUsage": "shared_usage_mib", "composed": "composed_mib", "parked": "parked_mib",
+                    "parks": "parks", "restores": "restores", "restoreMs": "restore_ms",
+                    "longestRestoreMs": "restore_max_ms"})
     elif line.startswith("draw lock "):
         copy_values(row, numbers(line), {"waits": "lock_waits", "ms/frame": "lock_ms_f", "longestMs": "lock_max_ms"})
     elif line.startswith("compute CPU ms/frame "):
@@ -376,14 +379,16 @@ def summarize(rows):
     for key in sorted(common):
         if key.endswith("_f") and frames:
             out[key] = sum(r[key] * r["frames"] for r in rows) / frames
-    for key in ("usage_mib", "files_mib", "headroom_mib", "compute_scratch_mib"):
+    for key in ("usage_mib", "files_mib", "headroom_mib", "compute_scratch_mib",
+                "shared_usage_mib", "composed_mib", "parked_mib", "restore_max_ms"):
         if key in common:
             values = (r[key] for r in rows)
             if key == "headroom_mib":
                 out["min_" + key] = min(values)
             else:
                 out["max_" + key] = max(values)
-    for key in ("shares", "evicted", "released_mib", "reused_images", "changed_images"):
+    for key in ("shares", "evicted", "released_mib", "reused_images", "changed_images",
+                "parks", "restores", "restore_ms"):
         if key in common:
             out[key] = sum(r[key] for r in rows)
     if "graphics_setup_ms" in out:
@@ -449,6 +454,8 @@ def table(report, summary_only):
             columns += ("slowest_intervalMs", "slowest_gamePipelineMs", "slowest_setupMs", "slowest_firstDrawMs")
         if "max_files_mib" in s:
             columns += ("usage_mib", "budget_mib", "files_mib", "evicted", "released_mib")
+        if "max_composed_mib" in s:
+            columns += ("shared_usage_mib", "composed_mib", "parked_mib", "restores", "restore_max_ms")
         columns += tuple(k for k in ("local_end", "game_low_1_fps", "frames_20ms", "focused_20ms", "frames_50ms",
                                      "focused_50ms", "focused_slow_ms",
                                      *QUEUE_PEAKS.values(), "menu_spare", "menu_saturated") if k in report["windows"][0])
@@ -480,6 +487,7 @@ def table(report, summary_only):
         ("Slowest", "slowest_frame slowest_intervalMs slowest_gamePipelineMs slowest_setupMs slowest_firstDrawMs"),
         ("Peak sampled pipeline cost", "pipeline_frame pipeline_intervalMs pipeline_gamePipelineMs pipeline_editedOnlyMs pipeline_mixedMs pipeline_firstDrawMs pipeline_gameCache pipeline_privateCache pipeline_editedPrivate"),
         ("Memory", "max_usage_mib min_headroom_mib max_files_mib max_compute_scratch_mib shares evicted released_mib reused_images changed_images"),
+        ("Composed images", "max_composed_mib max_parked_mib max_shared_usage_mib parks restores restore_ms max_restore_max_ms"),
     ):
         if label == "Game intervals" and "intervals" not in s:
             continue
@@ -494,6 +502,8 @@ def table(report, summary_only):
         if label == "Peak sampled pipeline cost" and "pipeline_gamePipelineMs" not in s:
             continue
         if label == "Memory" and "max_files_mib" not in s:
+            continue
+        if label == "Composed images" and "max_composed_mib" not in s:
             continue
         print("  " + label, " ".join(f"{k}={fmt(s.get(k))}" for k in keys.split()))
     events = ("reload_switch_ms", "reload_longest_ms", "reload_background_ms", "reload_hits", "reload_failures", *RELOAD_FIELDS)

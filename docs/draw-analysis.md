@@ -300,6 +300,17 @@ Run `ef_audit.exe <Mods> --load-probe` from a fresh process. The probe separates
 
 The renderer shares immutable file-backed buffers only after a full byte comparison. Different files keep separate views, formats and identities. Region writes preserve aliases to the same resource and isolate independent copies. The periodic mesh log reports avoided duplicate uploads as `sharedMeshes` and `sharedMeshKB`. These counters concern requested upload bytes, regardless of which physical heap the driver selected.
 
+### Images on the graphics card
+
+The runtime treats two kinds of Mod images differently. The `memory MiB` line reports both every ten seconds.
+
+* Images read from files (`fileImages=`). They are dropped when memory runs short and read again on their next use.
+* Images composed by scripts, such as merged wardrobe textures (`composed=`, `composedImages=`). No file can reproduce them, and a 4096x4096 result takes 64 MiB. An idle one is copied to system memory and leaves the graphics card (`parked=`, `parkedImages=`). Its next use copies the same pixels back before the draw.
+
+A composed image counts as idle after 3 minutes without use once the game uses more than half of its budget. When less than about 1 GiB of the budget is left, and dropping file images does not cover the shortage, 1 minute is enough. The oldest images go first. At most one image moves at a time, without waiting for the copy. Nothing is parked while Windows has less than 4 GiB of free memory or 2 GiB of free commit beyond the image itself. Images below 1 MiB stay where they are.
+
+`parks=` and `restores=` count the moves in the interval. `restoreMs=` is the render thread's time spent on returning images and `longestRestoreMs=` the longest single one. `sharedUsage=` is the system memory the driver holds for the process. It includes parked images and anything Windows itself moved off a full graphics card. If it rises while `parked=` does not, during slow frames with ordinary script times, the card is out of memory.
+
 ## Compute program caching
 
 The runtime compiles identical expanded compute sources once per device. Up to three low-priority workers prepare independent programs. The first draw waits only for its own program. Reload and device shutdown join the workers before retiring handles. Programs also use the runtime-owned Vulkan pipeline cache.

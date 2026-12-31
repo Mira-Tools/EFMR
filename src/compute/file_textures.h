@@ -195,6 +195,13 @@ public:
             return rank(*a->second.resident)>rank(*b->second.resident);
         });
     }
+    // What the last budget sample decided to release under pressure.
+    uint64_t pending() const {
+        if (idle) return 0;
+        uint64_t total=0;
+        for (const auto &it:cold) total+=it->second.resident->texture->allocation;
+        return std::min(total,remaining);
+    }
     void frame(uint64_t time) {
         now=time;
         // Spread driver destruction over multiple frames. A candidate can

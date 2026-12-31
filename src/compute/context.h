@@ -1,5 +1,6 @@
 #pragma once
 #include "kernels.h"
+#include "composed_images.h"
 #include "dispatch_cache.h"
 #include "image_prewarm.h"
 #include "module_cache.h"
@@ -9,6 +10,7 @@
 #include "vulkan/resources/upload_ranges.h"
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <map>
 #include <mutex>
 #include <set>
@@ -22,9 +24,9 @@ namespace ef {
     X(AllocateDescriptorSets) X(UpdateDescriptorSets) X(CreateBuffer) X(GetBufferMemoryRequirements) \
     X(AllocateMemory) X(BindBufferMemory) X(MapMemory) X(UnmapMemory) X(FreeMemory) X(DestroyBuffer) \
     X(CreateBufferView) X(DestroyBufferView) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdDispatch) \
-    X(CmdPipelineBarrier) X(QueueSubmit) X(CreateFence) X(WaitForFences) X(ResetFences) X(DestroyFence) \
+    X(CmdPipelineBarrier) X(QueueSubmit) X(CreateFence) X(WaitForFences) X(GetFenceStatus) X(ResetFences) X(DestroyFence) \
     X(CreateImage) X(GetImageMemoryRequirements) X(BindImageMemory) X(CreateImageView) X(DestroyImage) \
-    X(DestroyImageView) X(CmdCopyBufferToImage) X(CmdClearColorImage) X(CmdCopyImage) X(CmdCopyBuffer) X(CreateSampler) X(DestroySampler)
+    X(DestroyImageView) X(CmdCopyBufferToImage) X(CmdCopyImageToBuffer) X(CmdClearColorImage) X(CmdCopyImage) X(CmdCopyBuffer) X(CreateSampler) X(DestroySampler)
 
 struct Kernels::Impl {
 #define FIELD(fn) PFN_vk##fn fn{};
@@ -49,6 +51,7 @@ struct Kernels::Impl {
     VkDevice d{};
     VkPhysicalDeviceMemoryProperties properties{};
     VkQueue queue{};
+    u32 family{};
     VkCommandPool pool{};
     VkCommandBuffer cmd{};
     VkFence fence{};
@@ -72,6 +75,19 @@ struct Kernels::Impl {
     } local;
     uint64_t frameMs{};
     bool allowLocal=true;
+    // One composed image on its way to system memory: first the worker
+    // allocates the storage, then the private queue copies the pixels.
+    struct Parking {
+        std::weak_ptr<Texture> image;
+        std::shared_ptr<Texture> lease;
+        std::future<Texture::Parked> storage;
+        Texture::Parked target;
+        uint64_t sampledMs{};
+        VkCommandPool pool{};
+        VkCommandBuffer cmd{};
+        VkFence fence{};
+    } parking;
+    ComposedImages composed;
     struct StaticInput {
         VkBuffer buffer{};
         VkDeviceMemory memory{};
@@ -133,6 +149,13 @@ struct Kernels::Impl {
     void cancel_prewarm();
     void warm(std::vector<std::filesystem::path> files);
     std::shared_ptr<Texture> ensure_image(std::shared_ptr<Data> data,bool write,u32 limit=0,DecodedImage *decoded=nullptr);
+    bool create_image(Texture &t,bool writable);
+    Texture::Parked park_storage(VkDeviceSize bytes) const;
+    void drop(Texture::Parked &storage);
+    bool copy_out(const Texture &t,VkBuffer target);
+    void advance_parking();
+    void stop_parking();
+    bool restore(Texture &t);
     bool image_binding(const Register &r,Compute &cs,VkDescriptorImageInfo &image,DecodedImage *decoded);
     bool dispatch(const std::filesystem::path &path,Compute &cs);
     bool begin();

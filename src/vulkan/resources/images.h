@@ -2,6 +2,7 @@
 #include "efmi/image_file.h"
 #include "efmi/text_layout.h"
 #include <vulkan/vulkan.h>
+#include <memory>
 
 namespace ef {
 struct ImagePixels {
@@ -27,6 +28,19 @@ struct Texture {
     PFN_vkCreateImageView createView{};
     PFN_vkDestroyImageView destroyView{};
     PFN_vkFreeMemory freeMemory{};
+    // A composed image can leave the graphics card while nothing draws it.
+    // Script data and its snapshots share this object, so its pixels move
+    // without touching any of them. Recorded commands hold a lease instead,
+    // which tells their use of the image apart from script ownership.
+    struct Parked {VkBuffer buffer{};VkDeviceMemory memory{};uint64_t bytes{};} parked;
+    PFN_vkDestroyBuffer destroyBuffer{};
+    bool composed{};
+    std::weak_ptr<void> leases;
+    static std::shared_ptr<Texture> lease(const std::shared_ptr<Texture> &t);
+    bool leased() const {return !leases.expired();}
+    bool resident() const {return image!=VK_NULL_HANDLE;}
+    void release_image();
+    void release_parked();
     ~Texture();
     bool compatible(bool uintImage=false,bool sintImage=false) const;
     VkImageView sampled(uint16_t requested);

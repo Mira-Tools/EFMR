@@ -1,6 +1,7 @@
 #include "images.h"
 #include <algorithm>
 #include <bit>
+#include <utility>
 
 namespace ef {
 struct PixelType { u32 dxgi; VkFormat format; u32 bytes; bool block; };
@@ -46,11 +47,29 @@ bool Texture::compatible(bool uintImage,bool sintImage) const {
     return uintImage==u && sintImage==s;
 }
 Texture::~Texture() {
-    if (base) destroyView(device,base,nullptr);
-    if (alternate) destroyView(device,alternate,nullptr);
-    if (view) destroyView(device,view,nullptr);
-    if (image) destroy(device,image,nullptr);
-    if (memory) freeMemory(device,memory,nullptr);
+    release_image();
+    release_parked();
+}
+void Texture::release_image() {
+    for (auto *item:{&base,&alternate,&view}) if (*item) destroyView(device,std::exchange(*item,{}),nullptr);
+    if (image) destroy(device,std::exchange(image,{}),nullptr);
+    if (memory) freeMemory(device,std::exchange(memory,{}),nullptr);
+}
+void Texture::release_parked() {
+    if (parked.buffer) destroyBuffer(device,parked.buffer,nullptr);
+    if (parked.memory) freeMemory(device,parked.memory,nullptr);
+    parked={};
+}
+std::shared_ptr<Texture> Texture::lease(const std::shared_ptr<Texture> &t) {
+    if (!t || !t->composed) return t;
+    auto owner=t->leases.lock();
+    if (!owner) {
+        // The lease owns the texture too. A script can drop its data while
+        // the commands that sample it are still running.
+        owner=std::make_shared<std::shared_ptr<Texture>>(t);
+        t->leases=owner;
+    }
+    return {std::move(owner),t.get()};
 }
 
 VkFormat paired_format(VkFormat format) {

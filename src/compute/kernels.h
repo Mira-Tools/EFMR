@@ -30,6 +30,9 @@ struct ComputeStats {
     uint64_t precompiled{},backgroundNs{},firstUseNs{},reloadHits{},moduleHits{};
     uint64_t fileBytes{},peakFileBytes{},fileShares{},evictedFiles{},evictedBytes{};
     uint64_t reusedImages{},changedImages{};
+    // Resident and parked totals are current, the counters cover the interval.
+    uint64_t composedBytes{},composedImages{},parkedBytes{},parkedImages{};
+    uint64_t parks{},restores{},restoreNs{},longestRestoreNs{};
     double sampledGpuNs{};
     uint64_t warmImages{},warmWaitNs{},transparentClears{},localSingles{},localSingleBytes{},localCapacity{};
 };

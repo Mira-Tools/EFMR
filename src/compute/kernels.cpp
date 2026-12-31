@@ -1,6 +1,7 @@
 #include "context.h"
 #include <utility>
 #include <algorithm>
+#include <windows.h>
 
 namespace ef {
 // Ask the game device for one unused queue so render passes never have to
@@ -72,6 +73,7 @@ void Kernels::Impl::clear_cache(bool reloading) {
 Kernels::Impl::~Impl() {
     if (!d) return;
     cancel_prewarm();
+    stop_parking();
     if (sampler) DestroySampler(d,sampler,nullptr);
     blank={};blankUint={};blankSint={};discard={};
     if (pool) DestroyCommandPool(d,pool,nullptr);
@@ -95,6 +97,16 @@ void Kernels::Impl::setup_timestamps(PFN_vkGetDeviceProcAddr get,const ComputeQu
     nsPerTick=info.timestampPeriod;
 }
 
+// System memory that idle images may take. Leave enough physical memory and
+// commit for the game itself and for whatever else is running.
+static uint64_t spare_memory() {
+    constexpr uint64_t GiB=1ull<<30;
+    MEMORYSTATUSEX status{sizeof(status)};
+    if (!GlobalMemoryStatusEx(&status)) return 0;
+    const auto over=[](uint64_t available,uint64_t keep){return available>keep?available-keep:0;};
+    return std::min(over(status.ullAvailPhys,4*GiB),over(status.ullAvailPageFile,2*GiB));
+}
+
 Kernels::Kernels()=default;
 Kernels::~Kernels()=default;
 void Kernels::stop() {context.reset();}
@@ -114,11 +126,13 @@ void Kernels::advance_images(uint64_t ms) {
     if (!context) return;
     context->frameMs=ms;
     context->files.frame(ms);
+    context->advance_parking();
 }
 void Kernels::image_budget(uint64_t usage,uint64_t budget,uint64_t capacity) {
     if (!context) return;
     context->imageHints.expire();
     context->files.budget(usage,budget,capacity);
+    context->composed.budget(context->frameMs,usage,budget,context->files.pending(),spare_memory());
     context->allowLocal=!budget || (usage<budget && budget-usage>std::min<uint64_t>(budget/10,1ull<<30));
     // Infrequent wardrobe changes can leave tens of MiB unused for
     // minutes. Keep the buffer for a burst and drop it on pressure or idle.
@@ -140,6 +154,16 @@ ComputeStats Kernels::take_stats() {
     result.changedImages=std::exchange(files.invalidated,0ull);
     result.evictedFiles=std::exchange(files.evicted,0ull);
     result.evictedBytes=std::exchange(files.freed,0ull);
+    auto &composed=context->composed;
+    const auto images=composed.totals();
+    result.composedBytes=images.bytes;
+    result.composedImages=images.images;
+    result.parkedBytes=images.parkedBytes;
+    result.parkedImages=images.parked;
+    result.parks=std::exchange(composed.parks,0ull);
+    result.restores=std::exchange(composed.restores,0ull);
+    result.restoreNs=std::exchange(composed.restoreNs,0ull);
+    result.longestRestoreNs=std::exchange(composed.longestRestoreNs,0ull);
     result.precompiled=context->precompiled.exchange(0);
     result.moduleHits=context->modules.take_hits();
     result.reloadHits=context->reloadHits.exchange(0);
@@ -155,7 +179,7 @@ void Kernels::start(VkDevice device,const VkPhysicalDeviceMemoryProperties &memo
 #define GET(fn) p->fn=reinterpret_cast<PFN_vk##fn>(get(device,"vk" #fn)); if (!p->fn) return;
     EF_COMPUTE_API(GET)
 #undef GET
-    p->d=device;p->properties=memory;p->log=&log;p->families=queue.families;
+    p->d=device;p->properties=memory;p->log=&log;p->families=queue.families;p->family=queue.family;
     p->GetDeviceQueue(device,queue.family,queue.index,&p->queue);
     VkCommandPoolCreateInfo ci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     ci.queueFamilyIndex=queue.family;

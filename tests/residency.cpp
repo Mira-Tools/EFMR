@@ -1,3 +1,4 @@
+#include "compute/composed_images.h"
 #include "compute/file_textures.h"
 #include "compute/image_prewarm.h"
 #include "vulkan/draw/file_meshes.h"
@@ -17,6 +18,86 @@ std::shared_ptr<Texture> image() {
     t->format=VK_FORMAT_R8G8B8A8_UNORM;
     t->allocation=64*MiB;
     return t;
+}
+
+// Handles only have to be distinguishable from null here.
+std::shared_ptr<Texture> composed(uint64_t used) {
+    auto t=image();
+    t->composed=true;
+    t->lastSampleMs=used;
+    t->image=reinterpret_cast<VkImage>(uintptr_t(1));
+    t->destroy=[](VkDevice,VkImage,const VkAllocationCallbacks *){};
+    return t;
+}
+void park(Texture &t) {
+    t.release_image();
+    t.parked.bytes=t.allocation;
+}
+
+int composed_images() {
+    constexpr uint64_t limit=8192*MiB,target=limit-limit/10,room=4096*MiB;
+    ComposedImages images;
+    std::vector<std::shared_ptr<Texture>> all;
+    for (uint64_t used:{5000,1000,190000,3000}) images.add(all.emplace_back(composed(used)));
+    auto take=[&](uint64_t now) {
+        auto t=images.next(now);
+        if (t) park(*t);
+        return t;
+    };
+    const uint64_t now=200000;
+    // An empty card keeps everything, however old.
+    images.budget(now,limit/2,limit,0,room);
+    CHECK(!images.next(now));
+    // Without pressure only long unused images leave, the oldest first.
+    images.budget(now,limit/2+1,limit,0,room);
+    CHECK(take(now)==all[1] && take(now)==all[3] && take(now)==all[0] && !take(now));
+    auto totals=images.totals();
+    CHECK(totals.images==1 && totals.bytes==64*MiB && totals.parked==3 && totals.parkedBytes==192*MiB);
+
+    // A shortage reaches more recent images, but moves no more than needed.
+    // File images that are already due for release count towards it.
+    all.clear();
+    for (uint64_t used:{120000,130000,139000,141000}) images.add(all.emplace_back(composed(used)));
+    images.budget(now,target+65*MiB,limit,65*MiB,room);
+    CHECK(!images.next(now));
+    images.budget(now,target+65*MiB,limit,0,room);
+    CHECK(take(now)==all[0] && take(now)==all[1] && !take(now));
+    images.budget(now,target+1024*MiB,limit,0,room);
+    CHECK(take(now)==all[2] && !take(now) && all[3]->resident());
+
+    // Neither a running command nor a later use may lose its image.
+    all.clear();
+    for (uint64_t used:{1000,2000,3000}) images.add(all.emplace_back(composed(used)));
+    auto lease=Texture::lease(all[0]);
+    CHECK(lease==all[0] && all[0]->leased() && Texture::lease(lease)==lease);
+    images.budget(now,limit,limit,0,room);
+    all[1]->lastSampleMs=now;
+    CHECK(take(now)==all[2] && !take(now));
+    // The lease alone keeps the texture alive and then releases it.
+    std::weak_ptr<Texture> dropped=all[0];
+    all[0].reset();
+    CHECK(!dropped.expired());
+    lease.reset();
+    CHECK(dropped.expired());
+    // Ordinary images have no separate lease and keep their owner count.
+    auto plain=image();
+    CHECK(Texture::lease(plain)==plain && !plain->leased());
+
+    // System memory runs out before the shortage ends.
+    all.clear();
+    for (uint64_t used:{1000,2000,3000}) images.add(all.emplace_back(composed(used)));
+    images.budget(now,limit,limit,0,130*MiB);
+    CHECK(take(now)==all[0] && take(now)==all[1] && !take(now));
+    images.budget(now,limit,limit,0,0);
+    CHECK(!images.next(now));
+    images.budget(now,limit,limit,0,room);
+    images.postpone();
+    CHECK(!images.next(now));
+    all.clear();
+    images.budget(now,limit,limit,0,room);
+    totals=images.totals();
+    CHECK(!totals.images && !totals.parked && !images.next(now));
+    return 0;
 }
 
 int reload_meshes() {
@@ -488,6 +569,7 @@ int main() {
     CHECK(!pressure_images());
     CHECK(!prewarm_images());
     CHECK(!idle_images());
+    CHECK(!composed_images());
     CHECK(!reload_images());
     CHECK(!reload_meshes());
     CHECK(!shared_meshes());
@@ -507,11 +589,13 @@ int main() {
     };
     vk::api.GetPhysicalDeviceMemoryProperties2=[](VkPhysicalDevice,VkPhysicalDeviceMemoryProperties2 *p) {
         p->memoryProperties.memoryHeapCount=3;
+        for (u32 i:{1,2}) p->memoryProperties.memoryHeaps[i].flags=VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
         auto *stats=static_cast<VkPhysicalDeviceMemoryBudgetPropertiesEXT *>(p->pNext);
         stats->heapBudget[2]=7300*MiB;stats->heapUsage[2]=7100*MiB;
+        stats->heapUsage[0]=900*MiB;stats->heapUsage[1]=100*MiB;
     };
     budget.start(gpu,props,VK_API_VERSION_1_2);
     CHECK(budget.due(12) && !budget.due(1011) && budget.due(1012));
     budget.sample();
-    CHECK(budget.usage==7100*MiB && budget.limit==7300*MiB && budget.peak==budget.usage);
+    CHECK(budget.usage==7100*MiB && budget.limit==7300*MiB && budget.peak==budget.usage && budget.shared==900*MiB);
 }

@@ -320,7 +320,12 @@ void log_frame() {
            <<" fileImages="<<compute.fileBytes/MiB<<" peakFileImages="<<compute.peakFileBytes/MiB
            <<" sharedFiles="<<compute.fileShares<<" evictedFiles="<<compute.evictedFiles
            <<" released="<<compute.evictedBytes/MiB
-           <<" reusedImages="<<compute.reusedImages<<" changedImages="<<compute.changedImages<<'\n';
+           <<" reusedImages="<<compute.reusedImages<<" changedImages="<<compute.changedImages
+           <<" sharedUsage="<<rt->budget.shared/MiB
+           <<" composed="<<compute.composedBytes/MiB<<" composedImages="<<compute.composedImages
+           <<" parked="<<compute.parkedBytes/MiB<<" parkedImages="<<compute.parkedImages
+           <<" parks="<<compute.parks<<" restores="<<compute.restores
+           <<" restoreMs="<<compute.restoreNs/1e6<<" longestRestoreMs="<<compute.longestRestoreNs/1e6<<'\n';
     const auto perFrame=1.0/std::max(1u,frames);
     if (compute.compiled || compute.shared || compute.precompiled || compute.reloadHits || compute.decoded ||
         compute.transparentClears || compute.warmImages || rt->metrics.graphicsSetup.ns) {

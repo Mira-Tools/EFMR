@@ -43,5 +43,8 @@ void MemoryBudget::sample() {
     usage=budget.heapUsage[local];
     limit=budget.heapBudget[local];
     peak=std::max(peak,usage);
+    shared=0;
+    for (uint32_t i=0;i<properties.memoryProperties.memoryHeapCount;++i)
+        if (!(properties.memoryProperties.memoryHeaps[i].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)) shared+=budget.heapUsage[i];
 }
 } // namespace ef::vk
