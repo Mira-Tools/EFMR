@@ -59,86 +59,102 @@ bool body_bone(std::string_view name) {
 constexpr size_t maxTransforms=4096;
 }
 
-void Engine::bind(Binder &b) {
+void Engine::bind(engine::Binder &b) {
     const auto game=b.type("Beyond.Gameplay","GameInstance"),gamePlayer=b.type("Beyond.Gameplay","GamePlayer");
     const auto controller=b.type("Beyond.Gameplay.Core","PlayerController"),squadClass=b.type("Beyond.Gameplay.Core","SquadManager");
-    const auto entity=b.type("Beyond.Gameplay.Core","Entity"),mover=b.type("Beyond.Gameplay.Core","MovementComponent");
+    const auto entity=b.type("Beyond.Gameplay.Core","Entity");
     const auto animated=b.type("Beyond.Gameplay.View","ComplexAnimatorComponent");
     const auto component=b.type("UnityEngine","Component"),objects=b.type("UnityEngine","GameObject");
     const auto unity=b.type("UnityEngine","Object"),transforms=b.type("UnityEngine","Transform");
     const auto skin=b.type("UnityEngine","SkinnedMeshRenderer"),mesh=b.type("UnityEngine","Mesh");
     const auto renderer=b.type("UnityEngine","Renderer");
-    b.need(player,game,"GameInstance","get_player",Class,{},true);
-    b.need(mainCharacter,controller,"PlayerController","GetMainCharacter",Class,{},true);
-    b.need(squadLoading,squadClass,"SquadManager","get_isSquadLoading",Boolean,{});
-    b.need(slotCount,squadClass,"SquadManager","get_slotCount",Int32,{});
-    b.need(member,squadClass,"SquadManager","GetMemberBySlot",Class,{integer});
-    squad=b.offset(gamePlayer,"GamePlayer","squadManager",b.missing);
-    b.need(released,entity,"Entity","get_markReleased",Boolean,{});
-    b.need(animation,entity,"Entity","get_animatorCom",Class,{});
-    b.want(movement,entity,"Entity","get_movementComponent",Class,{});
-    b.want(moving,mover,"MovementComponent","get_isMoving",Boolean,{});
-    b.want(inAir,mover,"MovementComponent","get_isInAir",Boolean,{});
-    b.want(climbing,mover,"MovementComponent","get_isClimbing",Boolean,{});
-    animatorAt=b.offset(animated,"ComplexAnimatorComponent","m_animator",b.missing);
-    b.need(transform,component,"Component","get_transform",Class,{});
-    b.need(gameObject,component,"Component","get_gameObject",Class,{});
-    b.need(active,objects,"GameObject","get_activeInHierarchy",Boolean,{});
-    b.need(componentIn,objects,"GameObject","GetComponentInChildren",Class,{{Class},{Boolean}});
-    b.need(componentsIn,objects,"GameObject","GetComponentsInChildren",29,{{Class},{Boolean}});
-    b.need(name,unity,"Object","get_name",String,{});
-    b.need(childCount,transforms,"Transform","get_childCount",Int32,{});
-    b.need(child,transforms,"Transform","GetChild",Class,{integer});
-    b.need(getPose,transforms,"Transform","GetPositionAndRotation",Void,{{ValueType},{ValueType}});
-    b.need(getLocal,transforms,"Transform","GetLocalPositionAndRotation",Void,{{ValueType},{ValueType}});
-    b.need(setLocal,transforms,"Transform","SetLocalPositionAndRotation",Void,{{ValueType},{ValueType}});
-    b.need(scale,transforms,"Transform","get_lossyScale_Injected",Void,{{ValueType}});
-    b.need(smrBones,skin,"SkinnedMeshRenderer","get_bones",29,{});
-    b.need(sharedMesh,skin,"SkinnedMeshRenderer","get_sharedMesh",Class,{});
-    b.need(bindposes,mesh,"Mesh","get_bindposes",29,{});
-    b.want(getBounds,renderer,"Renderer","get_localBounds_Injected",Void,{{ValueType}});
-    b.want(setBounds,renderer,"Renderer","set_localBounds_Injected",Void,{{ValueType}});
-    // Without the solver class the character has no foot placement to stop.
-    solverType=b.type_object(b.type("RootMotion.FinalIK","BipedIK"));
-    skinType=b.type_object(skin);
-    if (!skinType) Binder::add(b.missing,"SkinnedMeshRenderer type object");
+    Object mover{},solver{};
+    {
+        // Without the solver class nothing places the feet of a character.
+        const engine::Binder::Part part(b);
+        mover=b.type("Beyond.Gameplay.Core","MovementComponent");
+        solver=b.type("RootMotion.FinalIK","BipedIK");
+    }
+    b.call(player,game,"get_player",Class,{},true);
+    b.call(mainCharacter,controller,"GetMainCharacter",Class,{},true);
+    b.call(squadLoading,squadClass,"get_isSquadLoading",Boolean,{});
+    b.call(slotCount,squadClass,"get_slotCount",Int32,{});
+    b.call(member,squadClass,"GetMemberBySlot",Class,{integer});
+    squad=b.offset(gamePlayer,"squadManager");
+    b.call(released,entity,"get_markReleased",Boolean,{});
+    b.call(animation,entity,"get_animatorCom",Class,{});
+    b.want(movement,entity,"get_movementComponent",Class,{});
+    b.want(moving,mover,"get_isMoving",Boolean,{});
+    b.want(inAir,mover,"get_isInAir",Boolean,{});
+    b.want(climbing,mover,"get_isClimbing",Boolean,{});
+    animatorAt=b.offset(animated,"m_animator");
+    b.call(transform,component,"get_transform",Class,{});
+    b.call(gameObject,component,"get_gameObject",Class,{});
+    b.call(active,objects,"get_activeInHierarchy",Boolean,{});
+    b.call(componentIn,objects,"GetComponentInChildren",Class,{{Class},{Boolean}});
+    b.call(componentsIn,objects,"GetComponentsInChildren",29,{{Class},{Boolean}});
+    b.call(name,unity,"get_name",String,{});
+    b.call(childCount,transforms,"get_childCount",Int32,{});
+    b.call(child,transforms,"GetChild",Class,{integer});
+    b.call(getPose,transforms,"GetPositionAndRotation",Void,{{ValueType},{ValueType}});
+    b.call(getLocal,transforms,"GetLocalPositionAndRotation",Void,{{ValueType},{ValueType}});
+    b.call(setLocal,transforms,"SetLocalPositionAndRotation",Void,{{ValueType},{ValueType}});
+    b.call(scale,transforms,"get_lossyScale_Injected",Void,{{ValueType}});
+    b.call(smrBones,skin,"get_bones",29,{});
+    b.call(sharedMesh,skin,"get_sharedMesh",Class,{});
+    b.call(bindposes,mesh,"get_bindposes",29,{});
+    b.want(getBounds,renderer,"get_localBounds_Injected",Void,{{ValueType}});
+    b.want(setBounds,renderer,"set_localBounds_Injected",Void,{{ValueType}});
+    Object (*class_type)(Object){};
+    Object (*type_object)(Object){};
+    Weak (*keep)(Object,bool){};
+    if (!b.exported(class_type,"il2cpp_class_get_type") || !b.exported(type_object,"il2cpp_type_get_object") ||
+        !b.exported(keep,"il2cpp_gchandle_new")) return;
+    // The type objects serve for the rest of the process.
+    const auto type=[&](Object klass) -> Object {
+        const auto object=klass?type_object(class_type(klass)):nullptr;
+        if (object) keep(object,false);
+        return object;
+    };
+    solverType=type(solver);
+    skinType=type(skin);
 }
-std::string Engine::text(const Binder &b,Object string) const {
+std::string Engine::text(const engine::Live &live,Object string) const {
     if (!string) return {};
-    const int length=b.api.string_length(string);
-    const auto chars=b.api.string_chars(string);
+    const int length=live.api.string_length(string);
+    const auto chars=live.api.string_chars(string);
     std::string out;
     // Bone names are ASCII. Anything else cannot match one.
     for (int i=0;i<length;++i) out+=chars[i]<0x80?char(chars[i]):'?';
     return out;
 }
-bool Engine::members(const Binder &,std::array<Object,4> &out) const {
+bool Engine::members(const engine::Live &,std::array<Object,4> &out) const {
     out={};
     const auto owner=player();
-    const auto manager=owner?Binder::field(owner,squad):nullptr;
+    const auto manager=owner?engine::field(owner,squad):nullptr;
     if (!manager || squadLoading(manager)) return false;
     const auto count=std::min(slotCount(manager),int32_t(out.size()));
     for (int32_t i=0;i<count;++i) out[size_t(i)]=member(manager,i);
     return true;
 }
-bool Engine::capture(const Binder &b,Object entity,Rig &out,std::string &problem) const {
+bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string &problem) const {
     const auto refuse=[&](const char *why) {
         problem=why;
-        release(b,out);
+        release(live,out);
         return false;
     };
-    release(b,out);
+    release(live,out);
     if (!entity || released(entity)) return refuse("no character");
     out.entity=entity;
     out.animation=animation(entity);
-    out.animator=out.animation?Binder::field(out.animation,animatorAt):nullptr;
-    if (!b.alive(out.animator)) return refuse("no animator");
+    out.animator=out.animation?engine::field(out.animation,animatorAt):nullptr;
+    if (!live.alive(out.animator)) return refuse("no animator");
     out.root=transform(out.animator);
     const auto object=gameObject(out.animator);
     if (!object || !active(object)) return refuse("character hidden");
     out.solver=solverType?componentIn(object,solverType,false):nullptr;
     out.movement=movement?movement(entity):nullptr;
-    const auto keep=[&](Object o) {if (o) out.handles.push_back(b.gchandle_new(o,false));};
+    const auto keep=[&](Object o) {if (o) out.handles.push_back(live.keep(o,false));};
     for (const auto o:{out.entity,out.animation,out.animator,out.root,out.solver,out.movement}) keep(o);
 
     struct Node {Object transform{};int parent=-1;std::string name;bool used{};};
@@ -148,7 +164,7 @@ bool Engine::capture(const Binder &b,Object entity,Rig &out,std::string &problem
         const int children=childCount(parent);
         for (int c=0;c<children && nodes.size()<maxTransforms;++c) {
             const auto t=child(parent,c);
-            nodes.push_back({t,int(i),text(b,name(t))});
+            nodes.push_back({t,int(i),text(live,name(t))});
         }
     }
     for (size_t i=1;i<nodes.size();++i) if (body_bone(nodes[i].name))
@@ -172,9 +188,9 @@ bool Engine::capture(const Binder &b,Object entity,Rig &out,std::string &problem
     const auto skins=componentsIn(object,skinType,true);
     struct Source {size_t bones;Object skin;};
     std::vector<Source> order;
-    for (size_t i=0;i<Array::size(skins);++i) {
-        const auto s=Array::data<Object>(skins)[i];
-        order.push_back({Array::size(smrBones(s)),s});
+    for (size_t i=0;i<engine::length(skins);++i) {
+        const auto s=engine::elements<Object>(skins)[i];
+        order.push_back({engine::length(smrBones(s)),s});
         if (getBounds && setBounds) {
             out.renderers.push_back({s});
             keep(s);
@@ -185,17 +201,17 @@ bool Engine::capture(const Binder &b,Object entity,Rig &out,std::string &problem
     for (const auto &source:order) {
         const auto mesh=sharedMesh(source.skin);
         const auto bones=smrBones(source.skin),matrices=mesh?bindposes(mesh):nullptr;
-        const auto count=Array::size(bones);
-        if (!count || Array::size(matrices)!=count) continue;
+        const auto count=engine::length(bones);
+        if (!count || engine::length(matrices)!=count) continue;
         const auto node=pose(transform(source.skin));
         const auto back=inverse(base.rotation);
         const auto at=rotate(back,node.position-base.position)*(1/world[0]);
         const auto turn=back*node.rotation;
         for (size_t i=0;i<count;++i) {
-            const auto t=Array::data<Object>(bones)[i];
+            const auto t=engine::elements<Object>(bones)[i];
             const auto it=std::find(out.bones.begin(),out.bones.end(),t);
             if (it==out.bones.end() || bound[size_t(it-out.bones.begin())]) continue;
-            const auto stand=stood(Array::data<Matrix>(matrices)[i]);
+            const auto stand=stood(engine::elements<Matrix>(matrices)[i]);
             if (!stand) continue;
             const auto n=size_t(it-out.bones.begin());
             out.bind[n].position=at+rotate(turn,stand->position);
@@ -213,23 +229,23 @@ bool Engine::capture(const Binder &b,Object entity,Rig &out,std::string &problem
     }
     return true;
 }
-void Engine::release(const Binder &b,Rig &rig) const {
-    for (const auto h:rig.handles) if (h) b.api.gchandle_free(h);
+void Engine::release(const engine::Live &live,Rig &rig) const {
+    for (const auto h:rig.handles) if (h) live.api.gchandle_free(h);
     rig={};
 }
-bool Engine::exists(const Binder &b,const Rig &rig) const {
-    return rig.entity && !released(rig.entity) && b.alive(rig.animator) && b.alive(rig.root) &&
-           Binder::field(rig.animation,animatorAt)==rig.animator;
+bool Engine::exists(const engine::Live &live,const Rig &rig) const {
+    return rig.entity && !released(rig.entity) && live.alive(rig.animator) && live.alive(rig.root) &&
+           engine::field(rig.animation,animatorAt)==rig.animator;
 }
 bool Engine::walking(const Rig &rig) const {
     if (!rig.movement) return false;
-    const auto asks=[&](const Method<bool(Object)> &m) {return m && m(rig.movement);};
+    const auto asks=[&](const engine::Call<bool(Object)> &m) {return m && m(rig.movement);};
     return asks(moving) || asks(inAir) || asks(climbing);
 }
-void Engine::grow(const Binder &b,Rig &rig,bool grown) const {
+void Engine::grow(const engine::Live &live,Rig &rig,bool grown) const {
     if (!getBounds || !setBounds) return;
     for (auto &r:rig.renderers) {
-        if (r.grown==grown || !b.alive(r.object)) continue;
+        if (r.grown==grown || !live.alive(r.object)) continue;
         std::array<float,6> now{};
         getBounds(r.object,now.data());
         if (grown) {

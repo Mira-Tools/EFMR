@@ -188,7 +188,7 @@ add_library(efruntime STATIC
   src/game/lod_lock.cpp src/game/lod_lock.h
   src/game/actor_lod.cpp src/game/actor_lod.h src/game/actor_lod_state.h
   src/game/camera.cpp src/game/camera.h
-  src/game/bind.cpp src/game/bind.h src/game/game_state.cpp src/game/game_state.h
+  src/game/game_state.cpp src/game/game_state.h
   src/game/actor_rig.cpp src/game/actor_rig.h src/game/dance.cpp src/game/dance.h
   src/game/close_view.h src/game/close_view_runtime.cpp src/game/close_view_runtime.h
   src/game/squad_fx.cpp src/game/squad_fx.h

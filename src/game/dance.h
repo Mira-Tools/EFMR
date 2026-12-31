@@ -17,7 +17,7 @@ struct Settings;
 // configure, on_frame, report and the requests run on the render thread.
 // The hooks and all writes run on the game's main thread.
 void configure(const std::filesystem::path &base,const Scripts &scripts,std::ostream &log);
-void on_frame(std::ostream &log);
+void on_frame();
 void report(std::ostream &log);
 // Render thread only. The key codes after claims.
 const Settings &published_settings();

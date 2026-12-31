@@ -59,7 +59,7 @@ static void present_scripts() {
         lod::on_frame();
         camera::on_frame();
         squad::on_frame();
-        dance::on_frame(rt->log);
+        dance::on_frame();
         nodes::on_frame();
         ink::on_frame();
     }

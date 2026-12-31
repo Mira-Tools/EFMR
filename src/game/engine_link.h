@@ -1,5 +1,6 @@
 #pragma once
 #include "il2cpp.h"
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -27,6 +28,17 @@ struct Binder {
     HMODULE game;
     // Receives "Class.Member" for each requirement that is not met.
     std::string *missing;
+    // Receives what only one part of a module lacks, through want or while
+    // a Part exists.
+    std::string *optional{};
+    struct Part {
+        Binder &b;
+        std::string *needed;
+        explicit Part(Binder &binder):b(binder),needed(binder.missing) {if (b.optional) b.missing=b.optional;}
+        ~Part() {b.missing=needed;}
+        Part(const Part &)=delete;
+        Part &operator=(const Part &)=delete;
+    };
     Object *assemblies{};
     size_t count{};
 
@@ -49,6 +61,17 @@ struct Binder {
         if (!out.fn) lack(std::string(name)+(out.info?" entry":""));
         return out.fn!=nullptr;
     }
+    template<class F> bool want(Call<F> &out,Object klass,const char *name,int result,
+                                std::initializer_list<il2cpp::Param> params,bool isStatic=false) {
+        const Part part(*this);
+        return call(out,klass,name,result,params,isStatic);
+    }
+    // A static field, read with Live::read_static.
+    Object statics(Object klass,const char *name) {
+        const auto field=klass?fields.class_get_field_from_name(klass,name):nullptr;
+        if (klass && !field) lack(name);
+        return field;
+    }
     size_t offset(Object klass,const char *name) {
         const auto field=klass?fields.class_get_field_from_name(klass,name):nullptr;
         if (field) return fields.field_get_offset(field);
@@ -67,6 +90,36 @@ inline Object field(Object o,size_t offset) {
     if (o) std::memcpy(&value,static_cast<char *>(o)+offset,sizeof(value));
     return value;
 }
+
+// Il2CppArray of references or structs: the length, then the elements.
+inline size_t length(Object array) {
+    size_t n{};
+    if (array) std::memcpy(&n,static_cast<char *>(array)+0x18,sizeof(n));
+    return n;
+}
+template<class T> const T *elements(Object array) {
+    return reinterpret_cast<const T *>(static_cast<char *>(array)+0x20);
+}
+
+// What a module needs to hold on to live objects.
+struct Live {
+    uid::UnityApi api;
+    il2cpp::Fields fields;
+    // A strong handle for any thread that is attached to the domain.
+    Weak (*keep)(Object,bool){};
+    // Object.m_CachedPtr, null once Unity destroyed the native side.
+    size_t cachedPtr=SIZE_MAX;
+    void bind(Binder &b) {
+        b.exported(keep,"il2cpp_gchandle_new");
+        cachedPtr=b.offset(b.type("UnityEngine","Object"),"m_CachedPtr");
+    }
+    bool alive(Object o) const {return o && field(o,cachedPtr)!=nullptr;}
+    Object read_static(Object slot) const {
+        Object value{};
+        if (slot) fields.field_static_get_value(slot,&value);
+        return value;
+    }
+};
 
 // Connects once something is wanted, a few seconds into the game, and
 // retries with backoff until the managed code is there.

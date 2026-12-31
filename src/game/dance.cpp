@@ -23,9 +23,9 @@
 namespace ef::dance {
 namespace {
 using namespace il2cpp;
+using engine::Binder;
+using engine::Call;
 using motion::Transform;
-enum class State { Idle, Pending, Connecting, Unavailable, Ready };
-constexpr const char *labels[]={"off","waiting for Unity","starting","unavailable","active"};
 // Metres per MMD unit, and the height of the head bone of the model most
 // motions are made on. Camera work is measured against it.
 constexpr float unit=.08f,headUnits=15.255f;
@@ -56,22 +56,23 @@ struct Order {
 };
 
 struct Module {
-    Binder b;
+    engine::Live game;
+    engine::Link link;
     actor::Engine actors;
     state::Reader scenes;
-    Method<int32_t()> frameCount;
-    Method<bool(Object)> idling;
-    Method<void(Object,bool)> stopIdling;
-    Method<Object(Object)> musicSystem;
-    Method<void(Object,Object)> mute,unmute;
-    Object audioManager{},tickInfo{},solverInfo{},clothInfo{},idleInfo{};
+    Call<int32_t()> frameCount;
+    Call<bool(Object)> idling;
+    Call<void(Object,bool)> stopIdling;
+    Call<Object(Object)> musicSystem;
+    Call<void(Object,Object)> mute,unmute;
+    Object audioManager{};
+    // What the module lacks without being unavailable. Written by the
+    // connecting thread before it publishes the state.
+    std::string note;
     // The originals behind the hooks, stored before each is enabled.
     void (*updateSolver)(Object,const void *){};
     void (*clothUpdate)(Object,const void *){};
     void (*playIdle)(Object,Object,const void *){};
-    std::atomic<State> state{State::Idle};
-    std::atomic<DWORD> mainThread{};
-    std::atomic<bool> needed{};
     // Someone dances: the hooks have work.
     std::atomic<bool> live{};
     Probe tick{"CameraManager.TailLateTick"},solver{"BipedIK.UpdateSolver"},cloth{"ClothManager.ClothUpdate"};
@@ -86,6 +87,8 @@ struct Module {
     Order order;
     Status status;
     std::atomic<uint32_t> ticket{},revision{};
+    // A performance was asked for, by a tool or by a key.
+    std::atomic<bool> asked{};
 
     // Main thread only.
     Settings active;
@@ -112,10 +115,9 @@ struct Module {
     // Render thread only.
     std::filesystem::path base;
     Settings chosen;
-    unsigned attempts{};
-    uint64_t nextAttempt{},readyFrames{};
+    uint64_t frames{};
     struct Snapshot {
-        State state=State::Idle;
+        int state{};
         uint64_t starts{},stops{},failures{};
         uint32_t generation{};
         std::string problem;
@@ -124,7 +126,7 @@ struct Module {
 };
 // The loader pins the runtime for the process lifetime: never destroyed.
 Module &mod() {static auto *m=new Module;return *m;}
-bool on_main(const Module &s) {return s.mainThread.load(std::memory_order_relaxed)==GetCurrentThreadId();}
+bool on_main(const Module &s) {return s.link.on_main();}
 float smooth(float t) {return t*t*(3-2*t);}
 
 void publish(Module &s,Status::Phase phase) {
@@ -144,34 +146,34 @@ void problem(Module &s,std::string text) {
 // resumes when the name is taken back from the same object.
 void quiet_game(Module &s,bool quiet) {
     if (!s.mute || !s.unmute || !s.musicSystem) return;
-    const auto held=s.muted?s.b.api.gchandle_get_target(s.muted):nullptr;
-    const auto manager=quiet?s.b.read_static(s.audioManager):nullptr;
+    const auto held=s.muted?s.game.api.gchandle_get_target(s.muted):nullptr;
+    const auto manager=quiet?s.game.read_static(s.audioManager):nullptr;
     const auto system=manager?s.musicSystem(manager):nullptr;
     if (held==system && (held || !s.muted)) return;
-    const auto name=s.b.api.string_new(muteName);
+    const auto name=s.game.api.string_new(muteName);
     if (held) s.unmute(held,name);
-    if (s.muted) s.b.api.gchandle_free(s.muted);
+    if (s.muted) s.game.api.gchandle_free(s.muted);
     s.muted=0;
     if (!system) return;
     s.mute(system,name);
-    s.muted=s.b.gchandle_new(system,false);
+    s.muted=s.game.keep(system,false);
 }
 
 // Hands every bone back where nothing else wrote since. The animator takes
 // over with the next frame.
 void leave(Module &s,Dancer &d) {
-    if (s.actors.exists(s.b,d.rig)) {
+    if (s.actors.exists(s.game,d.rig)) {
         for (size_t i=0;i<d.bones.size();++i) {
             const auto &bone=d.bones[i];
             const auto t=d.rig.bones[size_t(d.placed[i].bone)];
-            if (!bone.valid || !s.b.alive(t)) continue;
+            if (!bone.valid || !s.game.alive(t)) continue;
             const auto now=s.actors.local(t);
             if (camera::same_position(now.position,bone.written.position) && camera::same_rotation(now.rotation,bone.written.rotation))
                 s.actors.place(t,bone.game);
         }
-        s.actors.grow(s.b,d.rig,false);
+        s.actors.grow(s.game,d.rig,false);
     }
-    s.actors.release(s.b,d.rig);
+    s.actors.release(s.game,d.rig);
 }
 void finish(Module &s,const char *why) {
     if (!s.show) return;
@@ -200,7 +202,7 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
     std::string why;
     std::array<Object,4> squad{};
     const auto leader=s.actors.main();
-    if (!leader || !s.actors.members(s.b,squad)) {problem(s,"no character in the world");return false;}
+    if (!leader || !s.actors.members(s.game,squad)) {problem(s,"no character in the world");return false;}
     std::vector<Object> cast{leader};
     // The other parts, or the same solo, go to the rest by slot.
     const bool shared=show->dancers.size()==1 && s.active.squad;
@@ -211,7 +213,7 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
     float head=0;
     for (size_t i=0;i<cast.size();++i) {
         Dancer d;
-        if (!s.actors.capture(s.b,cast[i],d.rig,why)) {
+        if (!s.actors.capture(s.game,cast[i],d.rig,why)) {
             if (!i) {problem(s,why);return false;}
             continue;
         }
@@ -229,17 +231,17 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
             if (!i) for (const auto &bone:d.rig.bind)
                 if (bone.name=="Bip001_Head" || bone.name=="Bip001 Head") head=bone.position.y*d.rig.size;
         } catch (const std::exception &e) {
-            s.actors.release(s.b,d.rig);
+            s.actors.release(s.game,d.rig);
             if (!i) {problem(s,e.what());return false;}
             continue;
         }
         if (show->dancers.empty()) {
             // A camera without a motion still needs its place.
-            s.actors.release(s.b,d.rig);
+            s.actors.release(s.game,d.rig);
             break;
         }
         if (s.idling && s.stopIdling && s.idling(d.rig.animation)) s.stopIdling(d.rig.animation,true);
-        s.actors.grow(s.b,d.rig,true);
+        s.actors.grow(s.game,d.rig,true);
         s.dancers.push_back(std::move(d));
     }
     s.headScale=head>0?std::clamp(head/(headUnits*unit),.5f,2.f):1.f;
@@ -306,13 +308,13 @@ void advance(Module &s) {
     s.frame=frame;
     double dt=std::min(elapsed(s),.25);
     s.running+=dt;
-    const auto now=s.scenes.read(s.b);
+    const auto now=s.scenes.read(s.game);
     if (now.loading || now.video) return finish(s,"loading");
     if (now.cutscene || now.dialog) end(s,"story",.15f);
     if (now.fight && s.active.stopInFight) end(s,"fight",.15f);
     auto &lead=s.dancers[0];
     if (!s.show->dancers.empty()) {
-        const auto there=[&](const Dancer &d) {return s.actors.exists(s.b,d.rig) && s.actors.shown(d.rig);};
+        const auto there=[&](const Dancer &d) {return s.actors.exists(s.game,d.rig) && s.actors.shown(d.rig);};
         if (!there(lead)) return finish(s,"character gone");
         if (s.actors.main()!=lead.rig.entity) end(s,"another character",s.active.fade);
         if (s.active.stopOnMove && s.running>settleSeconds && s.actors.walking(lead.rig)) end(s,"moved",s.active.fade);
@@ -496,78 +498,59 @@ void play_idle(Object self,Object id,const void *method) {
     s.playIdle(self,id,method);
 }
 
-template<class F> bool hook(Module &s,Object info,F detour,F &original,Probe *probe,const char *name) {
-    const auto target=entry(info,s.b.game);
+template<class F> void hook(Binder &b,Object klass,const char *name,std::initializer_list<Param> params,F detour,F &original,Probe *probe) {
+    if (original) return;
+    Call<void(Object)> method; // for the lookup, whatever the parameters are
+    if (!b.want(method,klass,name,Void,params)) return;
+    const auto target=entry(method.info,b.game);
     void *next{};
-    if (!target || MH_CreateHook(target,reinterpret_cast<void *>(detour),&next)!=MH_OK) {
-        Binder::add(s.b.note,std::string(name)+" hook");
-        return false;
+    bool enabled=MH_CreateHook(target,reinterpret_cast<void *>(detour),&next)==MH_OK;
+    if (enabled) {
+        original=reinterpret_cast<F>(next);
+        enabled=MH_EnableHook(target)==MH_OK;
+        if (!enabled) {
+            MH_RemoveHook(target);
+            original=nullptr;
+        }
     }
-    original=reinterpret_cast<F>(next);
-    if (MH_EnableHook(target)!=MH_OK) {
-        MH_RemoveHook(target);
-        original=nullptr;
-        Binder::add(s.b.note,std::string(name)+" hook");
-        return false;
-    }
-    if (probe) probe->hooked.store(true,std::memory_order_release);
-    return true;
+    const Binder::Part part(b);
+    if (!enabled) b.lack(std::string(name)+" hook");
+    else if (probe) probe->hooked.store(true,std::memory_order_release);
 }
-
-State connect(Module &s) {
-    const auto game=GetModuleHandleW(L"GameAssembly.dll");
-    if (!game) return State::Pending;
-    auto &b=s.b;
-    if (!b.open(game)) return State::Unavailable;
-    const auto domain=b.api.domain_get();
-    if (!domain) return State::Pending;
-    const auto thread=b.api.thread_attach(domain);
-    if (!thread) return State::Unavailable;
-    const bool scanned=b.scan(domain);
-    if (scanned) {
-        s.actors.bind(b);
-        s.scenes.bind(b);
+bool discover(Binder &b) {
+    auto &s=mod();
+    s.note.clear();
+    b.optional=&s.note;
+    s.game.bind(b);
+    s.actors.bind(b);
+    s.scenes.bind(b);
+    Call<void(Object,float)> late;
+    b.call(late,b.type("Beyond.Gameplay.View","CameraManager"),"TailLateTick",Void,{{Float}});
+    {
+        const Binder::Part part(b);
         const auto animation=b.type("Beyond.Gameplay.View","CharacterAnimationComponent");
-        const auto system=b.type("Beyond.Gameplay.Audio","AudioMusicSystem"),audio=b.type("Beyond.Gameplay.Audio","AudioManager");
-        b.want(s.frameCount,b.type("UnityEngine","Time"),"Time","get_frameCount",Int32,{},true);
-        b.want(s.idling,animation,"CharacterAnimationComponent","IsPlayingSpIdlePerform",Boolean,{});
-        b.want(s.stopIdling,animation,"CharacterAnimationComponent","ForceStopSpIdlePerform",Void,{{Boolean}});
-        b.want(s.musicSystem,audio,"AudioManager","get_music",Class,{});
-        b.want(s.mute,system,"AudioMusicSystem","MuteMusic",Void,{{String}});
-        b.want(s.unmute,system,"AudioMusicSystem","UnmuteMusic",Void,{{String}});
-        s.audioManager=b.statics(b.type("Beyond.Gameplay","GameInstance"),"GameInstance","audioManager",b.note);
-        const auto lookup=[&](Object &slot,Object klass,const char *name,std::initializer_list<Param> params,std::string &list) {
-            slot=klass?find(b.api,klass,name,Void,params):nullptr;
-            if (!slot) Binder::add(list,name);
-        };
-        lookup(s.tickInfo,b.type("Beyond.Gameplay.View","CameraManager"),"TailLateTick",{{Float}},b.missing);
-        lookup(s.solverInfo,b.type("RootMotion.FinalIK","BipedIK"),"UpdateSolver",{},b.note);
-        lookup(s.clothInfo,b.type("BeyondDynamicBone","ClothManager"),"ClothUpdate",{},b.note);
-        lookup(s.idleInfo,animation,"_DoPlaySpIdlePerform",{{String}},b.note);
+        const auto music=b.type("Beyond.Gameplay.Audio","AudioMusicSystem");
+        b.call(s.frameCount,b.type("UnityEngine","Time"),"get_frameCount",Int32,{},true);
+        b.call(s.idling,animation,"IsPlayingSpIdlePerform",Boolean,{});
+        b.call(s.stopIdling,animation,"ForceStopSpIdlePerform",Void,{{Boolean}});
+        b.call(s.musicSystem,b.type("Beyond.Gameplay.Audio","AudioManager"),"get_music",Class,{});
+        b.call(s.mute,music,"MuteMusic",Void,{{String}});
+        b.call(s.unmute,music,"UnmuteMusic",Void,{{String}});
+        s.audioManager=b.statics(b.type("Beyond.Gameplay","GameInstance"),"audioManager");
+        // Nothing is hooked for a module that cannot work.
+        if (part.needed->empty()) {
+            hook(b,b.type("RootMotion.FinalIK","BipedIK"),"UpdateSolver",{},&update_solver,s.updateSolver,&s.solver);
+            hook(b,b.type("BeyondDynamicBone","ClothManager"),"ClothUpdate",{},&cloth_update,s.clothUpdate,&s.cloth);
+            hook(b,animation,"_DoPlaySpIdlePerform",{{String}},&play_idle,s.playIdle,nullptr);
+        }
     }
-    b.api.thread_detach(thread);
-    if (!scanned) return State::Pending;
-    if (!b.missing.empty()) return State::Unavailable;
-    const auto main=game_thread();
-    if (!main) return State::Pending;
-    s.mainThread.store(main);
-    if (s.solverInfo && !s.updateSolver) hook(s,s.solverInfo,&update_solver,s.updateSolver,&s.solver,"UpdateSolver");
-    if (s.clothInfo && !s.clothUpdate) hook(s,s.clothInfo,&cloth_update,s.clothUpdate,&s.cloth,"ClothUpdate");
-    if (s.idleInfo && !s.playIdle) hook(s,s.idleInfo,&play_idle,s.playIdle,nullptr,"_DoPlaySpIdlePerform");
-    if (!world::attach(entry(s.tickInfo,game),world::Dance,&tick)) {
-        b.missing="TailLateTick hook";
-        return State::Unavailable;
+    if (!b.missing->empty()) return false;
+    if (!world::attach(entry(late.info,b.game),world::Dance,&tick)) {
+        b.lack("TailLateTick hook");
+        return false;
     }
     s.tick.hooked.store(true,std::memory_order_release);
-    return State::Ready;
-}
-void request(Module &s) {
-    s.needed=true;
-    if (auto state=s.state.load();state==State::Idle || state==State::Unavailable) {
-        s.attempts=0;
-        s.nextAttempt=0;
-        s.state.store(State::Pending);
-    }
+    return true;
 }
 void claim(Settings &s,Key key,const Scripts &scripts,std::ostream &log) {
     if (!s.keys[key]) return;
@@ -614,7 +597,7 @@ void configure(const std::filesystem::path &base,const Scripts &scripts,std::ost
         s.scanned=true;
         ++s.generation;
     }).detach();
-    if (bound) request(s);
+    if (bound) s.link.request(true);
 }
 
 // Only configure writes it, on the same thread.
@@ -647,7 +630,7 @@ bool play(uint32_t index) {
         s.status.current=int32_t(index);
         s.status.problem.clear();
     }
-    request(s);
+    s.asked=true;
     std::thread([&s,ticket,index,set=std::move(set)] {
         std::shared_ptr<const motion::Performance> show;
         std::string why;
@@ -676,28 +659,28 @@ void pause(bool paused) {auto &s=mod();std::lock_guard lock(s.guard);s.order.pau
 void seek(double seconds) {auto &s=mod();std::lock_guard lock(s.guard);s.order.seek=seconds;}
 void loop(bool on) {auto &s=mod();std::lock_guard lock(s.guard);s.order.loop=on;}
 
-void on_frame(std::ostream &) {
+void on_frame() {
     auto &s=mod();
-    const auto state=s.state.load();
-    if (state==State::Ready) ++s.readyFrames;
-    if (state!=State::Pending || !s.needed.load()) return;
-    const auto now=GetTickCount64();
-    if (!s.nextAttempt) {s.nextAttempt=now+(s.attempts?1000:200);return;}
-    if (now<s.nextAttempt) return;
-    if (s.attempts==8) {s.state.store(State::Unavailable);return;}
-    s.nextAttempt=now+(1000ull<<std::min(s.attempts++,5u));
-    s.state.store(State::Connecting);
-    try {
-        std::thread([&s] {
-            try {s.state.store(connect(s));}
-            catch (...) {s.state.store(State::Unavailable);}
-        }).detach();
-    } catch (...) {s.state.store(State::Unavailable);}
+    ++s.frames;
+    if (s.asked.exchange(false) && !s.link.ready()) {
+        s.link.request(true);
+        // The game is long past its launch: connect at once.
+        if (s.frames>1800 && !s.link.nextAttempt) s.link.nextAttempt=1;
+    }
+    s.link.on_frame(s.game.api,s.game.fields,&discover);
+    // Nothing will ever start in this version of the game. Say so.
+    if (s.link.state.load()==engine::Link::Unavailable) {
+        std::lock_guard lock(s.guard);
+        if (s.status.phase!=Status::Loading) return;
+        s.order={};
+        s.status.phase=Status::Idle;
+        s.status.problem="not available in this version of the game";
+    }
 }
 
 void report(std::ostream &log) {
     auto &s=mod();
-    Module::Snapshot now{s.state.load(),s.starts.load(),s.stops.load(),s.failures.load()};
+    Module::Snapshot now{s.link.state.load(),s.starts.load(),s.stops.load(),s.failures.load()};
     std::vector<std::string> problems;
     size_t sets{};
     {
@@ -710,13 +693,13 @@ void report(std::ostream &log) {
     for (const auto &p:problems) log<<"Motion set left out: "<<p<<'\n';
     if (now==s.reported) return;
     s.reported=now;
-    log<<"Motion "<<labels[unsigned(now.state)]<<" sets="<<sets<<" starts="<<now.starts<<" stops="<<now.stops
+    log<<"Motion "<<engine::label(now.state)<<" sets="<<sets<<" starts="<<now.starts<<" stops="<<now.stops
        <<" lastStop="<<s.lastStop.load()<<" writes="<<s.writes.load()<<" solversSkipped="<<s.skippedSolvers.load()
        <<" clothWrites="<<s.clothWrites.load()<<" failures="<<now.failures;
     if (!now.problem.empty()) log<<" problem=\""<<now.problem<<'"';
     // Written by the connecting thread before it publishes the state.
-    if (now.state==State::Unavailable && !s.b.missing.empty()) log<<" missing="<<s.b.missing;
-    if ((now.state==State::Ready || now.state==State::Unavailable) && !s.b.note.empty()) log<<" ("<<s.b.note<<')';
+    if (now.state==engine::Link::Unavailable && !s.link.missing.empty()) log<<" missing="<<s.link.missing;
+    if (s.link.settled() && !s.note.empty()) log<<" ("<<s.note<<')';
     log<<std::endl;
 }
 }

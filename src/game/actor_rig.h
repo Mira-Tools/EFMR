@@ -1,5 +1,5 @@
 #pragma once
-#include "bind.h"
+#include "engine_link.h"
 #include "motion/retarget.h"
 #include <array>
 #include <vector>
@@ -26,29 +26,29 @@ struct Rig {
 };
 
 class Engine {
-    il2cpp::Method<Object()> player,mainCharacter;
-    il2cpp::Method<bool(Object)> squadLoading,released,moving,inAir,climbing,active;
-    il2cpp::Method<int32_t(Object)> slotCount,childCount;
-    il2cpp::Method<Object(Object,int32_t)> member,child;
-    il2cpp::Method<Object(Object)> animation,movement,transform,gameObject,name,smrBones,sharedMesh,bindposes;
-    il2cpp::Method<Object(Object,Object,bool)> componentIn,componentsIn;
-    il2cpp::Method<void(Object,Vec3 *,Quat *)> getPose,getLocal;
-    il2cpp::Method<void(Object,Vec3,Quat)> setLocal;
-    il2cpp::Method<void(Object,float *)> scale,getBounds,setBounds;
+    engine::Call<Object()> player,mainCharacter;
+    engine::Call<bool(Object)> squadLoading,released,moving,inAir,climbing,active;
+    engine::Call<int32_t(Object)> slotCount,childCount;
+    engine::Call<Object(Object,int32_t)> member,child;
+    engine::Call<Object(Object)> animation,movement,transform,gameObject,name,smrBones,sharedMesh,bindposes;
+    engine::Call<Object(Object,Object,bool)> componentIn,componentsIn;
+    engine::Call<void(Object,Vec3 *,Quat *)> getPose,getLocal;
+    engine::Call<void(Object,Vec3,Quat)> setLocal;
+    engine::Call<void(Object,float *)> scale,getBounds,setBounds;
     Object solverType{},skinType{};
     size_t squad=SIZE_MAX,animatorAt=SIZE_MAX;
-    std::string text(const il2cpp::Binder &b,Object string) const;
+    std::string text(const engine::Live &live,Object string) const;
 public:
-    void bind(il2cpp::Binder &b);
+    void bind(engine::Binder &b);
     Object main() const {return mainCharacter();}
     // The squad by slot, null for an empty one. False while it loads.
-    bool members(const il2cpp::Binder &b,std::array<Object,4> &out) const;
+    bool members(const engine::Live &live,std::array<Object,4> &out) const;
     // Null for an entity without a usable model, with the reason.
-    bool capture(const il2cpp::Binder &b,Object entity,Rig &out,std::string &problem) const;
-    void release(const il2cpp::Binder &b,Rig &rig) const;
+    bool capture(const engine::Live &live,Object entity,Rig &out,std::string &problem) const;
+    void release(const engine::Live &live,Rig &rig) const;
     // The model still is this character's. Shown is asked separately, as a
     // hidden one can still be handed back.
-    bool exists(const il2cpp::Binder &b,const Rig &rig) const;
+    bool exists(const engine::Live &live,const Rig &rig) const;
     bool shown(const Rig &rig) const {return active(gameObject(rig.animator));}
     bool walking(const Rig &rig) const;
     motion::Transform pose(Object transform) const {
@@ -64,6 +64,6 @@ public:
     void place(Object transform,const motion::Transform &t) const {setLocal(transform,t.position,t.rotation);}
     // Room for a body that leaves the place its entity stands on, so the
     // game does not cull it. Restored only where nothing else changed it.
-    void grow(const il2cpp::Binder &b,Rig &rig,bool grown) const;
+    void grow(const engine::Live &live,Rig &rig,bool grown) const;
 };
 }
