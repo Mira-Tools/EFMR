@@ -77,6 +77,9 @@ struct Data {
     // Mapped reads come from the game's own allocation, never from bytes
     // that belong to a single recording.
     bool gameMemory{};
+    // gamePixels yields an image that the runtime keeps, not the game. It
+    // never changes, so any pass may sample it at any time.
+    bool ownPixels{};
     // Zero means no comparison data. Zero itself is a valid dHash.
     uint8_t differenceFormat{};
     bool load();

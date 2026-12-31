@@ -67,6 +67,14 @@ EFF 和 BEM 作者包可用[离线导入工具](author-import.md)生成单独的
 * `byte_width` 决定缓冲区大小，优先于 `array`，`copy_desc` 也按它改大小。
 * `bb`、`r_bb`、`f_bb` 只能作为绘制目标，作为来源会报错。`special = draw_3dmigoto_overlay` 忽略。
 
+### 系统光标
+
+`cursor_mask` 和 `cursor_color` 是当前系统光标的两张位图，可以赋给资源或着色器槽，也可以和 `null` 比较，用来自己画鼠标指针。行的顺序从下到上。换了光标形状才重新读取，动画光标只取第一帧。黑白光标没有 `cursor_color`，着色器同时要求两张图时这一笔不画。
+
+### 不会触发命令的部分
+
+游戏自身的计算派发不触发命令。只写了 `cs_5_0`、`gs_5_0` 等阶段的 `[ShaderRegex]` 计入日志的 `unsupportedRegex`。`[ClearRenderTargetView]` 等四个段没有对应的 Vulkan 调用，不会执行。
+
 ### 自定义着色器的固定状态
 
 `[CustomShader]` 总是在游戏当前状态上修改，没写的项保持原样。`flags`、三个 `_state_merge`、`multisample_enable` 和 `antialiased_line_enable` 因此只读过不处理。

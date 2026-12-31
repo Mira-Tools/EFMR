@@ -33,7 +33,7 @@ inline NameClass classify(SV n) {
     if (n=="skeleton.palette") return {Name::Palette};
     if (n=="skeleton.config") return {Name::PoseConfig};
     if (n.starts_with(materialPrefix)) return {Name::Material};
-    if (n.starts_with("resource")) return {Name::Resource};
+    if (n.starts_with("resource") || n=="cursor_mask" || n=="cursor_color") return {Name::Resource};
     if (n=="this") return {Name::This};
     for (SV family:{"ps-t","vs-t","cs-t","gs-t"}) if (n==family) return {Name::SlotArray,128};
     for (SV family:{"vb","vs-cb","ps-cb","cs-cb","cs-u"}) if (n==family) return {Name::SlotArray,16};

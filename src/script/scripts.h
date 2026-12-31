@@ -157,6 +157,7 @@ struct Statistics {
     bool cursorShowing{},cursorHotspot{};
     bool gameState{}; // Some expression names a value of game_values.h.
     bool scissorReads{};
+    bool cursorImages{};
     bool textureFiltering{};
     std::bitset<128> differenceFormats;
     uint64_t skeletonImports{},skeletonReuses{},skeletonFallbacks{},retargets{};
@@ -218,6 +219,8 @@ struct Frame {
         int screenX{},screenY{},windowX{},windowY{};
         u32 hotspotX{},hotspotY{};
         bool showing{};
+        // The cursor's bitmaps, only for scripts that use them.
+        std::shared_ptr<Data> mask,color;
     };
     std::optional<Cursor> cursor;
     GameValues game{};

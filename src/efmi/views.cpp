@@ -189,6 +189,8 @@ View View::repack(u32 stride) const {
     return {result};
 }
 View View::copy() const {
+    // No script can write to it. One upload serves every copy.
+    if (data && data->ownPixels) return {data,0,0,-1,viewFormat};
     if (data && data->image) {
         auto clone=std::make_shared<Data>(*data);
         clone->recorded.reset();

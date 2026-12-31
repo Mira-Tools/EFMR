@@ -345,6 +345,7 @@ add_library(efruntime STATIC
   src/vulkan/frame/frame_trace.h
   src/vulkan/frame/menu_renderer.cpp
   src/vulkan/frame/menu_input.cpp src/vulkan/frame/menu_input.h
+  src/vulkan/frame/cursor_image.cpp src/vulkan/frame/cursor_image.h
   src/vulkan/frame/key_input.cpp src/vulkan/frame/key_input.h
   src/vulkan/frame/gamepads.cpp src/vulkan/frame/gamepads.h
   src/vulkan/frame/private_renderer.cpp src/vulkan/frame/private_renderer.h
@@ -471,6 +472,10 @@ add_executable(custom_state_tests tests/custom_state.cpp)
 target_compile_definitions(custom_state_tests PRIVATE VK_NO_PROTOTYPES)
 target_link_libraries(custom_state_tests PRIVATE efruntime)
 add_test(NAME custom_state COMMAND custom_state_tests)
+add_executable(cursor_image_tests tests/cursor_image.cpp)
+target_compile_definitions(cursor_image_tests PRIVATE VK_NO_PROTOTYPES)
+target_link_libraries(cursor_image_tests PRIVATE efruntime user32 gdi32)
+add_test(NAME cursor_image COMMAND cursor_image_tests)
 add_executable(image_file_tests tests/image_file.cpp tests/image_container.h)
 target_compile_definitions(image_file_tests PRIVATE VK_NO_PROTOTYPES)
 target_link_libraries(image_file_tests PRIVATE efruntime)

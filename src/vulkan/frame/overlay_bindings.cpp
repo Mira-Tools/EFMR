@@ -61,7 +61,7 @@ bool same_overlay_images(const OverlayDraw &draw,const OverlayPipeline &pipeline
     // has not changed. Compare the actual pinned descriptor handles.
     for (u32 i=0;i<pipeline.count;++i) {
         const auto *v=image(item,pipeline.sources[i]);
-        if (!v || !v->data || v->data->gamePixels) return false;
+        if (!v || !v->data || (v->data->gamePixels && !v->data->ownPixels)) return false;
         const auto texture=rt->kernels.image(*v);
         if (!texture || !texture->compatible() || texture->sampled(v->viewFormat,pipeline.types[i])!=draw.images[i]) return false;
     }
@@ -81,7 +81,7 @@ bool bind_overlay(VkCommandBuffer cmd,const Surface &surface,VkDescriptorSet set
     };
     for (u32 i=0;i<pipeline.count;++i) {
         const auto *v=image(item,pipeline.sources[i]);
-        if (!v || !v->data || v->data->gamePixels || v->data==item.target.data) return false;
+        if (!v || !v->data || (v->data->gamePixels && !v->data->ownPixels) || v->data==item.target.data) return false;
         if (const auto *b=targets?targets->find(v->data.get()):nullptr) {
             if (!b->layer || !b->layer->ready || pipeline.types[i]!=VK_IMAGE_VIEW_TYPE_2D) return false;
             const auto &color=b->layer->color;

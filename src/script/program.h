@@ -387,6 +387,7 @@ struct Program {
     std::vector<UnprovidedRead> unprovided;
     std::vector<Pack> packs;
     std::vector<PackNeed> packNeeds;
+    std::array<Id,2> cursorImages{}; // mask and colour
 
     Id intern(string n) {
         if (auto it=names.find(n);it!=names.end()) return it->second;

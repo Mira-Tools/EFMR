@@ -241,6 +241,10 @@ Id Compiler::resolve(const string &n) {
     // Shared INI helpers and native entry points must agree on the same
     // expanded draw. Native commands still require a real .efvk entry.
     if (!expandedDraw && n=="draw_type") return program.intern("source_draw_type");
+    if (!native && (n=="cursor_mask" || n=="cursor_color")) {
+        program.stats.cursorImages=true;
+        return program.cursorImages[n=="cursor_color"]=program.intern(n);
+    }
     // Existing native menus use the client pixel fallback even for the
     // screen names. Only a standalone EFMI script requests desktop pixels.
     if (n.starts_with("cursor_")) {

@@ -86,7 +86,7 @@ void Compiler::load_shader_rules(const File &f) {
         rule.name=group.name;
         Section actions{group.name};
         float filter=0;
-        bool vertex=false,fragment=false,hasFilter=false;
+        bool vertex=false,fragment=false,hasFilter=false,other=false;
         string routing;
         for (const auto &line:group.lines) {
             auto [k,v]=pair_of(line);
@@ -94,6 +94,7 @@ void Compiler::load_shader_rules(const File &f) {
                 auto stages=lower(v);
                 vertex=stages.find("vs_")!=string::npos;
                 fragment=stages.find("ps_")!=string::npos;
+                for (SV stage:{"cs_","gs_","hs_","ds_"}) other|=stages.find(stage)!=string::npos;
             }
             else if (k=="temps") rule.temporaries=v;
             else if (k=="filter_index") {
@@ -104,11 +105,13 @@ void Compiler::load_shader_rules(const File &f) {
             else if (k=="vk_material_textures") routing=lower(v);
             else actions.lines.push_back(line);
         }
-        if (!vertex && !fragment) continue;
         auto unsupported=[&](const char *reason) {
             ++program.stats.unsupportedRegex;
             program.shaderIssues.push_back({group.name,reason});
         };
+        // Scripts see the game's draws, not its dispatches.
+        if (other) unsupported("shader stage");
+        if (!vertex && !fragment) continue;
         if (fragment && !routing.empty() && filter && hasFilter) load_routing(f,actions,filter,routing);
         std::map<string,ShaderRule::Step> sections;
         std::map<string,string> patterns;

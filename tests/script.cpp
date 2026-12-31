@@ -550,6 +550,61 @@ drawindexed=3,0,0
     return 0;
 }
 
+// The system cursor's bitmaps, for scripts that draw their own pointer.
+static int cursor() {
+    const fs::path mods="cursor-case/Mods";
+    fs::create_directories(mods);
+    std::ofstream(mods/"cursor.ini")<<R"(namespace=cursor
+[ResourceMask]
+[ResourceColor]
+[Present]
+ResourceMask=cursor_mask
+ResourceColor=ref cursor_color
+$color=cursor_color!==null
+$width=ResourceColor->Width
+$mask=ResourceMask->Height
+run=CustomShaderPointer
+[CustomShaderPointer]
+vs=pointer.hlsl
+ps=pointer.hlsl
+ps-t0=ResourceMask
+ps-t1=ResourceColor
+draw=4,0
+[ShaderRegexDispatch]
+shader_model=cs_5_0
+$dispatched=1
+)";
+    ef::Scripts vm;
+    vm.load(mods);
+    // The game's own dispatches never run commands. Say so.
+    CHECK(vm.stats().cursorImages && vm.stats().unsupportedRegex==1 && vm.shader_issues()[0].reason=="shader stage");
+    const auto image=[](ef::u32 height) {
+        auto data=std::make_shared<ef::Data>();
+        data->image=data->ownPixels=true;
+        data->width=32;data->height=height;
+        data->gamePixels=[](ef::ImagePixels *){return true;};
+        return data;
+    };
+    ef::Frame frame;
+    vm.present(frame);
+    CHECK(!vm.stats().errors && vm.value("$\\cursor\\color")==0);
+    auto &pointer=frame.cursor.emplace();
+    pointer.mask=image(32);pointer.color=image(32);
+    vm.present(frame);
+    const auto width=vm.value("$\\cursor\\width");
+    CHECK(vm.value("$\\cursor\\color")==1 && width==32 && vm.value("$\\cursor\\mask")==32);
+    CHECK(vm.overlay().size()==1 && vm.overlay()[0].textures.size()==2);
+    const auto first=vm.overlay()[0].textures[0].view.data,second=vm.overlay()[0].textures[1].view.data;
+    CHECK(first->ownPixels && first!=second);
+    // The same shape needs no second upload in the next frame.
+    vm.present(frame);
+    CHECK(vm.overlay()[0].textures[0].view.data==first && vm.overlay()[0].textures[1].view.data==second);
+    pointer.mask=image(64);pointer.color.reset();
+    vm.present(frame);
+    CHECK(vm.value("$\\cursor\\color")==0 && vm.value("$\\cursor\\mask")==64);
+    return 0;
+}
+
 static int label_guard() {
     const fs::path mods="text-signature-case/Mods";
     fs::create_directories(mods);
@@ -700,6 +755,7 @@ int main() {
     CHECK(names()==0);
     CHECK(custom_states()==0);
     CHECK(operands()==0);
+    CHECK(cursor()==0);
     CHECK(live_conditions()==0);
     CHECK(frame_operands()==0);
     CHECK(label_guard()==0);

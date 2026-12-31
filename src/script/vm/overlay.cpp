@@ -139,6 +139,15 @@ void Machine::present_frame(const Frame &f) {
     serial=0;
     slots.clear();
     targets={};
+    if (program.stats.cursorImages) {
+        const std::array images{f.cursor?f.cursor->mask:nullptr,f.cursor?f.cursor->color:nullptr};
+        for (size_t i=0;i<images.size();++i) if (const auto id=program.cursorImages[i]) {
+            auto &s=program.symbols[id];
+            if (s.assigned && s.resource().data==images[i]) continue;
+            s.resource()=images[i]?View{images[i]}:View{nullptr,0,0,-2};
+            s.assigned=true;
+        }
+    }
     auto invoke=[&](Id id) {
         budget=500000;
         try {

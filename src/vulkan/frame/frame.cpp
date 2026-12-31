@@ -17,6 +17,7 @@
 #include "game/script_state.h"
 #include "game/controllers.h"
 #include "key_input.h"
+#include "cursor_image.h"
 #include <algorithm>
 #include <cstring>
 
@@ -31,7 +32,7 @@ void sample_focus(uint64_t now) {
 static void sample_cursor(HWND hwnd,const RECT &rect,ef::Frame &frame) {
     const auto &stats=rt->scripts.stats();
     CURSORINFO info{sizeof(CURSORINFO)};
-    const bool queried=(stats.cursorShowing || stats.cursorHotspot) && GetCursorInfo(&info);
+    const bool queried=(stats.cursorShowing || stats.cursorHotspot || stats.cursorImages) && GetCursorInfo(&info);
     POINT point=info.ptScreenPos;
     if (!queried && !GetCursorPos(&point)) return;
     auto &cursor=frame.cursor.emplace();
@@ -45,6 +46,14 @@ static void sample_cursor(HWND hwnd,const RECT &rect,ef::Frame &frame) {
             if (icon.hbmColor) DeleteObject(icon.hbmColor);
             if (icon.hbmMask) DeleteObject(icon.hbmMask);
         }
+    }
+    if (stats.cursorImages) {
+        // A new shape arrives with a new handle. Animated ones keep the first
+        // frame. A hidden cursor leaves the last images alone.
+        static HCURSOR shown{};
+        static CursorImages images;
+        if (queried && info.hCursor && info.hCursor!=shown) images=cursor_images(shown=info.hCursor);
+        cursor.mask=images.mask;cursor.color=images.color;
     }
     if (ScreenToClient(hwnd,&point)) {
         cursor.windowX=point.x;cursor.windowY=point.y;
