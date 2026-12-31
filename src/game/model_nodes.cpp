@@ -1,6 +1,5 @@
 #include "model_nodes.h"
-#include "engine_link.h"
-#include "model_events.h"
+#include "live_scene.h"
 #include "node_pose.h"
 #include "world_tick.h"
 #include "script/scripts.h"
@@ -14,7 +13,6 @@ using namespace il2cpp;
 using engine::Binder;
 using engine::Call;
 constexpr uint64_t scanInterval=250;
-constexpr int32_t squadSlots=4;
 // A model can still be assembled when it is first seen.
 constexpr unsigned pathAttempts=8;
 // Ticks in a row that may fail before the module gives up.
@@ -53,26 +51,17 @@ struct Fx {
     Fields fields;
     engine::Link link;
     engine::Notes notes;
+    live::Access scene;
+    live::Squad squad;
+    live::Displays displays;
     Call<void(Object,float)> tick;
-    Call<Object()> player;
-    Call<bool(Object)> loading;
-    Call<int32_t(Object)> count;
-    Call<Object(Object,int32_t)> member;
-    Call<Object(Object)> modelCom,model;
-    Call<Object(Object)> name,gameObject,objectTransform,componentTransform,parent;
-    Call<bool(Object)> activeSelf,activeInHierarchy;
+    Call<Object(Object)> model,objectTransform,parent;
+    Call<bool(Object)> activeSelf;
     Call<int32_t(Object)> childCount;
     Call<Object(Object,int32_t)> child;
     Call<void(Object,Vec3 *,Quat *)> read;
     Call<void(Object,Vec3,Quat)> write;
-    Call<Object(Object,int32_t)> findAll;
-    Call<int32_t(Object)> length;
-    Call<Object(Object,int32_t)> valueAt;
-    Object (*classType)(Object){};
-    Object (*typeObject)(Object){};
-    Object displayClass{};
-    size_t squad=SIZE_MAX,cachedPtr=SIZE_MAX;
-    bool displays{},pausedFrames{};
+    bool menus{},pausedFrames{};
     // Repeated failures ended the module until the next reload.
     std::atomic<bool> broken{};
     // Published by the render thread under guard.
@@ -89,11 +78,10 @@ struct Fx {
     unsigned applied{},layout{};
     std::vector<EngineNode> rules;
     std::vector<EngineNodeValue> values;
-    bool live{},searched{};
+    bool any{};
     unsigned failing{};
     uint64_t now{},nextScan{};
     std::vector<Model> models;
-    std::vector<Weak> displayed;
     std::vector<Held> held;
     // Report.
     std::atomic<unsigned> liveRules{},modelCount{},bound{},moved{};
@@ -109,41 +97,12 @@ struct Fx {
 // The loader pins the runtime for the process lifetime: never destroyed.
 Fx &fx() {static auto *s=new Fx;return *s;}
 
-Object target(const Fx &s,Weak handle) {
-    const auto o=handle?s.api.gchandle_get_target(handle):nullptr;
-    return engine::field(o,s.cachedPtr)?o:nullptr;
-}
-void drop(Fx &s,Weak &handle) {
-    if (handle) s.api.gchandle_free(handle);
-    handle=0;
-}
-void watch(Fx &s,Weak &handle,Object o) {
-    drop(s,handle);
-    handle=s.api.gchandle_new_weakref(o,false);
-}
-
-std::string name_of(const Fx &s,Object o) {
-    const auto text=s.name(o);
-    const auto n=text?s.api.string_length(text):0;
-    if (n<=0) return {};
-    const auto chars=reinterpret_cast<const wchar_t *>(s.api.string_chars(text));
-    std::string out(size_t(WideCharToMultiByte(CP_UTF8,0,chars,n,nullptr,0,nullptr,nullptr)),'\0');
-    WideCharToMultiByte(CP_UTF8,0,chars,n,out.data(),int(out.size()),nullptr,nullptr);
-    return out;
-}
-// Instantiated prefabs carry the suffix, once per copy.
-std::string prefab(std::string name) {
-    constexpr std::string_view suffix="(Clone)";
-    while (name.ends_with(suffix)) {
-        name.resize(name.size()-suffix.size());
-        while (name.ends_with(' ')) name.pop_back();
-    }
-    return name;
-}
-bool same_name(std::string_view a,std::string_view b) {
-    auto fold=[](char c){return c>='A' && c<='Z'?char(c+32):c;};
-    return a.size()==b.size() && std::equal(a.begin(),a.end(),b.begin(),[&](char x,char y){return fold(x)==fold(y);});
-}
+Object target(const Fx &s,Weak handle) {return s.scene.target(handle);}
+void drop(Fx &s,Weak &handle) {s.scene.drop(handle);}
+void watch(Fx &s,Weak &handle,Object o) {s.scene.watch(handle,o);}
+std::string name_of(const Fx &s,Object o) {return s.scene.name_of(o);}
+using live::prefab_name;
+using live::same_name;
 
 void release_model(Fx &s,Model &m) {
     for (auto &b:m.bindings) {drop(s,b.node);drop(s,b.child);}
@@ -177,13 +136,12 @@ Object prefab_root(const Fx &s,Object root,const std::string &rootName,const std
     if (same_name(rootName,model)) return root;
     const auto n=std::min(s.childCount(root),64);
     for (int32_t i=0;i<n;++i)
-        if (const auto c=s.child(root,i);c && same_name(prefab(name_of(s,c)),model)) return c;
+        if (const auto c=s.child(root,i);c && same_name(prefab_name(name_of(s,c)),model)) return c;
     return nullptr;
 }
 
 void bind(Fx &s,Model &m,Object root) {
     const bool last=++m.attempts==pathAttempts;
-    std::string named;
     unsigned matched=0;
     for (size_t i=0;i<s.rules.size();++i) {
         const auto &rule=s.rules[i];
@@ -204,7 +162,7 @@ void bind(Fx &s,Model &m,Object root) {
 }
 
 void see(Fx &s,Object root,bool squad) {
-    if (!engine::field(root,s.cachedPtr)) return;
+    if (!s.scene.alive(root)) return;
     for (auto &m:s.models) if (m.seen==root && target(s,m.root)==root) {
         m.squad=squad;
         m.present=true;
@@ -215,38 +173,17 @@ void see(Fx &s,Object root,bool squad) {
     m.seen=root;
     m.squad=squad;
     m.present=true;
-    m.name=prefab(name_of(s,root));
+    m.name=prefab_name(name_of(s,root));
 }
 
 void scan(Fx &s) {
     ++s.scans;
-    if (!s.searched && s.displays) {
-        // Displays that were there before the hook. Order does not matter.
-        s.searched=true;
-        const auto all=s.findAll(s.typeObject(s.classType(s.displayClass)),0);
-        const auto n=all?std::min(s.length(all),256):0;
-        for (int32_t i=0;i<n;++i)
-            if (const auto o=s.valueAt(all,i);o && std::none_of(s.displayed.begin(),s.displayed.end(),
-                [&](Weak w){return s.api.gchandle_get_target(w)==o;}))
-                watch(s,s.displayed.emplace_back(),o);
-    }
-    const auto squad=engine::field(s.player(),s.squad);
     // While a squad loads, its members keep what they have.
-    const bool loading=squad && s.loading(squad);
-    if (squad && !loading) {
-        const auto n=std::min(s.count(squad),squadSlots);
-        for (int32_t i=0;i<n;++i) {
-            const auto entity=s.member(squad,i);
-            const auto com=entity?s.modelCom(entity):nullptr;
-            const auto go=com?s.model(com):nullptr;
-            if (engine::field(go,s.cachedPtr)) see(s,s.objectTransform(go),true);
-        }
-    }
-    std::erase_if(s.displayed,[&](Weak &w) {
-        const auto display=target(s,w);
-        if (!display) {drop(s,w);return true;}
-        if (s.activeInHierarchy(s.gameObject(display))) see(s,s.componentTransform(display),false);
-        return false;
+    const bool loading=s.squad.visit([&](Object com) {
+        if (const auto go=s.model(com);s.scene.alive(go)) see(s,s.objectTransform(go),true);
+    })==live::Squad::Loading;
+    if (s.menus) s.displays.visit(s.scene,[&](Object display) {
+        if (s.scene.activeInHierarchy(s.scene.gameObject(display))) see(s,s.scene.transform(display),false);
     });
     unsigned bound=0;
     std::erase_if(s.models,[&](Model &m) {
@@ -266,14 +203,14 @@ void scan(Fx &s) {
 Object prop(Fx &s,Binding &b,const EngineNode &rule,Object anchor) {
     const auto n=std::min(s.childCount(anchor),64);
     if (const auto known=target(s,b.child);known && n==b.children && s.parent(known)==anchor &&
-        s.activeSelf(s.gameObject(known))) return known;
+        s.activeSelf(s.scene.gameObject(known))) return known;
     if (n!=b.children) b.rejected=nullptr;
     b.children=n;
     Object found{},other{};
     for (int32_t i=0;i<n;++i) {
         const auto c=s.child(anchor,i);
-        if (!c || !s.activeSelf(s.gameObject(c))) continue;
-        if (!rule.child.empty() && (c==b.rejected || !same_name(prefab(name_of(s,c)),rule.child))) {other=c;continue;}
+        if (!c || !s.activeSelf(s.scene.gameObject(c))) continue;
+        if (!rule.child.empty() && (c==b.rejected || !same_name(prefab_name(name_of(s,c)),rule.child))) {other=c;continue;}
         // Which of two is the prop is not for the runtime to guess.
         if (found) {drop(s,b.child);return nullptr;}
         found=c;
@@ -348,14 +285,14 @@ void take(Fx &s,unsigned revision) {
         for (auto &m:s.models) release_model(s,m);
         s.models.clear();
         s.nextScan=0;
-        s.searched=false;
+        s.displays.reset(s.scene);
         s.failing=0;
     }
     s.values=s.publishedValues;
     s.applied=revision;
-    const auto live=std::count_if(s.values.begin(),s.values.end(),[](const auto &v){return v.active;});
-    s.live=live;
-    s.liveRules.store(unsigned(live),std::memory_order_relaxed);
+    const auto count=std::count_if(s.values.begin(),s.values.end(),[](const auto &v){return v.active;});
+    s.any=count!=0;
+    s.liveRules.store(unsigned(count),std::memory_order_relaxed);
 }
 
 void tick(void *,float) {
@@ -363,11 +300,11 @@ void tick(void *,float) {
     if (!s.link.on_main() || s.broken.load(std::memory_order_relaxed)) return;
     const auto revision=s.revision.load(std::memory_order_acquire);
     // Nothing to move and nothing moved: a few comparisons per frame.
-    if (revision==s.applied && !s.live && s.held.empty()) return;
+    if (revision==s.applied && !s.any && s.held.empty()) return;
     try {
         if (revision!=s.applied) take(s,revision);
         ++s.now;
-        if (s.live) {
+        if (s.any) {
             if (const auto now=GetTickCount64();now>=s.nextScan) {
                 s.nextScan=now+scanInterval;
                 scan(s);
@@ -390,62 +327,31 @@ void display_awake(Object self) {
     auto &s=fx();
     // Without rules nothing is kept. The next ones start with a search.
     if (!self || s.rules.empty() || !s.link.on_main()) return;
-    try {
-        if (s.displayed.size()>=64) std::erase_if(s.displayed,[&](Weak &w) {
-            if (target(s,w)) return false;
-            drop(s,w);
-            return true;
-        });
-        watch(s,s.displayed.emplace_back(),self);
-    } catch (...) {s.failures.fetch_add(1,std::memory_order_relaxed);}
+    try {s.displays.awake(s.scene,self);} catch (...) {s.failures.fetch_add(1,std::memory_order_relaxed);}
 }
 
 bool discover(Binder &b) {
     auto &s=fx();
-    const auto object=b.type("UnityEngine","Object"),component=b.type("UnityEngine","Component");
     const auto gameObject=b.type("UnityEngine","GameObject"),transform=b.type("UnityEngine","Transform");
-    const auto array=b.type("System","Array");
-    const auto squad=b.type("Beyond.Gameplay.Core","SquadManager");
-    b.call(s.player,b.type("Beyond.Gameplay","GameInstance"),"get_player",Class,{},true);
-    b.call(s.loading,squad,"get_isSquadLoading",Boolean,{});
-    b.call(s.count,squad,"get_slotCount",Int32,{});
-    b.call(s.member,squad,"GetMemberBySlot",Class,{integer});
-    b.call(s.modelCom,b.type("Beyond.Gameplay.Core","Entity"),"get_modelCom",Class,{});
+    s.scene.bind(b);
+    s.squad.bind(b);
     b.call(s.model,b.type("Beyond.Gameplay.View","BaseModelComponent"),"get_model",Class,{});
-    b.call(s.name,object,"get_name",String,{});
-    b.call(s.gameObject,component,"get_gameObject",Class,{});
-    b.call(s.componentTransform,component,"get_transform",Class,{});
     b.call(s.objectTransform,gameObject,"get_transform",Class,{});
     b.call(s.activeSelf,gameObject,"get_activeSelf",Boolean,{});
-    b.call(s.activeInHierarchy,gameObject,"get_activeInHierarchy",Boolean,{});
     b.call(s.parent,transform,"get_parent",Class,{});
     b.call(s.childCount,transform,"get_childCount",Int32,{});
     b.call(s.child,transform,"GetChild",Class,{{Int32}});
     b.call(s.read,transform,"GetLocalPositionAndRotation",Void,{{ValueType},{ValueType}});
     b.call(s.write,transform,"SetLocalPositionAndRotation",Void,{{ValueType},{ValueType}});
-    s.squad=b.offset(b.type("Beyond.Gameplay","GamePlayer"),"squadManager");
-    s.cachedPtr=b.offset(object,"m_CachedPtr");
-    const auto manager=b.type("Beyond.Gameplay.View","CameraManager");
-    b.call(s.tick,manager,"TailLateTick",Void,{{Float}});
+    b.call(s.tick,b.type("Beyond.Gameplay.View","CameraManager"),"TailLateTick",Void,{{Float}});
     if (!s.link.missing.empty()) return false;
     // Menus are a part of their own: without them the squad still works.
     std::string lacking;
     b.missing=&lacking;
-    s.displayClass=b.type("Beyond.Gameplay.View","CharUIModelMono");
-    Call<void(Object)> awake,update;
-    b.call(awake,s.displayClass,"OnAwake",Void,{});
+    s.menus=s.displays.bind(b,models::Nodes,&display_awake);
+    if (!s.menus) s.notes.add("Engine nodes without menu characters: "+lacking);
+    Call<void(Object)> update;
     b.call(update,b.type("Beyond","TailGameLoop"),"LateUpdate",Void,{});
-    b.call(s.length,array,"get_Length",Int32,{});
-    b.call(s.valueAt,array,"GetValue",28,{{Int32}});
-    b.call(s.findAll,object,"FindObjectsByType",29,{{Class},{ValueType}},true);
-    b.exported(s.classType,"il2cpp_class_get_type");
-    b.exported(s.typeObject,"il2cpp_type_get_object");
-    s.displays=lacking.empty();
-    if (s.displays && !models::attach(reinterpret_cast<void *>(awake.fn),models::UiAwake,models::After,models::Nodes,&display_awake)) {
-        s.displays=false;
-        lacking="CharUIModelMono.OnAwake hook";
-    }
-    if (!s.displays) s.notes.add("Engine nodes without menu characters: "+lacking);
     if (!world::attach(reinterpret_cast<void *>(s.tick.fn),world::Nodes,&tick)) {
         s.link.missing="TailLateTick hook";
         return false;
@@ -505,7 +411,7 @@ void report(std::ostream &log) {
     log<<"Engine nodes "<<engine::label(now.state)<<" rules="<<now.rules<<" active="<<now.live<<" models="<<now.models
        <<" bound="<<now.bound<<" moved="<<now.moved<<" writes="<<s.writes.load()<<" returns="<<s.returns.load()
        <<" scans="<<s.scans.load()<<" failures="<<now.failures;
-    if (s.link.ready()) log<<" menus="<<s.displays<<" pausedFrames="<<s.pausedFrames;
+    if (s.link.ready()) log<<" menus="<<s.menus<<" pausedFrames="<<s.pausedFrames;
     if (now.state==engine::Link::Unavailable && !s.link.missing.empty()) log<<" missing="<<s.link.missing;
     log<<std::endl;
 }

@@ -54,9 +54,9 @@ struct NativeOptions {
     // game/squad_fx.h; negative (off) leaves each to the game. Unrelated to
     // rain, which switches the rain maps of Mod materials.
     float squadRain=-1,squadWet=-1,squadWetGlobal=-1,squadSnow=-1;
-    // The game's own ink versions of a weapon and of the administrators,
-    // on this computer only (game/ink_look.h).
-    bool inkWeapon{},inkCharacter{};
+    // The game's own ink versions of a weapon, of the administrators and of
+    // their effects, on this computer only (game/ink_look.h).
+    bool inkWeapon{},inkCharacter{},inkEffects{};
     bool valid=true;
 };
 // Whether the runtime's own shortcuts take a key name. Only the reload key can

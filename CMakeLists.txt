@@ -197,8 +197,10 @@ add_library(efruntime STATIC
   src/game/squad_fx.cpp src/game/squad_fx.h
   src/game/world_tick.cpp
   src/game/engine_link.cpp src/game/engine_link.h src/game/model_events.cpp src/game/model_events.h
+  src/game/live_scene.cpp src/game/live_scene.h
   src/game/model_nodes.cpp src/game/model_nodes.h src/game/node_pose.h
   src/game/ink_look.cpp src/game/ink_look.h src/game/ink_table.h
+  src/game/ink_interface.cpp src/game/ink_interface.h src/game/ink_parts.h
   src/game/crash_upload.cpp src/game/crash_upload.h
 
   src/shader/cutout.cpp

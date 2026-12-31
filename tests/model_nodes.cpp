@@ -35,17 +35,19 @@ unsigned names,writes;
 void connect_fake(Fx &s) {
     fake::bind(s.api);
     static void *player[2]{nullptr,&squad};
-    s.squad=sizeof(void *);
-    s.cachedPtr=fake::cachedPtr;
-    s.player.fn=[](const void *)->Object {return player;};
-    s.loading.fn=[](Object,const void *) {return squadLoading;};
-    s.count.fn=[](Object,const void *) {return int32_t(squadModels.size());};
-    s.member.fn=[](Object,int32_t i,const void *)->Object {return object(squadModels[size_t(i)]);};
-    s.modelCom.fn=s.model.fn=s.gameObject.fn=s.objectTransform.fn=s.componentTransform.fn=
+    s.scene.api=&s.api;
+    s.scene.cachedPtr=fake::cachedPtr;
+    s.squad.squad=sizeof(void *);
+    s.menus=true;
+    s.squad.player.fn=[](const void *)->Object {return player;};
+    s.squad.loading.fn=[](Object,const void *) {return squadLoading;};
+    s.squad.count.fn=[](Object,const void *) {return int32_t(squadModels.size());};
+    s.squad.member.fn=[](Object,int32_t i,const void *)->Object {return object(squadModels[size_t(i)]);};
+    s.squad.model.fn=s.model.fn=s.scene.gameObject.fn=s.objectTransform.fn=s.scene.transform.fn=
         [](Object o,const void *)->Object {return o;};
-    s.name.fn=[](Object o,const void *)->Object {++names;return &node(o)->name;};
+    s.scene.name.fn=[](Object o,const void *)->Object {++names;return &node(o)->name;};
     s.parent.fn=[](Object o,const void *)->Object {return node(o)->up?object(node(o)->up):nullptr;};
-    s.activeSelf.fn=s.activeInHierarchy.fn=[](Object o,const void *) {return node(o)->active;};
+    s.activeSelf.fn=s.scene.activeInHierarchy.fn=[](Object o,const void *) {return node(o)->active;};
     s.childCount.fn=[](Object o,const void *) {return int32_t(node(o)->children.size());};
     s.child.fn=[](Object o,int32_t i,const void *)->Object {return object(node(o)->children[size_t(i)]);};
     s.read.fn=[](Object o,Vec3 *p,Quat *q,const void *) {*p=node(o)->pose.position;*q=node(o)->pose.rotation;};
@@ -173,12 +175,12 @@ int run() {
     for (auto *n:{display,model,root,hand,weapon}) n->native=nullptr;
     const auto total=writes;
     frame(s,true);
-    CHECK(s.models.empty() && s.held.empty() && s.displayed.empty() && writes==total && fake::handles().empty());
+    CHECK(s.models.empty() && s.held.empty() && s.displays.list.empty() && writes==total && fake::handles().empty());
 
     // A game that keeps throwing ends the module, not the frame.
     squadModels={model};
     model->native=model;
-    s.player.fn=[](const void *)->Object {throw 1;};
+    s.squad.player.fn=[](const void *)->Object {throw 1;};
     for (unsigned i=0;i<failureLimit+5;++i) frame(s,true);
     CHECK(s.broken && s.failures==failureLimit);
     return 0;

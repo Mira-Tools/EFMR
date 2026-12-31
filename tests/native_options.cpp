@@ -184,11 +184,14 @@ material=textures
         CHECK(mods.enabled());
     }
     // The ink appearance: every part off by default, with a switch of its own.
-    CHECK(!vm.options().inkWeapon && !vm.options().inkCharacter);
+    CHECK(!vm.options().inkWeapon && !vm.options().inkCharacter && !vm.options().inkEffects);
     load("[native]\nink_weapon=on\n");
     CHECK(vm.options().valid && vm.options().inkWeapon && !vm.options().inkCharacter);
     load("[native]\nink_character=on\nink_weapon=off\n");
     CHECK(vm.options().valid && !vm.options().inkWeapon && vm.options().inkCharacter);
+    load("[native]\nink_effects=on\n");
+    CHECK(vm.options().valid && vm.options().inkEffects && !vm.options().inkCharacter);
+    load("[native]\nink_character=on\n");
     load("[native]\nink_character=1\n");
     CHECK(!vm.options().valid && vm.options().inkCharacter);
     load("[native]\nmenu=on\n");

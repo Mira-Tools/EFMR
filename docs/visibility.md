@@ -91,4 +91,4 @@ From version 1.1.0.256, `outline`, `outline_key`, `outline_color` and `outline_w
 
 From version 1.1.0.257, `squad_rain`, `squad_wet` and `squad_snow` control material effects on the four squad members. Version 1.1.0.263 adds `squad_wet_global`, a separate wetness channel on those same materials. Each defaults to `off`. The separate `rain` switch controls Mod rain maps. See [Squad material weather](squad-wetness.md).
 
-`ink_weapon` and `ink_character` show the game's own ink versions of a weapon and of the administrators on this computer. Both default to `off`. See [ink appearance](ink-appearance.md) (in Chinese).
+`ink_weapon`, `ink_character` and `ink_effects` show the game's own ink versions of a weapon, of the administrators and of the female one's attack effects on this computer. All default to `off`. See [ink appearance](ink-appearance.md) (in Chinese).
