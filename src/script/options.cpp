@@ -131,6 +131,8 @@ NativeOptions read_options(const std::filesystem::path &base,const NativeOptions
         else if (key=="damage_text") selected.damageText=enabled;
         else if (key=="menu_only") selected.menuOnly=enabled;
         else if (key=="outline") selected.outline=enabled;
+        else if (key=="ink_weapon") selected.inkWeapon=enabled;
+        else if (key=="ink_character") selected.inkCharacter=enabled;
         else return invalid();
     }
     return seen.empty()?invalid():selected;

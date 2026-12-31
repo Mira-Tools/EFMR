@@ -183,6 +183,16 @@ material=textures
         mods.configure(vm,log);
         CHECK(mods.enabled());
     }
+    // The ink appearance: every part off by default, with a switch of its own.
+    CHECK(!vm.options().inkWeapon && !vm.options().inkCharacter);
+    load("[native]\nink_weapon=on\n");
+    CHECK(vm.options().valid && vm.options().inkWeapon && !vm.options().inkCharacter);
+    load("[native]\nink_character=on\nink_weapon=off\n");
+    CHECK(vm.options().valid && !vm.options().inkWeapon && vm.options().inkCharacter);
+    load("[native]\nink_character=1\n");
+    CHECK(!vm.options().valid && vm.options().inkCharacter);
+    load("[native]\nmenu=on\n");
+    CHECK(vm.options().valid && !vm.options().inkCharacter);
     // The squad outline: off by default, white at the effect's own width.
     CHECK(!vm.options().outline && vm.options().outlineKey.empty() && vm.options().outlineColor==0xffffff &&
           vm.options().outlineWidth==0.06f);

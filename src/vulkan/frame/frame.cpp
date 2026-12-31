@@ -9,6 +9,7 @@
 #include "game/dance.h"
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
+#include "game/ink_look.h"
 #include "game/controllers.h"
 #include "key_input.h"
 #include <algorithm>
@@ -60,6 +61,7 @@ static void present_scripts() {
         squad::on_frame();
         dance::on_frame(rt->log);
         nodes::on_frame();
+        ink::on_frame();
     }
     const auto now=std::chrono::steady_clock::now();
     ef::Frame f;

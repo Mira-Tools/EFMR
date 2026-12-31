@@ -195,6 +195,7 @@ add_library(efruntime STATIC
   src/game/world_tick.cpp
   src/game/engine_link.cpp src/game/engine_link.h src/game/model_events.cpp src/game/model_events.h
   src/game/model_nodes.cpp src/game/model_nodes.h src/game/node_pose.h
+  src/game/ink_look.cpp src/game/ink_look.h src/game/ink_table.h
   src/game/crash_upload.cpp src/game/crash_upload.h
 
   src/shader/cutout.cpp
@@ -396,10 +397,12 @@ endforeach()
 add_executable(uid_unity_tests tests/uid_unity.cpp)
 target_link_libraries(uid_unity_tests PRIVATE efruntime)
 add_test(NAME uid_unity COMMAND uid_unity_tests)
-# Compiles the module itself, to run it against fake objects.
-add_executable(model_nodes_tests tests/model_nodes.cpp tests/fake_engine.h)
-target_link_libraries(model_nodes_tests PRIVATE efruntime user32)
-add_test(NAME model_nodes COMMAND model_nodes_tests)
+# These compile the module itself, to run it against fake objects.
+foreach(test IN ITEMS model_nodes ink_look)
+  add_executable(${test}_tests tests/${test}.cpp tests/fake_engine.h)
+  target_link_libraries(${test}_tests PRIVATE efruntime minhook user32)
+  add_test(NAME ${test} COMMAND ${test}_tests)
+endforeach()
 add_executable(hook_probe_tests tests/hook_probe.cpp)
 target_link_libraries(hook_probe_tests PRIVATE efruntime user32)
 add_test(NAME hook_probe COMMAND hook_probe_tests)

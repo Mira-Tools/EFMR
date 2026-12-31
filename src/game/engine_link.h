@@ -94,6 +94,13 @@ struct Link {
             state.store(Pending);
         } else if (!want && s==Pending) state.store(Idle);
     }
+    // Connects once more, for entries that were not wanted before.
+    void again() {
+        if (!ready()) return;
+        attempts=0;
+        nextAttempt=1;
+        state.store(Pending);
+    }
     // Binds and hooks for `discover`, which returns whether the module can
     // work. It runs attached to the managed domain.
     using Discover=bool (*)(Binder &);
