@@ -1,9 +1,12 @@
 #include "camera_settings.h"
+#include "script/replace_file.h"
 #include "script/virtual_key.h"
 #include <charconv>
 #include <cstdint>
 #include <cmath>
 #include <fstream>
+#include <iterator>
+#include <utility>
 #include <windows.h>
 
 namespace ef::camera {
@@ -13,7 +16,8 @@ std::string_view trim(std::string_view s) {
     return start==s.npos?std::string_view{}:s.substr(start,s.find_last_not_of(" \t\r")-start+1);
 }
 constexpr const char *defaults[KeyCount]={"w","s","a","d","space","control","q","e","shift","home","f6","",
-    "prior","next","subtract","add","insert","end","delete"};
+    "prior","next","subtract","add","insert","end","delete","","multiply","",""};
+constexpr std::string_view shots[]={"off","orbit","crane","truck"};
 
 struct Range {std::string_view name;float low,high;float Speeds::*field;};
 constexpr Range ranges[]={
@@ -49,9 +53,9 @@ bool chord(std::string_view value,pad::Bindings &bindings) {
     return plus!=value.npos && choice(value.substr(0,plus),pad::names,keys[0]) &&
         choice(value.substr(plus+1),pad::names,keys[1]) && keys[0] && keys[1] && keys[0]!=keys[1];
 }
-// A blur amount, 0 included.
-bool blur(std::string_view value,float &out) {
-    if (value!="0") return number(value,0,maxBlur,out);
+// 0 included.
+bool from_zero(std::string_view value,float high,float &out) {
+    if (value!="0") return number(value,0,high,out);
     out=0;
     return true;
 }
@@ -76,14 +80,16 @@ Settings parse_settings(std::string_view text) {
     s.present=true;
     bool section=false;
     // One bit per key, then enabled, pad_toggle, the speeds, follow, fov, the
-    // depth of field and the keyframes.
+    // depth of field, the keyframes, the pad, smoothing and the shots.
     constexpr uint64_t enabledBit=1ull<<KeyCount,padBit=enabledBit<<1,speedBit=padBit<<1;
     constexpr uint64_t followBit=speedBit<<std::size(ranges),fovBit=followBit<<1,dofBit=fovBit<<1;
     constexpr uint64_t focusBit=dofBit<<1,nearBit=focusBit<<1,farBit=nearBit<<1,bandBit=farBit<<1;
     constexpr uint64_t pathBit=bandBit<<1,segmentBit=pathBit<<1,loopBit=segmentBit<<1,easeBit=loopBit<<1;
     constexpr uint64_t chordBit=easeBit<<1,moveBit=chordBit<<1,turnBit=moveBit<<1,actionBit=turnBit<<1;
     constexpr uint64_t modeBit=actionBit<<pad::Count,subjectBit=modeBit<<1,targetBit=subjectBit<<1;
-    static_assert(targetBit);
+    constexpr uint64_t smoothBit=targetBit<<1,invertBit=smoothBit<<1,shotBit=invertBit<<1;
+    constexpr uint64_t shotSpeedBit=shotBit<<1,shotSecondsBit=shotSpeedBit<<1,shotHeightBit=shotSecondsBit<<1;
+    static_assert(shotHeightBit);
     uint64_t seen{};
     while (!text.empty()) {
         const auto end=text.find('\n');
@@ -119,8 +125,8 @@ Settings parse_settings(std::string_view text) {
             if (value=="auto") s.dofFocus=0;
             else ok=number(value,0,maxFocus,s.dofFocus) && s.dofFocus>=minFocus;
         }
-        else if (key=="dof_near") {bit=nearBit;ok=blur(value,s.dofNear);}
-        else if (key=="dof_far") {bit=farBit;ok=blur(value,s.dofFar);}
+        else if (key=="dof_near") {bit=nearBit;ok=from_zero(value,maxBlur,s.dofNear);}
+        else if (key=="dof_far") {bit=farBit;ok=from_zero(value,maxBlur,s.dofFar);}
         else if (key=="dof_band") {bit=bandBit;ok=number(value,0,1,s.dofBand);}
         else if (key=="path") {bit=pathBit;ok=flag(value,s.path);}
         else if (key=="path_mode") {
@@ -142,6 +148,15 @@ Settings parse_settings(std::string_view text) {
         }
         else if (key=="path_loop") {bit=loopBit;ok=flag(value,s.pathLoop);}
         else if (key=="path_ease") {bit=easeBit;ok=flag(value,s.pathEase);}
+        else if (key=="smoothing") {bit=smoothBit;ok=from_zero(value,1,s.smoothing);}
+        else if (key=="mouse_invert_y") {bit=invertBit;ok=flag(value,s.speeds.invert);}
+        else if (key=="shot") {bit=shotBit;ok=choice(value,shots,s.shot);}
+        else if (key=="shot_speed") {
+            bit=shotSpeedBit;
+            ok=number(value,-maxShotSpeed-1,maxShotSpeed,s.shotSpeed) && s.shotSpeed>=-maxShotSpeed && s.shotSpeed!=0;
+        }
+        else if (key=="shot_seconds") {bit=shotSecondsBit;ok=from_zero(value,maxShotSeconds,s.shotSeconds);}
+        else if (key=="shot_height") {bit=shotHeightBit;ok=from_zero(value,maxShotHeight,s.shotHeight);}
         else if (const auto r=std::find_if(std::begin(ranges),std::end(ranges),[&](const Range &x) {return x.name==key;});
                  r!=std::end(ranges)) {
             bit=speedBit<<(r-ranges);
@@ -172,8 +187,8 @@ Settings parse_settings(std::string_view text) {
         if (assigned&(1u<<button)) return invalid;
         assigned|=1u<<button;
     }
-    // Without the depth of field or the keyframes their keys stay free for
-    // other actions.
+    // Without the depth of field, the keyframes or a shot their keys stay
+    // free for other actions.
     auto unbind=[&](const auto &keys) {
         for (const auto k:keys) {
             s.keys[k]=0;
@@ -182,6 +197,7 @@ Settings parse_settings(std::string_view text) {
     };
     if (!s.dof) unbind(dofKeys);
     if (!s.path) unbind(pathKeys);
+    if (s.shot==ShotKind::Off) unbind(std::array{ShotKey});
     for (unsigned a=0;a<KeyCount;++a)
         for (unsigned b=a+1;b<KeyCount;++b) if (s.keys[a] && s.keys[a]==s.keys[b]) return invalid;
     return s;
@@ -204,5 +220,80 @@ Settings read_settings(const std::filesystem::path &base,const Settings &previou
         auto parsed=parse_settings({bytes.data(),size_t(in.gcount())});
         return parsed.valid?parsed:invalid();
     } catch (...) {return invalid();}
+}
+
+namespace {
+constexpr const char *pathFile="efmr-camera-path.txt";
+constexpr std::string_view foreignHeader="BE_CAMERA_PATH";
+constexpr size_t maxPathBytes=65536;
+// Farther from the origin a float no longer holds centimetres.
+constexpr float maxCoordinate=1e5f;
+}
+
+std::string format_path(std::span<const Pose> keys) {
+    std::string out="; EFMR camera path: position x y z, rotation x y z w, vertical field of view\n";
+    for (const auto &k:keys) {
+        const float row[]{k.position.x,k.position.y,k.position.z,k.rotation.x,k.rotation.y,k.rotation.z,k.rotation.w,k.fov};
+        for (size_t i=0;i<std::size(row);++i) {
+            char text[32];
+            out.append(text,std::to_chars(text,std::end(text),row[i]).ptr);
+            out+=i+1<std::size(row)?' ':'\n';
+        }
+    }
+    return out;
+}
+
+std::optional<std::vector<Pose>> parse_path(std::string_view text) {
+    if (text.starts_with("\xef\xbb\xbf")) text.remove_prefix(3);
+    std::vector<Pose> keys;
+    for (bool first=true;!text.empty();) {
+        const auto end=text.find('\n');
+        auto line=trim(text.substr(0,end));
+        text.remove_prefix(end==text.npos?text.size():end+1);
+        if (line.empty() || line.front()==';' || line.front()=='#') continue;
+        if (std::exchange(first,false) && line.starts_with(foreignHeader)) {
+            if (trim(line.substr(foreignHeader.size()))!="1") return {};
+            continue;
+        }
+        float row[8]{};
+        size_t count=0;
+        constexpr std::string_view blank=" \t,";
+        while (!line.empty()) {
+            const auto stop=line.find_first_of(blank);
+            const auto word=line.substr(0,stop);
+            line=stop==line.npos?std::string_view{}:line.substr(std::min(line.find_first_not_of(blank,stop),line.size()));
+            if (count==std::size(row)) return {};
+            const auto [at,ec]=std::from_chars(word.data(),word.data()+word.size(),row[count]);
+            if (ec!=std::errc{} || at!=word.data()+word.size() || !std::isfinite(row[count])) return {};
+            ++count;
+        }
+        const Quat q{row[3],row[4],row[5],row[6]};
+        const auto size=dot(q,q);
+        if (count!=std::size(row) || !(size>0.9f && size<1.1f) || !(row[7]>=minFov && row[7]<=maxFov) ||
+            std::max({std::abs(row[0]),std::abs(row[1]),std::abs(row[2])})>maxCoordinate ||
+            keys.size()==maxKeyframes) return {};
+        keys.push_back({{row[0],row[1],row[2]},normalize(q),row[7]});
+    }
+    if (keys.empty()) return {};
+    return keys;
+}
+
+bool save_path(const std::filesystem::path &base,std::span<const Pose> keys) {
+    return replace_file(base/pathFile,format_path(keys));
+}
+
+PathFile load_path(const std::filesystem::path &base,std::vector<Pose> &keys) {
+    const auto path=base/pathFile;
+    std::error_code ec;
+    if (!std::filesystem::exists(path,ec) && !ec) return PathFile::Missing;
+    std::string bytes(maxPathBytes+1,'\0');
+    std::ifstream in(path,std::ios::binary);
+    in.read(bytes.data(),std::streamsize(bytes.size()));
+    if (!in.eof() || in.bad()) return PathFile::Invalid;
+    bytes.resize(size_t(in.gcount()));
+    auto read=parse_path(bytes);
+    if (!read) return PathFile::Invalid;
+    keys=std::move(*read);
+    return PathFile::Loaded;
 }
 }

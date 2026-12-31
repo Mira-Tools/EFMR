@@ -2,7 +2,7 @@
 
 Version 0.1.0.225 added a free camera. From version 0.1.0.228 it uses the game's ordinary controls. Version 0.1.0.231 keeps nearby characters visible. Version 1.1.0.235 reads the mouse from Unity. When the free camera is on, the keyboard, mouse, wheel and gamepad fly the game's own main camera instead of moving the character. The game then culls and renders from the new view, and computes the previous-frame matrices and DLSS motion vectors itself.
 
-From version 1.1.0.241 the free camera gives way to loading screens, cutscenes and videos, lowers the near plane for close views, keeps moving while the game is paused, and can follow the main character. The same file can also set the field of view of the game camera. From version 1.1.0.254 the free camera can blur the scene in front of and behind a focus distance, see [Depth of field](#depth-of-field). From version 1.1.0.255 it can record keyframes and fly through them, see [Keyframes](#keyframes).
+From version 1.1.0.241 the free camera gives way to loading screens, cutscenes and videos, lowers the near plane for close views, keeps moving while the game is paused, and can follow the main character. The same file can also set the field of view of the game camera. From version 1.1.0.254 the free camera can blur the scene in front of and behind a focus distance, see [Depth of field](#depth-of-field). From version 1.1.0.255 it can record keyframes and fly through them, see [Keyframes](#keyframes). From version 1.1.0.367 its movement can be [smoothed](#smoothing), it can [circle the character](#shots) and keyframes can be [saved to a file](#keyframe-file).
 
 The runtime reads the optional `efmr-camera.ini` file beside the runtime DLL at startup and on F10. Leave the file absent to keep the feature off. The runtime then neither connects to the game code nor installs hooks. Use UTF-8 and at most 4096 bytes, including any BOM. An invalid file retains the previous selection.
 
@@ -60,13 +60,14 @@ While the free camera flies, the character ignores movement, jumps, skills and a
 | Roll | `roll_left`, `roll_right` | LB, RB |
 | Zoom | Wheel | D-pad up and down |
 | Four times faster | Hold `fast` | Press the left stick |
+| Quarter speed | Hold `slow` (unbound by default) | |
 | Reset | `reset` | Press the right stick |
 
 Movement follows the camera's own view. Up and down follow the world vertical. Turning left and right rotates about the world vertical. Looking up and down stops 1 degree short of vertical. The view stays between 1 and 150 degrees. Reset returns to the game camera's position and direction, levels the roll and restores the game's field of view.
 
 The runtime reads gamepads through the game, so every gamepad the game supports works. The runtime reads the keyboard keys above directly, whatever the game's key bindings are. Keys only respond while the game window has focus.
 
-The mouse turns the camera while the game hides the cursor. Each frame the runtime reads Unity's `Mouse X` and `Mouse Y` axes, which report the movement of the mouse itself. It never reads or moves the cursor, which the game holds in place while hidden. Moving right turns right and moving up looks up. While the game shows the cursor, for example in a menu, the mouse does not turn the camera. The selected turn stick adds its own turn.
+The mouse turns the camera while the game hides the cursor. Each frame the runtime reads Unity's `Mouse X` and `Mouse Y` axes, which report the movement of the mouse itself. It never reads or moves the cursor, which the game holds in place while hidden. Moving right turns right and moving up looks up. While the game shows the cursor, for example in a menu, the mouse does not turn the camera. The selected turn stick adds its own turn. With `mouse_invert_y=on`, moving the mouse up looks down; the stick is not affected.
 
 The game fades characters, weapons and NPCs that come close to the camera or stand between the camera and its target, and fades the main character when the camera looks steeply up or down. While the free camera is on, including while it is held, the runtime pauses these fades and restores anything already faded. Switching off resumes the game's behaviour.
 
@@ -108,7 +109,15 @@ pad_reset=r3
 * `wheel_zoom`: magnification per wheel notch, from just above 1 to 10. A held d-pad zooms by ten notches a second.
 * `mouse_turn`: degrees per count of mouse movement, up to 10. A count is the smallest step the mouse reports, so Windows pointer speed and acceleration do not apply. The game's own mouse sensitivity does not apply.
 
+`fast` and `slow` act on movement only. Held together they cancel out.
+
 A frame never advances by more than 0.1 seconds.
+
+## Smoothing
+
+`smoothing` takes a number from 0 (default, off) to 1. The picture then trails the controls: moving, turning, rolling and zooming start and stop softly. Each frame the picture covers a share of the remaining way, `1 - exp(-r * seconds)`, where `r` falls evenly from 30 a second just above 0 to 1.5 at 1. `0.3` takes the edge off hand movement; `0.9` drifts for about a second after a key is released, and `1` for two to three.
+
+Only the controls are smoothed. With `follow=on` the camera keeps up with the character without delay, and keyframe playback, [shots](#shots) and reset show their exact pose. A keyframe records what the screen shows. The setting works with the camera held as well: the picture settles where the controls left it.
 
 ## Depth of field
 
@@ -167,6 +176,21 @@ The path runs through the keyframe positions on a smooth curve. The direction tu
 
 When normal playback ends or is stopped, the free camera stays at the last pose played and flies on from there. Reset (`reset` or the right stick by default) stops a playback and returns to the game camera. Switching the free camera off, any load, cutscene, video or the game's photo mode, and reloading stop a playback. The keyframes stay in memory until `path_clear` or until the game closes.
 
+### Keyframe file
+
+`path_save` writes the recorded keyframes to `efmr-camera-path.txt` beside the runtime DLL, and `path_load` replaces the recorded ones with those in the file and stops a playback. Both keys are unbound by default, need `path=on` and follow the rules of the other keyframe keys. Saving without a keyframe does nothing. The file is read and written on a thread of its own, so the frame does not wait for the disk.
+
+```ini
+[camera]
+path=on
+path_save=f5
+path_load=f8
+```
+
+Each line of the file is one keyframe: the position x, y and z in metres, the rotation as a quaternion x, y, z and w, and the vertical field of view in degrees, separated by spaces, tabs or commas. Lines that start with `;` or `#` are comments. Files with the header line `BE_CAMERA_PATH 1` and the same rows are read as well. The file may hold 1 to 64 keyframes and 65536 bytes. If any row is wrong, nothing is loaded and the recorded keyframes stay. Keyframes are in world space, so a file belongs to the map it was recorded on.
+
+### Jumps
+
 Starting a playback moves the camera to the first keyframe at once, and so does each new pass of a loop. The game may then show one frame of smearing from the jump. The report counts these jumps.
 
 ### Dolly zoom
@@ -191,6 +215,32 @@ With two or more keys, the camera uses the recorded positions and rotations. It 
 
 The usual timing, ease and loop settings apply. A completed shot stays on its final pose. Pressing play again during the shot, clearing keys, losing focus or reloading restores the pre-shot free view and zoom. Recording during the shot captures the current view before cancelling. Reset still returns to the game view. If the path takes the reference point behind the camera, outside the distance range or beyond the lens limits, playback stops and restores the pre-shot view. The report counts these stops in `dollyStops`.
 
+## Shots
+
+A shot moves the camera around the main character by itself. Off by default; `shot_key` is then unbound and free for other actions.
+
+```ini
+[camera]
+shot=orbit
+shot_key=multiply
+shot_speed=15
+shot_seconds=0
+shot_height=1.2
+```
+
+* `shot`: `off` (default), or one of
+  * `orbit`: goes round the character at the distance and height the camera has, and looks at it. `shot_speed` is in degrees a second, 15 by default. It goes along when the character walks.
+  * `crane`: moves straight up and looks at the character. `shot_speed` is in metres a second, 0.5 by default.
+  * `truck`: moves to the right of the view without turning, in metres a second, 0.5 by default.
+* `shot_speed`: up to 360. A negative speed goes the other way: the opposite sense, down, or left.
+* `shot_seconds`: the length of the shot, up to 600. `0` (default) runs until the key is pressed again.
+* `shot_height`: the height above the character's feet that `orbit` and `crane` look at, from 0 to 10 metres.
+* `shot_key` starts the shot from the current view and ends it. It acts once per press and only while the free camera flies, and follows the key rules of the [keyframe](#keyframes) keys.
+
+A shot takes 0.6 seconds to reach its speed and 0.6 seconds to lose it. In the first 0.6 seconds `orbit` and `crane` also turn the view to the character; the roll and the field of view stay as they were. Pressing the key ends the shot softly, and pressing it again stops it at once. While a shot runs, movement, turning and zoom are ignored. Holding the camera lets the character play while the shot goes on. With `follow=on`, `crane` and `truck` go along with the character too. Shots run on real time, also while the game is paused.
+
+`orbit` and `crane` need a main character and do not start without one. Reset, starting a keyframe playback, switching the free camera off and reloading stop a shot. A shot can be recorded: `path_add` works while it runs.
+
 ## Report
 
 The runtime log contains a `Free camera` line when the state or a counter changes, at most once per statistics interval.
@@ -212,6 +262,8 @@ The runtime log contains a `Free camera` line when the state or a counter change
   * `dofActive` is the component's own `IsActive()` after the write, `dofManual` its `manualEnable`, and `dofQuality` the main camera's `HGCamera.enableDepthOfField`, which the graphics settings can turn off. Each reads `1`, `0`, or `unread` before the first write or when the method is missing. With `dofActive=0` or `dofQuality=0` the game does not draw the blur whatever the runtime writes.
   * `dofFocus` is the focus distance in metres. `dofNear` and `dofFar` show the written range as start..end@radius.
 * With `path=on` the line goes on with the keyframes: `keyframes` is the number recorded, `playing` is 1 during playback, `plays` counts the playbacks started and `jumps` counts the jumps to the first keyframe, at each start and each new pass of a loop.
+* With `path_save` or `path_load` bound the line goes on with `pathFile`, the outcome of the last use of the keyframe file: `none`, `saved`, `loaded`, `missing`, `invalid` or `unwritable`. `fileUses` counts the uses.
+* With a shot selected, `shot` is 1 while it runs and `shots` counts the shots started.
 * An `unavailable` line lists the missing game methods. Notes in parentheses list optional inputs that are not available.
 * A note such as `TailLateTick entry shared with Foo` means that another method of the same game class starts at the same code, so the hook also receives its calls.
 

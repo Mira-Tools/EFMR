@@ -90,10 +90,12 @@ struct Speeds {
     // Metres per second, stick degrees per second, roll degrees per second,
     // magnification per wheel notch, mouse degrees per count.
     float move=3,turn=120,roll=45,wheel=1.1f,mouse=0.1f;
+    // Moving the mouse up looks down.
+    bool invert{};
 };
 // Wheel notches per second of a held d-pad.
 inline constexpr float padZoomRate=10;
-inline constexpr float fastFactor=4;
+inline constexpr float fastFactor=4,slowFactor=0.25f;
 
 // One frame of input. Axes are -1..1 unless noted.
 struct Input {
@@ -104,7 +106,7 @@ struct Input {
     Vec2 stick{};      // right stick: +y up
     float wheel{};     // notches, positive zooms in
     float zoom{};      // d-pad, positive zooms in
-    bool fast{};
+    bool fast{},slow{};
 };
 
 // The free camera's absolute pose. Main thread only in the runtime.
@@ -128,15 +130,51 @@ struct Free {
     void step(const Input &in,float dt,const Speeds &s) {
         const float t=std::clamp(dt,0.f,0.1f);
         yaw=wrap(yaw+in.mouse.x*s.mouse+in.stick.x*s.turn*t);
-        pitch=std::clamp(pitch+in.mouse.y*s.mouse-in.stick.y*s.turn*t,-maxPitch,maxPitch);
+        pitch=std::clamp(pitch+(s.invert?-in.mouse.y:in.mouse.y)*s.mouse-in.stick.y*s.turn*t,-maxPitch,maxPitch);
         roll=wrap(roll+std::clamp(in.roll,-1.f,1.f)*s.roll*t);
         Vec2 m=in.move;
         if (const float l=std::sqrt(m.x*m.x+m.y*m.y);l>1) m={m.x/l,m.y/l};
-        const float speed=s.move*(in.fast?fastFactor:1)*t;
+        const float speed=s.move*(in.fast?fastFactor:1)*(in.slow?slowFactor:1)*t;
         position=position+rotate(euler(pitch,yaw,roll),Vec3{m.x,0,m.y}*speed)+
             Vec3{0,std::clamp(in.lift,-1.f,1.f)*speed,0};
         zoom=clamp_zoom(fov,zoom*std::pow(s.wheel,in.wheel+in.zoom*padZoomRate*t));
     }
+};
+
+// The picture trails the controls: how far it still is behind the free
+// view. Only what the controls change is added, so a followed character, a
+// path or a shot moves the picture without delay.
+struct Smooth {
+    Vec3 position{};
+    // Degrees, and the logarithm of the magnification.
+    float pitch{},yaw{},roll{},zoom{};
+    void push(const Free &before,const Free &after) {
+        position=position+(after.position-before.position);
+        pitch+=after.pitch-before.pitch;
+        yaw+=wrap(after.yaw-before.yaw);
+        roll+=wrap(after.roll-before.roll);
+        zoom+=std::log(after.zoom/before.zoom);
+    }
+    // amount in 0..1: 0 catches up at once, 1 at the slowest rate.
+    void settle(float dt,float amount) {
+        const float keep=amount>0?std::exp(-std::lerp(fastest,slowest,amount)*std::clamp(dt,0.f,0.1f)):0;
+        position=position*keep;
+        pitch*=keep;
+        yaw*=keep;
+        roll*=keep;
+        zoom*=keep;
+    }
+    Free shown(const Free &view) const {
+        Free f=view;
+        f.position=view.position-position;
+        f.pitch=view.pitch-pitch;
+        f.yaw=wrap(view.yaw-yaw);
+        f.roll=wrap(view.roll-roll);
+        f.zoom=view.zoom*std::exp(-zoom);
+        return f;
+    }
+    // Shares of the distance per second, as rates of an exponential.
+    static constexpr float fastest=30,slowest=1.5f;
 };
 
 enum Switch : unsigned {ToggleKey=1,PadToggle=2,HoldKey=4};
@@ -421,6 +459,80 @@ struct Path {
         view.start(pose);
         return event;
     }
+};
+
+// Camera moves around the main character: around it, up or down past it, or
+// sideways along the view.
+enum class ShotKind {Off,Orbit,Crane,Truck};
+inline constexpr float maxShotSpeed=360,maxShotSeconds=600,maxShotHeight=10;
+struct Shot {
+    ShotKind kind{};
+    bool playing{};
+    // Degrees or metres per second; negative goes the other way.
+    float speed{};
+    // Seconds into the move, and its length, 0 until stopped.
+    double time{},end{};
+    // Who the move is about and the point it looks at.
+    const void *who{};
+    Vec3 target{};
+    // The view turns to the target from here.
+    float pitch{},yaw{};
+    double turned{};
+    // Seconds a move takes to gather speed and to lose it.
+    static constexpr double ramp=0.6;
+    // A truck needs no character.
+    bool start(ShotKind which,float rate,float seconds,const Free &view,const void *character,Vec3 at) {
+        if (which==ShotKind::Off || (which!=ShotKind::Truck && !character)) return false;
+        *this={which,true,rate,0,seconds,character,at,view.pitch,view.yaw};
+        return true;
+    }
+    // Slows down to a stop. While already slowing down, stops at once.
+    void finish() {
+        const double stop=time+std::min(time,ramp);
+        if (!(stop>0) || (end>0 && stop>=end)) playing=false;
+        else end=stop;
+    }
+    // carry: the move also goes along with the character, as an orbit always does.
+    void step(Free &view,float dt,const void *character,Vec3 at,bool carry) {
+        if (!playing) return;
+        const double before=covered(time);
+        time+=std::clamp(dt,0.f,0.1f);
+        if (end>0 && time>=end) {
+            time=end;
+            playing=false;
+        }
+        const float way=float(covered(time)-before)*speed;
+        if (character) {
+            if (character!=who) {
+                who=character;
+                pitch=view.pitch;
+                yaw=view.yaw;
+                turned=time;
+            } else if (carry || kind==ShotKind::Orbit) view.position=view.position+(at-target);
+            target=at;
+        }
+        if (kind==ShotKind::Truck) {
+            view.position=view.position+rotate(view.pose().rotation,{1,0,0})*way;
+            return;
+        }
+        if (kind==ShotKind::Orbit) view.position=target+rotate(axis_angle({0,1,0},way),view.position-target);
+        else view.position.y+=way;
+        const auto to=target-view.position;
+        const float flat=std::sqrt(to.x*to.x+to.z*to.z);
+        constexpr float deg=180/pi,close=1e-3f;
+        if (flat<close && std::abs(to.y)<close) return;
+        const float u=float(std::min((time-turned)/ramp,1.)),turn=u*u*(3-2*u);
+        view.pitch=std::lerp(pitch,std::clamp(std::atan2(-to.y,flat)*deg,-maxPitch,maxPitch),turn);
+        // Straight above or below, any heading looks at the target.
+        if (flat>=close) view.yaw=wrap(yaw+wrap(std::atan2(to.x,to.z)*deg-yaw)*turn);
+    }
+private:
+    // Seconds at full speed that cover the same way.
+    static double eased(double t) {
+        const double u=t/ramp;
+        return u<1?ramp*u*u*u*(1-u/2):t-ramp/2;
+    }
+    double covered(double t) const {return end>0 && t>end/2?2*eased(end/2)-eased(end-t):eased(t);}
 };
 
 // The target's movement since the previous frame. Nothing on the first frame

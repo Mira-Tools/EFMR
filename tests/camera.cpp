@@ -2,6 +2,8 @@
 #include "game/close_view.h"
 #include "script/virtual_key.h"
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <windows.h>
 
@@ -104,6 +106,182 @@ int free_camera() {
     f.reset({{4,5,6},euler(5,6,7),70});
     if (!approx(f.position,{4,5,6}) || !approx(f.pitch,5) || !approx(f.yaw,6) || f.roll!=0 || f.zoom!=1 ||
         !approx(f.pose().fov,70)) return 23;
+    return 0;
+}
+
+int smoothing() {
+    const Speeds s;
+    Free f;
+    f.start({{1,2,3},euler(10,170,0),50});
+    // Slow is a quarter of the speed and combines with fast.
+    Input in;
+    in.lift=1;
+    in.slow=true;
+    f.step(in,0.1f,s);
+    if (!approx(f.position,{1,2.075f,3})) return 190;
+    in.fast=true;
+    f.step(in,0.1f,s);
+    if (!approx(f.position,{1,2.375f,3})) return 191;
+    // Inverted, the mouse moved up looks down; the stick keeps its sense.
+    Speeds inverted;
+    inverted.invert=true;
+    in={};
+    in.mouse={0,-10};
+    in.stick={0,0.5f};
+    f.step(in,0.1f,inverted);
+    if (!approx(f.pitch,10+1-6)) return 192;
+    // Off, the picture is the free view itself.
+    Smooth smooth;
+    auto move=[&](float dt,float amount) {
+        const auto before=f;
+        in={};
+        in.move={0,1};
+        in.mouse={300,0};
+        in.wheel=1;
+        f.step(in,0.1f,s);
+        smooth.push(before,f);
+        smooth.settle(dt,amount);
+    };
+    move(0.016f,0);
+    if (!same(smooth.shown(f).pose(),f.pose())) return 193;
+    // On, it covers the share 1-exp(-r dt) of the way, across the turn of the
+    // yaw at 180 degrees as well, and gets there in the end.
+    const auto start=f;
+    move(0.05f,0.5f);
+    const float share=1-std::exp(-(30+1.5f)/2*0.05f);
+    auto shown=smooth.shown(f);
+    if (!approx(shown.position,start.position+(f.position-start.position)*share) ||
+        !approx(wrap(shown.yaw-start.yaw),30*share,1e-3f) || !approx(shown.zoom,std::pow(1.1f,1+share),1e-3f)) return 194;
+    // Several turns fast: the picture keeps the direction of the turn.
+    for (int i=0;i<10;++i) move(0.016f,1);
+    if (smooth.yaw<200) return 195;
+    // A followed character moves the picture at once.
+    const auto lag=smooth.position;
+    f.position=f.position+Vec3{5,0,0};
+    if (!approx(smooth.shown(f).position,f.position-lag)) return 196;
+    for (int i=0;i<200;++i) smooth.settle(0.1f,1);
+    if (!same(smooth.shown(f).pose(),f.pose())) return 197;
+    return 0;
+}
+
+int shots() {
+    const int a{},b{};
+    const Vec3 target{0,1,0};
+    auto distance_to=[&](const Free &v,Vec3 at) {return distance(v.position,at);};
+    auto looks_at=[&](const Free &v,Vec3 at) {
+        const auto d=at-v.position;
+        return dot(rotate(v.pose().rotation,{0,0,1}),d*(1/std::sqrt(dot(d,d))))>1-1e-5f;
+    };
+    // An orbit eases in, turns the view to the target meanwhile and then
+    // goes round at its speed and distance. The lens stays.
+    Free view;
+    view.start({{0,1,-4},euler(0,40,5),50});
+    view.zoom=1.5f;
+    Shot shot;
+    if (shot.start(ShotKind::Off,30,0,view,&a,target) || shot.start(ShotKind::Orbit,30,0,view,nullptr,{})) return 200;
+    if (!shot.start(ShotKind::Orbit,30,0,view,&a,target)) return 201;
+    shot.step(view,0.01f,&a,target,false);
+    if (std::abs(view.position.x)>0.001f || !approx(view.yaw,40,0.1f)) return 202;
+    for (int i=0;i<99;++i) shot.step(view,0.01f,&a,target,false);
+    if (!looks_at(view,target) || !approx(distance_to(view,target),4,1e-3f) || !approx(view.roll,5) || view.zoom!=1.5f) return 203;
+    // Half of the 0.6 s ramp is lost: 0.7 s at full speed in the first second.
+    if (!approx(view.position,rotate(euler(0,21,0),{0,0,-4})+target,1e-3f)) return 204;
+    // It keeps its distance to a character that walks, and another one is
+    // looked at without a jump.
+    const Vec3 walked{3,1,2};
+    shot.step(view,0,&a,walked,false);
+    if (!approx(distance_to(view,walked),4,1e-3f) || !looks_at(view,walked)) return 205;
+    const auto before=view;
+    shot.step(view,0,&b,target,false);
+    if (!same(before.pose(),view.pose())) return 206;
+    // The key slows it down over 0.6 s; pressed again it stops at once.
+    shot.finish();
+    const auto slowing=view.position;
+    for (int i=0;i<50;++i) shot.step(view,0.01f,&b,target,false);
+    if (!shot.playing || approx(view.position,slowing)) return 207;
+    for (int i=0;i<11;++i) shot.step(view,0.01f,&b,target,false);
+    if (shot.playing) return 208;
+    shot.start(ShotKind::Orbit,30,0,view,&a,target);
+    shot.step(view,0.1f,&a,target,false);
+    shot.finish();
+    shot.finish();
+    if (shot.playing) return 209;
+    // A timed crane rises by its speed for its time, less one ramp, and looks
+    // at the target. Its position stays unless it goes along.
+    view.start({{0,1,-4},euler(0,0,0),50});
+    shot.start(ShotKind::Crane,-0.5f,2,view,&a,target);
+    for (int i=0;i<200 && shot.playing;++i) shot.step(view,0.05f,&a,target,false);
+    if (shot.playing || !approx(view.position,{0,0.3f,-4},1e-3f) || !looks_at(view,target)) return 210;
+    shot.start(ShotKind::Crane,1,0,view,&a,target);
+    shot.step(view,0,&a,target+Vec3{1,0,0},false);
+    if (!approx(view.position,{0,0.3f,-4},1e-3f)) return 211;
+    shot.step(view,0,&a,target+Vec3{3,0,0},true);
+    if (!approx(view.position,{2,0.3f,-4},1e-3f)) return 212;
+    // A truck moves along the right of the view, keeps the direction and
+    // needs no character. A move shorter than its ramps still ends at rest.
+    view.start({{0,1,0},euler(0,90,0),50});
+    if (!shot.start(ShotKind::Truck,1,0.6f,view,nullptr,{})) return 213;
+    float last{},step{},most{};
+    while (shot.playing) {
+        shot.step(view,0.01f,nullptr,{},false);
+        step=last-view.position.z;
+        last=view.position.z;
+        most=std::max(most,step);
+    }
+    if (!approx(view.position,{0,1,-0.1125f*1},1e-3f) || !approx(view.yaw,90) || step>most/10 || most>=0.01f) return 214;
+    return 0;
+}
+
+int path_file() {
+    std::vector<Pose> keys{{{1.5f,-2.25f,1234.567f},euler(10,20,30),60},{{0.1f,0,-3},euler(-80,170,0),1}};
+    const auto text=format_path(keys);
+    const auto read=parse_path(text);
+    if (!read || read->size()!=2) return 220;
+    for (size_t i=0;i<2;++i)
+        if (!approx((*read)[i].position,keys[i].position,1e-9f) || !same_rotation((*read)[i].rotation,keys[i].rotation) ||
+            (*read)[i].fov!=keys[i].fov) return 221;
+    // The other layout has a header of its own; commas, tabs and CRLF are fine.
+    const auto other=parse_path("\xef\xbb\xbf" "BE_CAMERA_PATH 1\r\n1 2 3 0 0 0 1 45\r\n\r\n4,5,6,\t0,1,0,0,90\r\n");
+    if (!other || other->size()!=2 || (*other)[1].position.y!=5 || (*other)[1].rotation.y!=1 || (*other)[1].fov!=90) return 222;
+    std::string full;
+    for (size_t i=0;i<maxKeyframes;++i) full+="0 0 0 0 0 0 1 60\n";
+    if (!parse_path(full) || parse_path(full+"0 0 0 0 0 0 1 60")) return 223;
+    for (const char *bad:{"","; nothing\n","BE_CAMERA_PATH 2\n0 0 0 0 0 0 1 60\n","BE_CAMERA_PATH 1\n","0 0 0 0 0 0 1\n",
+                          "0 0 0 0 0 0 1 60 5\n","0 0 0 0 0 0 0 60\n","0 0 0 0 0 0 2 60\n","0 0 0 0 0 0 1 0\n",
+                          "0 0 0 0 0 0 1 151\n","0 0 nan 0 0 0 1 60\n","1e30 0 0 0 0 0 1 60\n","0 0 0 0 0 0 1 60x\n",
+                          "0 0 0 0 0 0 1 60\nBE_CAMERA_PATH 1\n"})
+        if (parse_path(bad)) return 224;
+    namespace fs=std::filesystem;
+    const auto dir=fs::absolute("camera-path-case");
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    std::vector<Pose> loaded{{}};
+    if (load_path(dir,loaded)!=PathFile::Missing || !save_path(dir,keys) || load_path(dir,loaded)!=PathFile::Loaded ||
+        loaded.size()!=2) return 225;
+    std::ofstream(dir/"efmr-camera-path.txt",std::ios::binary)<<"broken";
+    // A broken file leaves the keyframes alone.
+    if (load_path(dir,loaded)!=PathFile::Invalid || loaded.size()!=2) return 226;
+    return 0;
+}
+
+int more_settings() {
+    const Settings d;
+    if (d.smoothing!=0 || d.speeds.invert || d.shot!=ShotKind::Off || d.shotHeight!=1.2f || d.shotSeconds!=0 || d.keys[Slow]) return 230;
+    // Off, the shot key is free, and the file keys need the keyframes.
+    auto s=parse_settings("[camera]\nup=multiply\npath_save=f5\n");
+    if (!s.valid || s.keys[ShotKey] || s.keys[PathSave] || s.keys[Up]!=VK_MULTIPLY) return 231;
+    s=parse_settings("[camera]\npath=on\npath_save=f5\npath_load=f8\nslow=alt\nsmoothing=0.4\nmouse_invert_y=on\n"
+                     "shot=orbit\nshot_seconds=12\nshot_height=0\n");
+    if (!s.valid || s.keys[PathSave]!=VK_F5 || s.keys[PathLoad]!=VK_F8 || s.keys[Slow]!=VK_MENU || s.smoothing!=0.4f ||
+        !s.speeds.invert || s.shot!=ShotKind::Orbit || s.keys[ShotKey]!=VK_MULTIPLY || s.shot_speed()!=15 ||
+        s.shotSeconds!=12 || s.shotHeight!=0) return 232;
+    s=parse_settings("[camera]\nshot=truck\nshot_key=t\nshot_speed=-2.5\nsmoothing=1\n");
+    if (!s.valid || s.shot!=ShotKind::Truck || s.keys[ShotKey]!='T' || s.shot_speed()!=-2.5f || s.smoothing!=1) return 233;
+    if (parse_settings("[camera]\nshot=crane\n").shot_speed()!=0.5f || !parse_settings("[camera]\nshot_speed=-360\n").valid) return 234;
+    for (const char *bad:{"smoothing=1.1","smoothing=-0.1","smoothing=on","mouse_invert_y=1","shot=dolly","shot_speed=0",
+                          "shot_speed=361","shot_speed=-360.5","shot_seconds=-1","shot_seconds=601","shot_height=11",
+                          "slow=shift","shot=orbit\nblur_more=multiply\ndof=on","shot=orbit\nshot=crane","path=on\npath_save=end"})
+        if (parse_settings(std::string("[camera]\n")+bad+"\n").valid) return 235;
     return 0;
 }
 
@@ -540,5 +718,9 @@ int main() {
     if (const int r=path_settings()) return r;
     if (const int r=dolly_zoom()) return r;
     if (const int r=gamepad()) return r;
+    if (const int r=smoothing()) return r;
+    if (const int r=shots()) return r;
+    if (const int r=path_file()) return r;
+    if (const int r=more_settings()) return r;
     return settings();
 }

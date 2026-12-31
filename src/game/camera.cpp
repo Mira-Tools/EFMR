@@ -30,6 +30,7 @@ constexpr int32_t ditherPitch=2;
 // What the game shows instead of its world. The free camera yields to it.
 enum class Scene {None,Loading,Video,Cutscene};
 constexpr const char *scenes[]={"none","loading","video","cutscene"};
+constexpr const char *pathFiles[]={"none","saved","loaded","missing","invalid","unwritable"};
 
 // Generated entries. Vector2 comes back in RAX; Vector3 and Quaternion by
 // value pass through hidden pointers, as for the same C++ structs.
@@ -189,8 +190,11 @@ struct Cam {
     Weak dofComp{};
     Object dofSeen{};
     // Keyframes, their keys held last frame and the settings they play with.
+    // The shot key shares both.
     Path path;
     unsigned pathHeld{},pathRevision{};
+    Shot shot;
+    Smooth smooth;
     Weak camera{},blockedBy{};
     Object cameraSeen{},blockedSeen{};
     // The camera dither evaluator whose fades were cleared this session.
@@ -219,6 +223,19 @@ struct Cam {
     std::atomic<unsigned> pathKeys{};
     std::atomic<bool> pathPlaying{};
     std::atomic<uint64_t> pathPlays{},pathJumps{},dollyStops{};
+    std::atomic<bool> shotPlaying{};
+    std::atomic<uint64_t> shots{};
+    // The keyframe file. A thread of its own reads and writes it, so neither
+    // the game nor the render thread waits for the disk.
+    struct {
+        std::mutex guard;
+        // Set by the render thread; loaded, by the file's thread.
+        std::filesystem::path base;
+        std::vector<Pose> loaded;
+        std::atomic<bool> busy{},ready{};
+        std::atomic<PathFile> state{};
+        std::atomic<uint64_t> uses{};
+    } file;
     // Calls of each hook.
     struct {
         il2cpp::Probe tick{"CameraManager.TailLateTick"},push{"CinemachineBrain.PushStateToUnityCamera"};
@@ -240,6 +257,9 @@ struct Cam {
         bool pathPlaying{};
         uint64_t pathPlays{},pathJumps{},dollyStops{};
         bool nearSeen{},gameFadeSeen{};
+        bool shotPlaying{};
+        uint64_t shots{},fileUses{};
+        PathFile file{};
         bool operator==(const Snapshot &) const=default;
     } reported;
     unsigned attempts{};
@@ -302,12 +322,15 @@ void lens(Cam &s,Object camera) {
     }
 }
 
+// What the screen shows of the free view.
+Free view(const Cam &s) {return s.smooth.shown(s.free);}
+
 void overlay(Cam &s,Object camera) {
     const auto transform=s.transform(camera,s.m.transform);
     if (!transform) return;
     Pose current;
     read(s,camera,transform,current);
-    const auto want=s.mode.on || !s.staged?s.free.pose():*s.staged;
+    const auto want=s.mode.on || !s.staged?view(s).pose():*s.staged;
     if (s.overlay.update(current,want)) {
         write(s,camera,transform,want,current);
         s.overlays.fetch_add(1,std::memory_order_relaxed);
@@ -479,7 +502,46 @@ void follow(Cam &s) {
 float character_distance(const Cam &s) {
     if (!s.mainChar || !s.entityPos) return 0;
     const auto character=s.mainChar(s.m.mainChar);
-    return character?distance(s.free.position,s.entityPos(character,s.m.entityPos)):0;
+    return character?distance(view(s).position,s.entityPos(character,s.m.entityPos)):0;
+}
+
+// The main character and the point a shot looks at, null without one.
+Object shot_target(const Cam &s,Vec3 &at) {
+    const auto character=s.mainChar && s.entityPos?s.mainChar(s.m.mainChar):nullptr;
+    if (character) at=s.entityPos(character,s.m.entityPos)+Vec3{0,s.active.shotHeight,0};
+    return character;
+}
+
+// Saves the keyframes, or replaces them once the file is read. A request
+// while the file is in use is dropped.
+void use_path_file(Cam &s,bool save) {
+    auto &f=s.file;
+    if ((save && s.path.keys.empty()) || f.busy.exchange(true)) return;
+    auto done=[&f](PathFile state) {
+        f.state.store(state,std::memory_order_relaxed);
+        f.uses.fetch_add(1,std::memory_order_relaxed);
+        f.busy.store(false,std::memory_order_release);
+    };
+    try {
+        std::thread([&f,done,save,keys=save?s.path.keys:std::vector<Pose>{}]() mutable {
+            auto state=save?PathFile::Unwritable:PathFile::Invalid;
+            try {
+                std::filesystem::path base;
+                {
+                    std::lock_guard lock(f.guard);
+                    base=f.base;
+                }
+                if (!save) state=load_path(base,keys);
+                else if (save_path(base,keys)) state=PathFile::Saved;
+                if (state==PathFile::Loaded) {
+                    std::lock_guard lock(f.guard);
+                    f.loaded=std::move(keys);
+                    f.ready.store(true,std::memory_order_release);
+                }
+            } catch (...) {}
+            done(state);
+        }).detach();
+    } catch (...) {done(save?PathFile::Unwritable:PathFile::Invalid);}
 }
 
 DofFields read_dof(const Cam &s,Object component) {
@@ -623,6 +685,7 @@ void frame(Cam &s,Object manager) {
         Pose current;
         if (transform) read(s,camera,transform,current);
         s.free.start(current);
+        s.smooth={};
         s.focus.start(s.active.dofFocus);
         forget(s);
     }
@@ -630,7 +693,7 @@ void frame(Cam &s,Object manager) {
     const bool resetEdge=reset && !s.resetHeld;
     s.resetHeld=reset;
     // Keyframe keys act once per press, while flying.
-    constexpr unsigned pathMask=1u<<PathAdd|1u<<PathPlay|1u<<PathClear;
+    constexpr unsigned pathMask=1u<<PathAdd|1u<<PathPlay|1u<<PathClear|1u<<PathSave|1u<<PathLoad|1u<<ShotKey;
     const bool changed=revision!=s.pathRevision;
     const unsigned pathPressed=driving?pressed&pathMask:0;
     const unsigned pathEdges=changed?0:pathPressed&~s.pathHeld;
@@ -639,20 +702,28 @@ void frame(Cam &s,Object manager) {
     // The game camera itself still uses the ordinary hand-back above.
     if (s.path.playing && (!s.mode.on || changed || (s.path.dolly && (!focus || !camera))))
         s.path.stop(s.free);
+    if (!s.mode.on || changed) s.shot.playing=false;
+    if (s.file.ready.exchange(false,std::memory_order_acquire)) {
+        s.path.stop(s.free);
+        std::lock_guard lock(s.file.guard);
+        s.path.keys=std::move(s.file.loaded);
+    }
     s.pathRevision=revision;
     bool started=false;
     if (driving) {
         block(s);
         if (resetEdge && s.overlay.valid) {
             s.path.stop(s.free);
+            s.shot.playing=false;
             s.free.reset(s.overlay.base);
+            s.smooth={};
         }
         if (pathEdges&1u<<PathClear) {
             s.path.stop(s.free);
             s.path.clear();
         }
         if (pathEdges&1u<<PathAdd) {
-            const auto recorded=s.free.pose();
+            const auto recorded=view(s).pose();
             s.path.stop(s.free);
             s.path.add(recorded);
         }
@@ -663,10 +734,23 @@ void frame(Cam &s,Object manager) {
             if (started) {
                 s.pathPlays.fetch_add(1,std::memory_order_relaxed);
                 s.pathJumps.fetch_add(1,std::memory_order_relaxed);
+                s.shot.playing=false;
             }
         }
+        if (pathEdges&1u<<PathSave) use_path_file(s,true);
+        if (pathEdges&1u<<PathLoad) use_path_file(s,false);
+        if (pathEdges&1u<<ShotKey) {
+            if (s.shot.playing) s.shot.finish();
+            else try {
+                Vec3 at{};
+                const auto who=shot_target(s,at);
+                s.path.stop(s.free);
+                if (s.shot.start(s.active.shot,s.active.shot_speed(),s.active.shotSeconds,s.free,who,at))
+                    s.shots.fetch_add(1,std::memory_order_relaxed);
+            } catch (...) {s.failures.fetch_add(1,std::memory_order_relaxed);}
+        }
     }
-    if (driving && !s.path.playing) {
+    if (driving && !s.path.playing && !s.shot.playing) {
         auto axis=[&](Key plus,Key minus) {return float(bool(pressed&1u<<plus))-float(bool(pressed&1u<<minus));};
         Input in;
         in.move={axis(Right,Left)+controls.move.x,axis(Forward,Back)+controls.move.y};
@@ -677,7 +761,10 @@ void frame(Cam &s,Object manager) {
         in.wheel=input.scroll.y;
         in.zoom=controls.zoom;
         in.fast=(pressed&1u<<Fast) || controls.fast;
+        in.slow=pressed&1u<<Slow;
+        const auto before=s.free;
         s.free.step(in,dt,s.active.speeds);
+        s.smooth.push(before,s.free);
         if (in.mouse.x || in.mouse.y) s.mouse.fetch_add(1,std::memory_order_relaxed);
         if (in.wheel) s.wheel.fetch_add(1,std::memory_order_relaxed);
     }
@@ -688,12 +775,22 @@ void frame(Cam &s,Object manager) {
                                      s.active.pathSegment,s.active.pathLoop,s.active.pathEase);
         if (event==Path::Looped) s.pathJumps.fetch_add(1,std::memory_order_relaxed);
         if (event==Path::OutOfRange) s.dollyStops.fetch_add(1,std::memory_order_relaxed);
+        s.smooth={};
     }
+    s.smooth.settle(dt,s.active.smoothing);
+    if (s.shot.playing) {
+        Vec3 at{};
+        Object who{};
+        try {who=shot_target(s,at);} catch (...) {s.failures.fetch_add(1,std::memory_order_relaxed);}
+        s.shot.step(s.free,dt,who,at,s.active.follow);
+    }
+    s.shotPlaying.store(s.shot.playing,std::memory_order_relaxed);
     s.pathKeys.store(unsigned(s.path.keys.size()),std::memory_order_relaxed);
     s.pathPlaying.store(s.path.playing,std::memory_order_relaxed);
     // Held included, so the character can be played with the camera in tow.
-    // Keyframes are in world space, so playback does not follow.
-    if (s.mode.on && s.active.follow && !s.path.playing) {
+    // Keyframes are in world space, so playback does not follow. A shot
+    // goes along by itself.
+    if (s.mode.on && s.active.follow && !s.path.playing && !s.shot.playing) {
         try {follow(s);} catch (...) {
             s.follow.reset();
             s.failures.fetch_add(1,std::memory_order_relaxed);
@@ -714,7 +811,7 @@ void frame(Cam &s,Object manager) {
     // world is paused and the render callback is driving the free camera.
     Object player=s.closeLive && s.player?s.player(s.m.player):nullptr;
     Vec3 eye{};
-    if (player && s.mode.on) eye=s.free.position;
+    if (player && s.mode.on) eye=view(s).position;
     else if (player && stage) eye=s.staged->position;
     else if (player) {
         const auto transform=s.transform(camera,s.m.transform);
@@ -1214,10 +1311,16 @@ void configure(const std::filesystem::path &base,const Scripts &scripts,std::ost
         claim(next,Hold,next.hold,scripts,log,"hold");
         constexpr const char *dofLabels[]={"focus_closer","focus_farther","blur_less","blur_more"};
         for (size_t i=0;i<std::size(dofKeys);++i) claim(next,dofKeys[i],next.names[dofKeys[i]],scripts,log,dofLabels[i]);
-        constexpr const char *pathLabels[]={"path_add","path_play","path_clear"};
+        constexpr const char *pathLabels[]={"path_add","path_play","path_clear","path_save","path_load"};
+        static_assert(std::size(pathLabels)==std::size(pathKeys));
         for (size_t i=0;i<std::size(pathKeys);++i) claim(next,pathKeys[i],next.names[pathKeys[i]],scripts,log,pathLabels[i]);
+        claim(next,ShotKey,next.names[ShotKey],scripts,log,"shot_key");
         if (next.path && next.dollyZoom)
             log<<"Free camera dolly zoom subjectDistance="<<next.pathSubjectDistance<<" targetFov="<<next.pathTargetFov<<'\n';
+    }
+    if (next.path) {
+        std::lock_guard lock(s.file.guard);
+        s.file.base=base;
     }
     {
         std::lock_guard lock(s.guard);
@@ -1292,7 +1395,8 @@ void report(std::ostream &log) {
         s.failures.load(),s.mouse.load(),s.wheel.load(),s.zooms.load(),s.reblocks.load(),s.clears.load(),s.yields.load(),
         s.dofRewrites.load(),s.dofIsActive.load(),s.dofIsManual.load(),s.dofQuality.load(),
         s.pathKeys.load(),s.pathPlaying.load(),s.pathPlays.load(),s.pathJumps.load(),s.dollyStops.load(),
-        s.nearWrites.load()!=0,s.gameClears.load()!=0};
+        s.nearWrites.load()!=0,s.gameClears.load()!=0,
+        s.shotPlaying.load(),s.shots.load(),s.file.uses.load(),s.file.state.load()};
     if (now==s.reported) return;
     s.reported=now;
     log<<"Free camera "<<labels[unsigned(now.state)]<<(s.wanted.load()?"":" (switched off)")<<" hooks="<<now.hooks
@@ -1311,6 +1415,8 @@ void report(std::ostream &log) {
     if (s.chosen.path)
         log<<" keyframes="<<now.pathKeys<<" playing="<<now.pathPlaying<<" plays="<<now.pathPlays<<" jumps="<<now.pathJumps;
     if (s.chosen.path && s.chosen.dollyZoom) log<<" dollyStops="<<now.dollyStops;
+    if (s.chosen.keys[PathSave] || s.chosen.keys[PathLoad]) log<<" pathFile="<<pathFiles[size_t(now.file)]<<" fileUses="<<now.fileUses;
+    if (s.chosen.shot!=ShotKind::Off) log<<" shot="<<now.shotPlaying<<" shots="<<now.shots;
     // Written by the connecting thread before it publishes the state.
     if (now.state==State::Unavailable && !s.missing.empty()) log<<" missing="<<s.missing;
     if ((now.state==State::Ready || now.state==State::Unavailable) && !s.note.empty()) log<<" ("<<s.note<<')';
