@@ -145,7 +145,10 @@ std::string field(const std::string &report, const std::string &key) {
 }
 
 bool loaded(unsigned long pid, const wchar_t *name) {
-    const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
+    // Fails this way when the list changes while it is read, as in the loader.
+    HANDLE snapshot;
+    do snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
+    while (snapshot == INVALID_HANDLE_VALUE && GetLastError() == ERROR_BAD_LENGTH);
     if (snapshot == INVALID_HANDLE_VALUE) return false;
     MODULEENTRY32W module{};
     module.dwSize = sizeof(module);
@@ -209,9 +212,13 @@ void companions(const fs::path &root) {
 
 // The hook brings the DLL in with the game's first window, and it stays after
 // the loader has gone. Started through the shell and in another folder.
-void hooked(const fs::path &root) {
-    const auto dir = workspace(root, "hooked");
+// Windows remembers the path of each DLL hooked into every program until the
+// user signs out, and has room for a few dozen. A folder of its own for each
+// run would use them up, so this one stays the same.
+void hooked() {
+    const auto dir = workspace(probe.parent_path(), "loader_hooked");
     const auto report = dir / "game.txt";
+    fs::remove(report);
     CHECK(finish(start({L"--game", game.wstring(), L"--dll", (dir / probe.filename()).wstring(), L"--request", L"ab",
                         L"--method", L"hook", L"--start", L"shell", L"--folder", dir.wstring(),
                         L"--arg", report.wstring(), L"--arg", L"--hooked"})) == 0);
@@ -343,17 +350,53 @@ void missing(const fs::path &root) {
     CHECK(status(dir, state) && state.state == "error" && state.error == ERROR_FILE_NOT_FOUND && state.pid == 0);
     CHECK(!fs::exists(report));
 }
+// Runs the tests on a desktop of their own. The stand-ins show windows, and the
+// hook goes into every program of the desktop it is set on. Whatever is left
+// running ends with the job.
+int apart() {
+    const auto name = L"efmr-loader-tests-" + std::to_wstring(GetCurrentProcessId());
+    const auto desktop = CreateDesktopW(name.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    const auto job = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    std::wstring line = std::wstring(GetCommandLineW()) + L" --apart", place = name;
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    startup.lpDesktop = place.data();
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    for (const auto handle : {startup.hStdInput, startup.hStdOutput, startup.hStdError})
+        SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    PROCESS_INFORMATION info{};
+    DWORD code = 3;
+    if (desktop && job && SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) &&
+        CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &startup, &info)) {
+        if (AssignProcessToJobObject(job, info.hProcess)) {
+            ResumeThread(info.hThread);
+            WaitForSingleObject(info.hProcess, INFINITE);
+            GetExitCodeProcess(info.hProcess, &code);
+        } else TerminateProcess(info.hProcess, code);
+        CloseHandle(info.hThread);
+        CloseHandle(info.hProcess);
+    } else std::cerr << "no desktop for the tests: " << GetLastError() << "\n";
+    if (job) CloseHandle(job);
+    if (desktop) CloseDesktop(desktop);
+    return static_cast<int>(code);
+}
 } // namespace
 
 int wmain(int argc, wchar_t **argv) {
-    if (argc != 5) return 2;
+    if (argc == 5) return apart();
+    if (argc != 6 || wcscmp(argv[5], L"--apart")) return 2;
     loader = argv[1], game = argv[2], parent = argv[3], probe = argv[4];
     const auto root = fs::temp_directory_path() / ("efmr-loader-" + std::to_string(GetCurrentProcessId()));
     fs::remove_all(root);
     try {
         direct(root);
         companions(root);
-        hooked(root);
+        hooked();
         opened(root);
         manual(root);
         launched(root);

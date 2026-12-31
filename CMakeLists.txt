@@ -582,7 +582,9 @@ add_executable(ef_audit EXCLUDE_FROM_ALL tools/audit.cpp tools/material_report.h
   tools/load_report.h tools/crossib_report.h
   tools/reload_report.h tools/scene_inputs.h tools/scene_motion.h tools/scene_report.h tools/text_report.h)
 target_link_libraries(ef_audit PRIVATE efruntime)
-add_executable(loader_game_stub tests/loader/game_stub.cpp)
+# Without a console, as a game is: each start would open a terminal otherwise.
+add_executable(loader_game_stub WIN32 tests/loader/game_stub.cpp)
+target_link_options(loader_game_stub PRIVATE /ENTRY:wmainCRTStartup)
 add_executable(loader_parent_stub WIN32 tests/loader/parent_stub.cpp)
 add_library(loader_probe SHARED tests/loader/probe.cpp)
 add_executable(loader_tests tests/loader/loader.cpp)
