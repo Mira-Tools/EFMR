@@ -32,8 +32,8 @@ constexpr const char *tintColor="_TintColor",*outlineWidth="_OutlineWidth";
 // copy takes part in history with its own motion and draws one even colour.
 constexpr struct {const char *name;float value;} steady[]={
     {"_Responsive",0},{"_EnableTransparentMV",1},
-    // Blend factors: One, Zero.
-    {"_MVSrcColorBlend",1},{"_MVDstColorBlend",0},{"_SrcBlend",1},{"_DstBlend",0}
+    // Blend factors: One, Zero. Those of the colour follow the opacity.
+    {"_MVSrcColorBlend",1},{"_MVDstColorBlend",0}
 };
 // A load that is not done after this long counts as failed.
 constexpr uint64_t loadTimeout=30000;
@@ -83,8 +83,7 @@ constexpr const char *channelNames[]={"CHARACTER_RAIN_EFFECT_INTENSITY_CHANNEL_B
 constexpr const char *wetLabels[]={"rain","wet","wetGlobal","snow"};
 
 struct Settings {
-    struct Style {uint32_t color;float width;};
-    std::array<Style,slotCount> styles{};
+    std::array<OutlineStyle,slotCount> styles{};
     Wetness wetness;
 };
 
@@ -256,13 +255,12 @@ bool Ops::attach(size_t index,const void *controller,Slot &slot) {
     try {
         s.copy(material,source,s.m.copy);
         const auto tint=s.api.string_new(tintColor);
-        auto color=s.getColor(source,tint,s.m.getColor);
-        const auto style=s.active.styles[index];
-        color.r=float(style.color>>16&0xff)/255;
-        color.g=float(style.color>>8&0xff)/255;
-        color.b=float(style.color&0xff)/255;
-        s.setColor(material,tint,color,s.m.setColor);
+        const auto &style=s.active.styles[index];
+        const auto paint=outline_paint(style,s.getColor(source,tint,s.m.getColor).a);
+        s.setColor(material,tint,Color{paint.r,paint.g,paint.b,paint.a},s.m.setColor);
         s.setFloat(material,s.api.string_new(outlineWidth),style.width,s.m.setFloat);
+        s.setFloat(material,s.api.string_new("_SrcBlend"),paint.source,s.m.setFloat);
+        s.setFloat(material,s.api.string_new("_DstBlend"),paint.target,s.m.setFloat);
         for (const auto &[name,value]:steady) s.setFloat(material,s.api.string_new(name),value,s.m.setFloat);
         const auto added=s.add(const_cast<void *>(controller),material,s.rendererMask,AddConfig{},s.m.add);
         if (added>=0) {
@@ -841,7 +839,7 @@ void configure(const std::filesystem::path &base,const Scripts &scripts,std::ost
         std::lock_guard lock(s.guard);
         static_assert(slotCount==std::tuple_size_v<decltype(options.outlineSlots)>);
         for (size_t i=0;i<slotCount;++i)
-            s.published.styles[i]={options.outline_color(i),options.outline_width(i)};
+            s.published.styles[i]={options.outline_color(i),options.outline_width(i),options.outline_opacity(i),options.outline_intensity(i)};
         s.published.wetness=strengths;
     }
     s.revision.fetch_add(1,std::memory_order_release);

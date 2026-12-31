@@ -148,8 +148,20 @@ int wetness() {
 }
 }
 
+int outline() {
+    // Opaque: the effect's own alpha, and the line replaces the picture.
+    constexpr auto plain=outline_paint({0xff8000},0.75f);
+    if (plain.r!=1 || plain.g!=128.f/255 || plain.b!=0 || plain.a!=0.75f || plain.source!=1 || plain.target!=0) return 10;
+    // The intensity multiplies the colour alone; below full opacity the
+    // opacity blends the line over the picture.
+    constexpr auto glass=outline_paint({0xff8000,0.1f,0.4f,8},0.75f);
+    if (glass.r!=8 || std::abs(glass.g-8*128.f/255)>1e-5f || glass.a!=0.4f || glass.source!=5 || glass.target!=10) return 11;
+    return 0;
+}
+
 int main() {
     int a,b,c;
+    if (const int r=outline()) return r;
     Fake ops;
     Roster<Fake> r;
     using Wanted=std::array<const void *,slotCount>;

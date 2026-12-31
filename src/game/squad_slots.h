@@ -20,6 +20,25 @@ constexpr bool known_channel(Kind k,int64_t type,int64_t bit,int64_t bias) {
 constexpr uint8_t intensity(uint32_t packed,Kind k) {return uint8_t(packed>>(8*k));}
 constexpr uint8_t unorm(float value) {return !(value>0)?0:value>=1?255:uint8_t(value*255.f+0.5f);}
 
+struct OutlineStyle {uint32_t color=0xffffff;float width=0.06f,opacity=1,intensity=1;};
+// Tint and blend factors of the private copy of the outline material.
+// Opaque, the line replaces the picture and keeps the effect's own alpha.
+// Otherwise the opacity is the alpha of an ordinary blend.
+struct OutlinePaint {
+    float r,g,b,a;
+    float source=1,target=0; // One, Zero
+};
+constexpr OutlinePaint outline_paint(const OutlineStyle &style,float effectAlpha) {
+    auto channel=[&](unsigned shift) {return float(style.color>>shift&0xff)/255*style.intensity;};
+    OutlinePaint paint{channel(16),channel(8),channel(0),effectAlpha};
+    if (style.opacity<1) {
+        paint.a=style.opacity;
+        paint.source=5;  // SrcAlpha
+        paint.target=10; // OneMinusSrcAlpha
+    }
+    return paint;
+}
+
 struct Wetness {
     std::array<float,KindCount> value{-1,-1,-1,-1};
     unsigned mask() const {

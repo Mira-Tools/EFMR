@@ -207,6 +207,19 @@ material=textures
         load(std::string("[native]\n")+bad+"\n");
         CHECK(!vm.options().valid && vm.options().outline_color(2)==0xaacc66 && vm.options().outline_width(1)==1);
     }
+    CHECK(vm.options().outlineOpacity==1 && vm.options().outlineIntensity==1);
+    load("[native]\noutline_opacity=0.5\noutline_intensity=8.3\noutline_opacity_2=1\noutline_intensity_3=0.25\n"
+         "outline_intensity_4=inherit\n");
+    {
+        const auto &o=vm.options();
+        CHECK(o.valid && o.outline_opacity(0)==0.5f && o.outline_opacity(1)==1 && o.outline_intensity(1)==8.3f &&
+              o.outline_intensity(2)==0.25f && o.outline_intensity(3)==8.3f && o.outline_width(2)==0.06f);
+    }
+    for (const auto *bad:{"outline_opacity=0","outline_opacity=1.1","outline_intensity=0","outline_intensity=21",
+                         "outline_opacity_5=1","outline_intensity=inherit","outline_opacity_1=on"}) {
+        load(std::string("[native]\n")+bad+"\n");
+        CHECK(!vm.options().valid && vm.options().outline_opacity(0)==0.5f && vm.options().outline_intensity(2)==0.25f);
+    }
     load("[native]\noutline=off\noutline_color_4=ABCDEF\noutline_width_4=0.7\n");
     CHECK(vm.options().valid && !vm.options().outline && vm.options().outline_color(3)==0xabcdef &&
           vm.options().outline_width(3)==0.7f && vm.options().outline_color(2)==0xffffff && vm.options().outline_width(1)==0.06f);

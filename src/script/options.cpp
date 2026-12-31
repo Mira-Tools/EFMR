@@ -68,10 +68,17 @@ NativeOptions read_options(const std::filesystem::path &base,const NativeOptions
             else return invalid();
             continue;
         }
-        constexpr std::string_view colorKey="outline_color",widthKey="outline_width";
+        constexpr std::string_view colorKey="outline_color";
+        using Slot=std::optional<float> NativeOptions::Outline::*;
+        constexpr struct {std::string_view key;float high;float NativeOptions::*all;Slot slot;} numbers[]={
+            {"outline_width",1,&NativeOptions::outlineWidth,&NativeOptions::Outline::width},
+            {"outline_opacity",1,&NativeOptions::outlineOpacity,&NativeOptions::Outline::opacity},
+            {"outline_intensity",20,&NativeOptions::outlineIntensity,&NativeOptions::Outline::intensity}
+        };
         const bool color=key.starts_with(colorKey);
-        if (color || key.starts_with(widthKey)) {
-            const auto suffix=std::string_view(key).substr((color?colorKey:widthKey).size());
+        const auto *amount=std::find_if(std::begin(numbers),std::end(numbers),[&](const auto &n) {return key.starts_with(n.key);});
+        if (color || amount!=std::end(numbers)) {
+            const auto suffix=std::string_view(key).substr((color?colorKey:amount->key).size());
             NativeOptions::Outline *slot=nullptr;
             if (!suffix.empty()) {
                 if (suffix.size()!=2 || suffix[0]!='_' || suffix[1]<'1' || suffix[1]>'4') return invalid();
@@ -85,11 +92,11 @@ NativeOptions read_options(const std::filesystem::path &base,const NativeOptions
                 if (slot) slot->color=rgb;
                 else selected.outlineColor=rgb;
             } else {
-                float width{};
-                const auto [end,ec]=std::from_chars(value.data(),value.data()+value.size(),width);
-                if (ec!=std::errc{} || end!=value.data()+value.size() || !(width>0 && width<=1)) return invalid();
-                if (slot) slot->width=width;
-                else selected.outlineWidth=width;
+                float number{};
+                const auto [end,ec]=std::from_chars(value.data(),value.data()+value.size(),number);
+                if (ec!=std::errc{} || end!=value.data()+value.size() || !(number>0 && number<=amount->high)) return invalid();
+                if (slot) slot->*amount->slot=number;
+                else selected.*amount->all=number;
             }
             continue;
         }

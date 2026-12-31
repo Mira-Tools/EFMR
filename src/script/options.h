@@ -36,18 +36,20 @@ struct NativeOptions {
     bool menuOnly{};
     // Outline of the squad members with the game's own photo-mode effect
     // (game/squad_fx.h): switch, shortcut that flips and saves the switch,
-    // RGB colour and width.
+    // RGB colour, width, opacity and what the colour is multiplied by.
     bool outline{};
     std::string outlineKey;
     uint32_t outlineColor=0xffffff;
-    float outlineWidth=0.06f;
+    float outlineWidth=0.06f,outlineOpacity=1,outlineIntensity=1;
     struct Outline {
         std::optional<uint32_t> color;
-        std::optional<float> width;
+        std::optional<float> width,opacity,intensity;
     };
     std::array<Outline,4> outlineSlots;
     uint32_t outline_color(size_t i) const {return outlineSlots[i].color.value_or(outlineColor);}
     float outline_width(size_t i) const {return outlineSlots[i].width.value_or(outlineWidth);}
+    float outline_opacity(size_t i) const {return outlineSlots[i].opacity.value_or(outlineOpacity);}
+    float outline_intensity(size_t i) const {return outlineSlots[i].intensity.value_or(outlineIntensity);}
     // Four material channels on squad members only, 0 to 1, pushed by
     // game/squad_fx.h; negative (off) leaves each to the game. Unrelated to
     // rain, which switches the rain maps of Mod materials.
