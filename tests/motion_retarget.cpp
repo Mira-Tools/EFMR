@@ -91,6 +91,16 @@ int main() {
         return unit(to_game(source.bones[size_t(source.find(b))].rest-source.bones[size_t(source.find(a))].rest));
     };
 
+    // The game animates the bones above the pelvis. They go back to the bind
+    // pose, and nothing else does.
+    play({});
+    size_t written{};
+    for (const auto &q:placed) if (q.bone==body.find("Bip001")) {
+        ++written;
+        CHECK(q.move && near(q.position,{0,.9f,0}));
+    } else CHECK(q.bone!=body.find("Root"));
+    CHECK(written==1);
+
     // At rest the T-pose arms take the slope of the source, feet and hips
     // stay, and the limbs keep their own lengths.
     play({});
@@ -159,16 +169,16 @@ int main() {
     // and follows the place and turn of the performance.
     CameraSample view{-45,{0,10,0},{0,0,0},30};
     const Place place{{100,5,50},euler(0,90,0)};
-    const auto shot=to_world(view,place,.1f);
+    const auto shot=to_world(view,place,{.1f,.1f,.1f});
     CHECK(near(shot.position,{104.5f,6,50}) && near(rotate(shot.rotation,{0,0,1}),{-1,0,0}) && shot.fov==30);
     // A positive stored pitch looks up from below, a positive yaw moves
     // the camera towards the character's left.
     view.angles={.5f,0,0};
-    const auto low=to_world(view,{},.1f);
+    const auto low=to_world(view,{},{.1f,.1f,.1f});
     CHECK(low.position.y<1-1.5f && rotate(low.rotation,{0,0,1}).y>.4f);
     CHECK(near(unit(Vec3{0,1,0}-low.position),rotate(low.rotation,{0,0,1})));
     view.angles={0,.5f,0};
-    const auto aside=to_world(view,{},.1f);
+    const auto aside=to_world(view,{},{.1f,.1f,.1f});
     CHECK(aside.position.x<-2 && near(unit(Vec3{0,1,0}-aside.position),rotate(aside.rotation,{0,0,1})));
 
     // Missing bones are refused before anything is written.
@@ -176,6 +186,11 @@ int main() {
     broken[size_t(body.find("Bip001_L_Calf"))].name="Other";
     bool refused{};
     try {Retarget(source,broken);} catch (const std::runtime_error &) {refused=true;}
+    CHECK(refused);
+    refused=false;
+    auto turned=body.bones;
+    for (auto &b:turned) b.position=to_game(b.position);
+    try {Retarget(source,turned);} catch (const std::runtime_error &) {refused=true;}
     CHECK(refused);
     std::cout<<"motion retarget checks passed\n";
 }

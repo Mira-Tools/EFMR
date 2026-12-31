@@ -44,12 +44,25 @@ int main() {
     for (int i=0;i<60;++i) c.advance(1/60.,silent);
     CHECK(std::abs(c.time-1)<1e-9);
     // Small gaps close gradually, large ones at once.
-    c.advance(0,1.1);
-    CHECK(std::abs(c.time-1.01)<1e-9);
+    for (int i=0;i<90;++i) c.advance(1/60.,c.time+1/60.+.05*std::exp(-i/9.));
+    CHECK(c.time>2.5 && c.time<2.6);
+    // Behind the clock the music only slows it down.
+    const double before=c.time;
+    c.advance(.001,before-.2);
+    CHECK(c.time==before);
     c.advance(0,5);
     CHECK(c.time==5);
     c.advance(30,silent);
     CHECK(c.time==5.25);
+    // The same gap closes as far at 30 and at 240 frames per second.
+    double left[2];
+    for (const int rate:{30,240}) {
+        Clock d;
+        d.start(100,false);
+        for (int i=1;i<=rate;++i) d.advance(1./rate,double(i)/rate+.2);
+        left[rate==240]=1.2-d.time;
+    }
+    CHECK(left[0]>0 && left[0]<.02 && std::abs(left[0]-left[1])<.01);
     c.seek(9.9);
     CHECK(!c.advance(.2,silent) && c.finished && !c.playing && c.time==10);
     c.start(2,true);

@@ -33,6 +33,9 @@ class Retarget {
     std::vector<Vec3> localPosition;
     std::vector<Quat> localRotation;
     std::vector<int> drive;     // per bone, -1 when the bone keeps its bind pose
+    // Undriven bones that driven ones hang from. The game animates them, so
+    // they are written back to the bind pose this class counts on.
+    std::vector<char> held;
     std::vector<Drive> drives;
     std::vector<Twist> twists;
     std::vector<Leg> legs;

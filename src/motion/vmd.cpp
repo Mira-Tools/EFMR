@@ -129,8 +129,7 @@ CameraSample sample(const Track<CameraKey> &track,double frame) {
     size_t i,j;
     const float t=between(track,frame,i,j);
     const auto &a=track.keys[i],&b=track.keys[j];
-    // Keys on neighbouring frames are a cut: hold the first until the second.
-    if (i==j || b.frame-a.frame<=1) return {a.distance,a.target,a.angles,a.fov,a.orthographic};
+    if (i==j || b.cut) return {a.distance,a.target,a.angles,a.fov,a.orthographic};
     const auto &c=b.curves;
     const float r=c[3].at(t);
     return {mix(a.distance,b.distance,c[4].at(t)),
@@ -142,6 +141,32 @@ bool sample(const Track<IkKey> &track,double frame) {
     // Before its first key a chain keeps the default, which is on.
     if (track.empty() || frame<double(track.keys.front().frame)) return true;
     return track.keys[track.find(frame)].enabled;
+}
+
+// The editor marks a cut with keys on neighbouring frames. A camera baked
+// key by key has nothing but such keys, so a cut must also stand out from
+// the motion around it.
+static void mark_cuts(std::vector<CameraKey> &keys) {
+    struct Step {float move{},turn{};};
+    const auto eye=[](const CameraKey &k) {
+        constexpr float degrees=180/camera::pi;
+        const auto turn=camera::euler(-k.angles.x*degrees,-k.angles.y*degrees,-k.angles.z*degrees);
+        return Transform{k.target+rotate(turn,{0,0,k.distance}),turn};
+    };
+    // Per frame, in units and degrees.
+    const auto step=[&](size_t i) {
+        const auto a=eye(keys[i-1]),b=eye(keys[i]);
+        const float frames=float(keys[i].frame-keys[i-1].frame);
+        const float turn=2*std::acos(std::clamp(std::abs(dot(a.rotation,b.rotation)),0.f,1.f))*180/camera::pi;
+        return Step{camera::distance(a.position,b.position)/frames,turn/frames};
+    };
+    for (size_t i=1;i<keys.size();++i) {
+        if (keys[i].frame-keys[i-1].frame!=1) continue;
+        const auto here=step(i),before=i>1?step(i-1):Step{},after=i+1<keys.size()?step(i+1):Step{};
+        // 15 cm at the usual scale.
+        keys[i].cut=(here.move>1.9f && here.move>5*std::max(before.move,after.move)) ||
+                    (here.turn>5 && here.turn>5*std::max(before.turn,after.turn));
+    }
 }
 
 Vmd parse_vmd(std::span<const std::byte> bytes) {
@@ -228,6 +253,7 @@ Vmd parse_vmd(std::span<const std::byte> bytes) {
     for (auto &[_,track]:out.morphs) settle(track);
     for (auto &[_,track]:out.ik) settle(track);
     settle(out.camera);
+    mark_cuts(out.camera.keys);
     return out;
 }
 

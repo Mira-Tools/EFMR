@@ -167,6 +167,10 @@ struct Cam {
     unsigned applied{};
     Settings active;
     Mode mode;
+    // The view of another module, and whether the camera shows it.
+    std::optional<Pose> staged;
+    bool stageLive{};
+    std::atomic<bool> stageAsked{};
     pad::State padState;
     Free free;
     Overlay overlay;
@@ -303,7 +307,7 @@ void overlay(Cam &s,Object camera) {
     if (!transform) return;
     Pose current;
     read(s,camera,transform,current);
-    const auto want=s.free.pose();
+    const auto want=s.mode.on || !s.staged?s.free.pose():*s.staged;
     if (s.overlay.update(current,want)) {
         write(s,camera,transform,want,current);
         s.overlays.fetch_add(1,std::memory_order_relaxed);
@@ -558,7 +562,7 @@ void frame(Cam &s,Object manager) {
     const bool wanted=s.wanted.load(std::memory_order_relaxed);
     const bool fov=s.active.global_fov()>0;
     const bool close=s.active.closeUp;
-    if (!wanted && !s.mode.on && !fov && !close) {
+    if (!wanted && !s.mode.on && !fov && !close && !s.staged && !s.stageLive) {
         close_view::update(nullptr,{});
         if (s.closeLive) near_plane(s,last_camera(s),false);
         s.closeLive=false;
@@ -594,7 +598,7 @@ void frame(Cam &s,Object manager) {
     // field of view must leave the game's cutscenes alone.
     Scene shown=Scene::None;
     try {
-        if (s.mode.on || switches || fov || close) shown=scene(s);
+        if (s.mode.on || switches || fov || close || s.staged) shown=scene(s);
     } catch (...) {snapshot=true;s.failures.fetch_add(1,std::memory_order_relaxed);}
     const bool blocked=snapshot || shown!=Scene::None;
     const unsigned events=!wanted?s.mode.stop():camera?s.mode.step(switches,blocked):NoEvent;
@@ -609,8 +613,11 @@ void frame(Cam &s,Object manager) {
     if (!driving) release(s);
     s.swallow=driving;
     // The game's camera dither evaluates again from the next frame.
-    if (!s.mode.on) s.cleared=nullptr;
-    if (events&TurnedOff) hand_back(s,camera);
+    if (!s.mode.on && !s.stageLive) s.cleared=nullptr;
+    const bool stage=s.staged && !s.mode.on && camera && !blocked;
+    // Between the free camera and a staged view the game's pose stays kept.
+    if (((events&TurnedOff) || (s.stageLive && !s.mode.on)) && !stage) hand_back(s,camera);
+    s.stageLive=stage;
     if (events&TurnedOn) {
         const auto transform=s.transform(camera,s.m.transform);
         Pose current;
@@ -701,13 +708,14 @@ void frame(Cam &s,Object manager) {
         };
         s.focusNow=s.focus.step(axis(FocusFarther,FocusCloser),axis(BlurMore,BlurLess),dt,target);
     } else dof_release(s);
-    if (s.mode.on && camera) overlay(s,camera);
+    if ((s.mode.on || stage) && camera) overlay(s,camera);
     else near_plane(s,camera,s.closeLive);
     // Match visibility to the lens the player sees, including when the
     // world is paused and the render callback is driving the free camera.
     Object player=s.closeLive && s.player?s.player(s.m.player):nullptr;
     Vec3 eye{};
     if (player && s.mode.on) eye=s.free.position;
+    else if (player && stage) eye=s.staged->position;
     else if (player) {
         const auto transform=s.transform(camera,s.m.transform);
         if (transform) {
@@ -747,7 +755,7 @@ struct LensFov {
 void push_state(Object self,void *state,const void *method) {
     auto &s=cam();
     s.probes.push.hit();
-    const bool ours=self && on_main(s) && !s.busy && s.camera && (s.mode.on || s.fovLive || s.closeLive);
+    const bool ours=self && on_main(s) && !s.busy && s.camera && (s.mode.on || s.stageLive || s.fovLive || s.closeLive);
     const auto camera=ours?output(s,self):nullptr;
     LensFov fov;
     if (camera && state && s.fovLive && s.lensFov!=SIZE_MAX) {
@@ -763,7 +771,8 @@ void push_state(Object self,void *state,const void *method) {
         if (s.mode.on) {
             overlay(s,camera);
             if (s.active.dof && s.dofCalc) depth_of_field(s,self,camera);
-        } else near_plane(s,camera,s.closeLive);
+        } else if (s.stageLive) overlay(s,camera);
+        else near_plane(s,camera,s.closeLive);
     } catch (...) {s.failures.fetch_add(1,std::memory_order_relaxed);}
     s.busy=false;
 }
@@ -814,11 +823,12 @@ void clear_pitch(Cam &s,Object dither) {
 // The game fades characters, weapons and NPCs between the camera and its
 // target and close to the camera. A free camera reaches distances the game
 // camera never does, so while it is on (held included) the evaluation is
-// skipped and the fades it left are cleared once. Off, it runs again.
+// skipped and the fades it left are cleared once. Off, it runs again. The
+// same goes for the view of another module.
 void evaluate_dither(Object self,Object camera,const void *method) {
     auto &s=cam();
     s.probes.evaluate.hit();
-    if (!self || !on_main(s) || !s.mode.on) {
+    if (!self || !on_main(s) || !(s.mode.on || s.stageLive)) {
         s.evaluate(self,camera,method);
         // Preserve the ordinary game camera evaluation. Only clear its
         // distance/pitch fade on the active world camera, never a preview.
@@ -1216,7 +1226,7 @@ void configure(const std::filesystem::path &base,const Scripts &scripts,std::ost
     s.revision.fetch_add(1,std::memory_order_release);
     const bool wanted=next.free_camera();
     const float fov=next.global_fov();
-    const bool needed=wanted || fov>0 || next.closeUp;
+    const bool needed=wanted || fov>0 || next.closeUp || s.stageAsked.load();
     if (s.wanted.exchange(wanted)!=wanted) log<<"Free camera "<<(wanted?"requested":"released")<<'\n';
     if (fov!=s.loggedFov) {
         s.loggedFov=fov;
@@ -1234,6 +1244,16 @@ void configure(const std::filesystem::path &base,const Scripts &scripts,std::ost
 }
 
 const Settings &published_settings() {return cam().published;}
+
+void stage(const Pose *pose) {
+    auto &s=cam();
+    if (pose) s.staged=*pose;
+    else s.staged.reset();
+    if (!pose || s.stageAsked.exchange(true)) return;
+    s.needed.store(true);
+    auto idle=State::Idle;
+    s.state.compare_exchange_strong(idle,State::Pending);
+}
 
 void on_frame() {
     auto &s=cam();

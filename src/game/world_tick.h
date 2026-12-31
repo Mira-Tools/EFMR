@@ -7,7 +7,7 @@ namespace ef::world {
 // game's main thread, after the game's own late tick. One hook serves every
 // module that works there. Each listener runs after the game's tick, in
 // slot order, whichever module installed the hook first.
-enum Slot : unsigned {Camera,Squad,SlotCount};
+enum Slot : unsigned {Dance,Camera,Squad,SlotCount};
 using Listener=void (*)(void *manager,float dt);
 using Original=void (*)(void *,float,const void *);
 

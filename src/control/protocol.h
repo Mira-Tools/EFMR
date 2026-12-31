@@ -11,13 +11,14 @@
 // Parsing, admission and formatting only, without Windows or Vulkan.
 namespace ef::camera {struct Settings;}
 namespace ef::menu {struct Binding;}
+namespace ef::dance {struct Listed;struct Status;}
 namespace ef::control {
 constexpr unsigned Protocol=1;
 constexpr size_t MaxRequest=1024;
 constexpr size_t MaxReply=size_t(1)<<20;
 constexpr size_t MaxId=64;
 
-enum class Command : uint8_t { Status, Reload, Mods, List, Key, Button, Slider, Hotkeys, Files, Play, Pause, Speed, Diagnostics, Stop };
+enum class Command : uint8_t { Status, Reload, Mods, List, Key, Button, Slider, Hotkeys, Files, Play, Pause, Speed, Diagnostics, Stop, Motion };
 enum class Error : uint8_t {
     None, Malformed, Version, TooLong, UnknownCommand, NotReady, Stale, NotFound, Unsupported,
     Inactive, Unavailable, Range, MenuDisabled, ModsHidden, Failed, ReloadFailed, TooLarge, Timeout, Closing
@@ -26,6 +27,7 @@ std::string_view error_name(Error error);
 std::string_view command_name(Command command);
 
 enum class DiagnosticPart { Logs, Hunting, Probe, All };
+enum class MotionPart : uint8_t { Show, Play, Stop, Pause, Resume, Seek, Loop };
 
 struct Request {
     std::string id;
@@ -35,6 +37,7 @@ struct Request {
     bool alternate{};
     float value{};
     DiagnosticPart diagnostics{};
+    MotionPart motion{};
 };
 // On error, request.id holds the identifier if it was valid.
 struct Parsed {
@@ -153,6 +156,8 @@ std::string error_reply(std::string_view id,Error error);
 std::string done_reply(std::string_view id);
 std::string status_reply(std::string_view id,std::string_view version,const Status &status);
 std::string mods_reply(std::string_view id,bool hidden,bool changed);
+// The performances and what plays now. `library` belongs to the indices.
+std::string motion_reply(std::string_view id,uint32_t library,std::span<const dance::Listed> sets,const dance::Status &status);
 std::string reload_reply(std::string_view id,const Reload &reload);
 // An oversize list returns a marked subset with original indices.
 std::string list_reply(std::string_view id,uint32_t generation,const Snapshot &snapshot);

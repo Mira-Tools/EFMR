@@ -56,6 +56,10 @@ Clients should ignore unknown fields, which future versions may add.
 | `list` | Lists script keys, native menu controls and available animation tracks. |
 | `play <generation> <track>` | Resumes the track and selects it in its group. |
 | `pause <generation> <track>` | Holds the active track in place. |
+| `motion` | Lists the [performances](motion.md) and reports what plays. |
+| `motion play <library> <index>` | Starts a performance. |
+| `motion stop`, `motion pause`, `motion resume` | Controls it. |
+| `motion seek <seconds>`, `motion loop on`, `motion loop off` | Moves within it or repeats it. |
 | `speed <generation> <track> <value>` | Sets a finite playback multiplier from 0.1 through 4. |
 | `stop <generation> <track>` | Releases a native animation driver to its manual value and resets its phase. Ordinary time tracks return `unsupported`. |
 | `key <generation> <key> [back]` | Uses a script key once. |
@@ -65,6 +69,17 @@ Clients should ignore unknown fields, which future versions may add.
 ### Animation tracks
 
 When the scripts provide [animation tracks](animation.md), `list` includes an `animations` array. Each entry has an `index`, a relative `source` path, a display `name`, a `group` (empty for an independent track), `active`, `paused` and `speed`. Duration and frequency tracks additionally publish `driven`, `stopped` and `finished`. A stopped or finished driver reports `paused` for older clients, and `play` restarts it from zero. Send the entry's index with the generation from the same reply. After switching groups, read the list again to see which tracks are active. An old generation returns `stale`, hidden Mods return `mods_hidden` and an inactive track cannot be paused.
+
+### motion
+
+`motion` lists the folders of `Motions` and the state of the current performance. Added in 1.1.0.370; older runtimes return `unknown_command`.
+
+```json
+{"protocol":1,"id":"m","ok":true,"library":2,"phase":"playing","current":0,"time":12.40,"length":184.33,"loop":false,"problem":null,
+ "sets":[{"index":0,"id":"My dance","name":"My dance","dancers":1,"camera":true,"music":true}]}
+```
+
+`phase` is `idle`, `loading`, `playing` or `paused`. Send `library` from the same reply with `play`. After F10 the folders are read again, the number changes, and an old one returns `stale`. An index that does not exist returns `not_found`. `play` answers as soon as the files are being read. Ask again to see whether it plays. `problem` tells why the last request did not, for example a damaged file or no character in the world.
 
 ### status
 

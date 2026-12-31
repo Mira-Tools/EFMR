@@ -20,7 +20,10 @@ namespace {
 using Microsoft::WRL::ComPtr;
 constexpr double ticks=1e7; // 100 ns units
 
+// The output went away: unplugged, or taken over by another mode.
+struct DeviceLost {};
 void check(HRESULT result,const char *what) {
+    if (result==AUDCLNT_E_DEVICE_INVALIDATED || result==AUDCLNT_E_RESOURCES_INVALIDATED) throw DeviceLost{};
     if (FAILED(result)) {
         char text[96];
         sprintf_s(text,"%s 0x%08lx",what,static_cast<unsigned long>(result));
@@ -120,6 +123,7 @@ struct Music::State {
     std::condition_variable wake;
     Order order;
     Report now;
+    uint64_t measured{}; // when the device stood at now.position, 100 ns
     std::atomic<float> level{1};
     std::atomic<bool> paused{};
     std::thread worker;
@@ -130,11 +134,20 @@ struct Music::State {
         std::lock_guard lock(guard);
         return order.open || order.seek || order.stop || order.quit;
     }
-    void publish(bool running,double position,bool finished=false) {
+    void publish(bool running,double position,uint64_t when,bool finished=false) {
         std::lock_guard lock(guard);
+        // A new order already describes another place in the music.
+        if (order.open || order.seek || order.stop) return;
         now.running=running;
         now.position=position;
         now.finished=finished;
+        measured=when;
+    }
+    static uint64_t clock() {
+        LARGE_INTEGER at,frequency;
+        QueryPerformanceCounter(&at);
+        QueryPerformanceFrequency(&frequency);
+        return uint64_t(double(at.QuadPart)/double(frequency.QuadPart)*ticks);
     }
 };
 // One file from one position until it ends or another order arrives.
@@ -207,11 +220,11 @@ void Music::State::session(const std::filesystem::path &path,double from) {
             check(client->Start(),"audio output");
             started=true;
         }
-        UINT64 heard{};
-        check(clock->GetPosition(&heard,nullptr),"audio clock");
+        UINT64 heard{},when{};
+        check(clock->GetPosition(&heard,&when),"audio clock");
         const double position=base+double(heard)/double(frequency);
         const bool done=ended && (!written || !queued);
-        publish(started && !done,position,done);
+        publish(started && !done,position,when,done);
         if (done) return;
         std::unique_lock lock(guard);
         wake.wait_for(lock,std::chrono::milliseconds(10),
@@ -236,6 +249,15 @@ void Music::State::run() {
             if (path.empty()) continue;
         }
         try {session(path,from);}
+        catch (const DeviceLost &) {
+            // Windows needs a moment to name the next default output.
+            std::unique_lock lock(guard);
+            wake.wait_for(lock,std::chrono::milliseconds(300),
+                [&] {return order.open || order.seek || order.stop || order.quit;});
+            if (!order.open && !order.seek && !order.stop && !order.quit)
+                order.seek=now.position+(now.running && measured?double(clock()-measured)/ticks:0);
+            now.running=false;
+        }
         catch (const std::exception &e) {
             std::lock_guard lock(guard);
             now.running=false;
@@ -269,6 +291,8 @@ void Music::seek(double seconds) {
     {
         std::lock_guard lock(state->guard);
         state->order.seek=std::max(seconds,0.);
+        // Until the player gets there its old position means nothing.
+        state->now.running=false;
     }
     state->wake.notify_all();
 }
@@ -285,6 +309,12 @@ void Music::stop() {
 }
 Music::Report Music::report() const {
     std::lock_guard lock(state->guard);
-    return state->now;
+    auto r=state->now;
+    // The device was asked up to 10 ms ago. A longer silence is a stall.
+    if (r.running && !state->paused) {
+        const auto now=State::clock();
+        if (now>state->measured) r.position+=std::min(double(now-state->measured)/ticks,.08);
+    }
+    return r;
 }
 }

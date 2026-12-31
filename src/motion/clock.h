@@ -21,10 +21,14 @@ struct Clock {
     bool advance(double elapsed,double music) {
         if (!playing || finished) return false;
         // A long stall skips ahead only when the music did so too.
-        time+=std::clamp(elapsed,0.,.25);
+        elapsed=std::clamp(elapsed,0.,.25);
+        const double before=time;
+        time+=elapsed;
         if (std::isfinite(music)) {
             const double gap=music-time;
-            time=std::abs(gap)>.25?music:time+gap*.1;
+            // The device reports its position in small jumps. Follow at the
+            // same pace at any frame rate, and never step back for it.
+            time=std::abs(gap)>.25?music:std::max(before,time+gap*(1-std::exp(-elapsed/.15)));
         }
         time=std::max(time,0.);
         if (time<length) return false;

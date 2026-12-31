@@ -86,6 +86,8 @@ add_library(efrules STATIC
   src/motion/skeleton.cpp src/motion/skeleton.h src/motion/retarget.cpp src/motion/retarget.h
   src/motion/stage.h src/motion/music.cpp src/motion/music.h
   src/motion/clock.h src/motion/library.cpp src/motion/library.h
+  src/motion/performance.cpp src/motion/performance.h
+  src/game/dance_settings.cpp src/game/dance_settings.h
   src/script/options.cpp src/script/options.h
   src/script/replace_file.cpp src/script/replace_file.h
   src/script/mods_shortcut.cpp src/script/mods_shortcut.h
@@ -184,6 +186,8 @@ add_library(efruntime STATIC
   src/game/lod_lock.cpp src/game/lod_lock.h
   src/game/actor_lod.cpp src/game/actor_lod.h src/game/actor_lod_state.h
   src/game/camera.cpp src/game/camera.h
+  src/game/bind.cpp src/game/bind.h src/game/game_state.cpp src/game/game_state.h
+  src/game/actor_rig.cpp src/game/actor_rig.h src/game/dance.cpp src/game/dance.h
   src/game/close_view.h src/game/close_view_runtime.cpp src/game/close_view_runtime.h
   src/game/squad_fx.cpp src/game/squad_fx.h
   src/game/world_tick.cpp
@@ -380,7 +384,7 @@ foreach(lib IN ITEMS efrules efruntime efvulkan efmr_loader)
 endforeach()
 
 enable_testing()
-foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera motion_vmd motion_skeleton motion_retarget motion_library motion_music squad_slots world_tick hdr_math key_latch unprovided)
+foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera motion_vmd motion_skeleton motion_retarget motion_library motion_music dance_settings squad_slots world_tick hdr_math key_latch unprovided)
   add_executable(${test}_tests tests/${test}.cpp)
   target_link_libraries(${test}_tests PRIVATE efrules)
   add_test(NAME ${test} COMMAND ${test}_tests)

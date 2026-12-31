@@ -1,5 +1,6 @@
 #include "control/pipe.h"
 #include "game/camera_settings.h"
+#include "game/dance.h"
 #include "game/squad_shortcut.h"
 #include "menu/controller.h"
 #include "script/key_latch.h"
@@ -28,6 +29,28 @@ int protocol() {
     CHECK(parse("efmr/1 l list").request.command==Command::List);
     CHECK(parse("efmr/1 h hotkeys").request.command==Command::Hotkeys && command_name(Command::Hotkeys)=="hotkeys");
     CHECK(error("efmr/1 h hotkeys 0")==Error::Malformed);
+    CHECK(parse("efmr/1 m motion").request.motion==MotionPart::Show && command_name(Command::Motion)=="motion");
+    {
+        const auto play=parse("efmr/1 m motion play 3 12").request,seek=parse("efmr/1 m motion seek 12.5").request;
+        CHECK(play.command==Command::Motion && play.motion==MotionPart::Play && play.generation==3 && play.target==12);
+        CHECK(seek.motion==MotionPart::Seek && seek.value==12.5f && parse("efmr/1 m motion loop on").request.alternate);
+        CHECK(!parse("efmr/1 m motion loop off").request.alternate && parse("efmr/1 m motion resume").request.motion==MotionPart::Resume);
+        for (const char *bad:{"play","play 1","play 1 2 3","seek -1","seek x","loop","loop yes","stop now","dance"})
+            CHECK(error(std::string("efmr/1 m motion ")+bad)==Error::Malformed);
+        // Another script generation or hidden mods do not concern it.
+        Status hidden{true,true};
+        hidden.generation=9;
+        CHECK(admit(play,hidden)==Error::None && admit(play,Status{})==Error::NotReady);
+        const ef::dance::Listed sets[]={{"a\"b","\xe8\x88\x9e",2,true,false}};
+        ef::dance::Status now{ef::dance::Status::Playing,0,1.5,20,true,{}};
+        CHECK(motion_reply("m",3,sets,now)=="{\"protocol\":1,\"id\":\"m\",\"ok\":true,\"library\":3,\"phase\":\"playing\",\"current\":0,"
+            "\"time\":1.50,\"length\":20.00,\"loop\":true,\"problem\":null,\"sets\":[{\"index\":0,\"id\":\"a\\\"b\",\"name\":\"\xe8\x88\x9e\","
+            "\"dancers\":2,\"camera\":true,\"music\":false}]}");
+        now={};
+        now.problem="no";
+        CHECK(motion_reply("m",0,{},now).find("\"current\":null")!=std::string::npos &&
+              motion_reply("m",0,{},now).find("\"problem\":\"no\",\"sets\":[]")!=std::string::npos);
+    }
     CHECK(parse("efmr/1 x diagnostics").request.command==Command::Diagnostics);
     CHECK(parse("efmr/1 x diagnostics hunting").request.diagnostics==DiagnosticPart::Hunting);
     CHECK(parse("efmr/1 x diagnostics probe").request.diagnostics==DiagnosticPart::Probe);

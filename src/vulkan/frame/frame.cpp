@@ -5,6 +5,7 @@
 #include "uid/service.h"
 #include "game/lod_lock.h"
 #include "game/camera.h"
+#include "game/dance.h"
 #include "game/squad_fx.h"
 #include "game/controllers.h"
 #include "key_input.h"
@@ -54,6 +55,7 @@ static void present_scripts() {
         lod::on_frame();
         camera::on_frame();
         squad::on_frame();
+        dance::on_frame(rt->log);
     }
     const auto now=std::chrono::steady_clock::now();
     ef::Frame f;

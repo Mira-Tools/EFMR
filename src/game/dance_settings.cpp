@@ -1,0 +1,100 @@
+#include "dance_settings.h"
+#include "script/virtual_key.h"
+#include <windows.h>
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <fstream>
+#include <iterator>
+#include <vector>
+
+namespace ef::dance {
+namespace {
+constexpr size_t maxBytes=4096;
+std::string_view trim(std::string_view s) {
+    const auto start=s.find_first_not_of(" \t\r");
+    return start==s.npos?std::string_view{}:s.substr(start,s.find_last_not_of(" \t\r")-start+1);
+}
+bool number(std::string_view text,float low,float high,float &out) {
+    float value{};
+    const auto [end,ec]=std::from_chars(text.data(),text.data()+text.size(),value);
+    if (ec!=std::errc{} || end!=text.data()+text.size() || !(value>=low && value<=high)) return false;
+    out=value;
+    return true;
+}
+bool flag(std::string_view text,bool &out) {
+    if (text!="on" && text!="off") return false;
+    out=text=="on";
+    return true;
+}
+}
+Settings parse_settings(std::string_view text) {
+    Settings invalid;
+    invalid.valid=false;
+    if (text.empty() || text.size()>maxBytes || text.find('\0')!=text.npos ||
+        !MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),int(text.size()),nullptr,0)) return invalid;
+    if (text.starts_with("\xef\xbb\xbf")) text.remove_prefix(3);
+    Settings s;
+    s.present=true;
+    bool section{};
+    std::vector<std::string_view> seen;
+    while (!text.empty()) {
+        const auto end=text.find('\n');
+        const auto line=trim(text.substr(0,end));
+        text.remove_prefix(end==text.npos?text.size():end+1);
+        if (line.empty() || line.front()==';' || line.front()=='#') continue;
+        if (!section && line=="[motion]") {section=true;continue;}
+        const auto eq=line.find('=');
+        if (!section || eq==line.npos) return invalid;
+        const auto key=trim(line.substr(0,eq)),value=trim(line.substr(eq+1));
+        if (std::find(seen.begin(),seen.end(),key)!=seen.end()) return invalid;
+        seen.push_back(key);
+        bool ok=true;
+        if (key=="enabled") ok=flag(value,s.enabled);
+        else if (key=="folder") {
+            // A single folder name, so nothing outside the runtime is read.
+            ok=!value.empty() && value!="." && value!=".." && value.find_first_of("\\/:*?\"<>|")==value.npos;
+            s.folder=value;
+        }
+        else if (key=="loop") ok=flag(value,s.loop);
+        else if (key=="camera") ok=flag(value,s.camera);
+        else if (key=="music") ok=flag(value,s.music);
+        else if (key=="squad") ok=flag(value,s.squad);
+        else if (key=="stop_on_move") ok=flag(value,s.stopOnMove);
+        else if (key=="stop_in_fight") ok=flag(value,s.stopInFight);
+        else if (key=="volume") ok=number(value,0,1,s.volume);
+        else if (key=="fade") ok=number(value,0,5,s.fade);
+        else if (key=="camera_distance") ok=number(value,.25f,4,s.cameraDistance);
+        else if (key=="camera_height") ok=number(value,-2,2,s.cameraHeight);
+        else if (key=="camera_fov") ok=number(value,-60,60,s.cameraFov);
+        else {
+            const auto it=std::find(std::begin(keyNames),std::end(keyNames),key);
+            if (it==std::end(keyNames)) return invalid;
+            const auto i=size_t(it-std::begin(keyNames));
+            if (value!="off") {
+                s.keys[i]=virtual_key(value);
+                s.names[i]=value;
+                ok=s.keys[i]!=0 && std::count(s.keys.begin(),s.keys.end(),s.keys[i])==1;
+            }
+        }
+        if (!ok) return invalid;
+    }
+    return section?s:invalid;
+}
+Settings read_settings(const std::filesystem::path &base,const Settings &previous) noexcept {
+    try {
+        const auto path=base/"efmr-motion.ini";
+        std::error_code error;
+        if (!std::filesystem::exists(path,error)) return {};
+        std::ifstream in(path,std::ios::binary);
+        std::string text(maxBytes+1,'\0');
+        in.read(text.data(),std::streamsize(text.size()));
+        text.resize(size_t(in.gcount()));
+        auto next=parse_settings(text);
+        if (next.valid) return next;
+    } catch (...) {}
+    auto kept=previous;
+    kept.valid=false;
+    return kept;
+}
+}

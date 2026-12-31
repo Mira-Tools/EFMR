@@ -1,5 +1,6 @@
 #include "control.h"
 #include "game/camera.h"
+#include "game/dance.h"
 #include "game/squad_fx.h"
 #include "uid/service.h"
 #include "vulkan/runtime_state.h"
@@ -86,6 +87,30 @@ bool take_control() {
             const auto error=control::animate(rt->scripts,request);
             note(request,error);
             reply(*exchange,error==Error::None?control::done_reply(request.id):control::error_reply(request.id,error));
+            break;
+        }
+        case control::Command::Motion: {
+            try {
+                uint32_t library{};
+                const auto sets=dance::library(library);
+                auto error=Error::None;
+                using enum control::MotionPart;
+                switch (request.motion) {
+                case Show:break;
+                case Play:
+                    if (request.generation!=library) error=Error::Stale;
+                    else if (!dance::play(request.target)) error=Error::NotFound;
+                    break;
+                case Stop:dance::stop();break;
+                case Pause:dance::pause(true);break;
+                case Resume:dance::pause(false);break;
+                case Seek:dance::seek(request.value);break;
+                case Loop:dance::loop(request.alternate);break;
+                }
+                if (request.motion!=Show) note(request,error);
+                reply(*exchange,error!=Error::None?control::error_reply(request.id,error):
+                    request.motion==Show?control::motion_reply(request.id,library,sets,dance::status()):control::done_reply(request.id));
+            } catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
             break;
         }
         case control::Command::List: {

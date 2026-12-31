@@ -1,4 +1,5 @@
 #include "protocol.h"
+#include "game/dance.h"
 #include "menu/controller.h"
 #include <array>
 #include <charconv>
@@ -12,8 +13,8 @@ constexpr std::array<std::string_view,19> errorNames{
     "", "malformed", "version", "too_long", "unknown_command", "not_ready", "stale", "not_found", "unsupported",
     "inactive", "unavailable", "range", "menu_disabled", "mods_hidden", "failed", "reload_failed", "too_large",
     "timeout", "closing"};
-constexpr std::array<std::string_view,14> commandNames{
-    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop"};
+constexpr std::array<std::string_view,15> commandNames{
+    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion"};
 
 bool valid_id(std::string_view id) {
     if (id.empty() || id.size()>MaxId) return false;
@@ -234,6 +235,25 @@ Parsed parse(std::string_view message) {
         r.command=name=="play"?Command::Play:name=="pause"?Command::Pause:name=="stop"?Command::Stop:Command::Speed;
         valid=args.size()==(name=="speed"?3:2) && whole(args[0],r.generation) && whole(args[1],r.target) &&
               (name!="speed" || real(args[2],r.value));
+    } else if (name=="motion") {
+        r.command=Command::Motion;
+        const auto part=args.empty()?std::string_view{}:args[0];
+        if (args.empty()) valid=true;
+        else if (part=="play") {
+            // The library's generation, then the index in it.
+            r.motion=MotionPart::Play;
+            valid=args.size()==3 && whole(args[1],r.generation) && whole(args[2],r.target);
+        } else if (part=="stop" || part=="pause" || part=="resume") {
+            r.motion=part=="stop"?MotionPart::Stop:part=="pause"?MotionPart::Pause:MotionPart::Resume;
+            valid=args.size()==1;
+        } else if (part=="seek") {
+            r.motion=MotionPart::Seek;
+            valid=args.size()==2 && real(args[1],r.value) && r.value>=0;
+        } else if (part=="loop") {
+            r.motion=MotionPart::Loop;
+            valid=args.size()==2 && (args[1]=="on" || args[1]=="off");
+            r.alternate=valid && args[1]=="on";
+        }
     } else if (name=="key") {
         r.command=Command::Key;
         valid=args.size()>=2 && whole(args[0],r.generation) && whole(args[1],r.target) && option(2,"back");
@@ -312,6 +332,25 @@ std::string status_reply(std::string_view id,std::string_view version,const Stat
 
 std::string mods_reply(std::string_view id,bool hidden,bool changed) {
     return head(id,true).field("hidden",hidden).field("changed",changed).close('}').take();
+}
+
+std::string motion_reply(std::string_view id,uint32_t library,std::span<const dance::Listed> sets,const dance::Status &s) {
+    static constexpr std::array<std::string_view,4> phases{"idle","loading","playing","paused"};
+    auto w=head(id,true);
+    w.field("library",library).field("phase",phases[s.phase]).key("current");
+    if (s.current>=0) w.integer(s.current);
+    else w.null();
+    w.key("time").number(s.time,2).key("length").number(s.length,2).field("loop",s.loop).key("problem");
+    if (s.problem.empty()) w.null();
+    else w.text(s.problem);
+    w.key("sets").open('[');
+    for (size_t i=0;i<sets.size();++i) {
+        const auto &set=sets[i];
+        w.open('{').field("index",i).field("id",std::string_view(set.id)).field("name",std::string_view(set.name))
+         .field("dancers",set.dancers).field("camera",set.camera).field("music",set.music).close('}');
+    }
+    auto out=w.close(']').close('}').take();
+    return out.size()<=MaxReply?out:error_reply(id,Error::TooLarge);
 }
 
 std::string reload_reply(std::string_view id,const Reload &r) {

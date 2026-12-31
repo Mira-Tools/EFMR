@@ -97,9 +97,16 @@ int main() {
     CHECK(sample(track,-5).position.x==0 && sample(track,1e9).position.x==3);
     const auto &mouth=v.morphs.at("\xe3\x81\x82");
     CHECK(sample(mouth,5)==0 && near(sample(mouth,15),.5) && sample(mouth,99)==1);
-    // Neighbouring camera keys cut. Others interpolate.
+    // Neighbouring camera keys far apart cut. Others interpolate.
     CHECK(near(sample(v.camera,5).distance,-40) && near(sample(v.camera,5).fov,35));
     CHECK(sample(v.camera,10.9).distance==-35 && sample(v.camera,11).distance==-5);
+    // A camera baked frame by frame has keys on every frame and no cuts.
+    File baked;
+    baked.header();baked.put(uint32_t(0));baked.put(uint32_t(0));baked.put(uint32_t(60));
+    for (uint32_t i=0;i<60;++i) baked.camera(i,-45+float(i)*.2f+(i>=40?20:0),{0,10,0},30);
+    const auto smooth=parse_vmd(baked.bytes).camera;
+    CHECK(near(sample(smooth,10.5).distance,-42.9,1e-3) && smooth.keys[40].cut && !smooth.keys[39].cut && !smooth.keys[41].cut);
+    CHECK(near(sample(smooth,39.9).distance,-37.2,1e-3));
     const auto &ik=v.ik.at("\xe5\xb7\xa6\xe8\xb6\xb3\xef\xbc\xa9\xef\xbc\xab");
     CHECK(sample(ik,14) && !sample(ik,15) && !sample(ik,100));
 

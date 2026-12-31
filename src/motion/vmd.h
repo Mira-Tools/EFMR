@@ -42,6 +42,7 @@ struct CameraKey {
     Vec3 target{},angles{}; // angles in radians, as stored
     float fov{};
     bool orthographic{};
+    bool cut{}; // the view jumps here from the key before
     std::array<Curve,6> curves; // x, y, z, rotation, distance, field of view
 };
 struct CameraSample {float distance{};Vec3 target{},angles{};float fov{};bool orthographic{};};

@@ -3,6 +3,7 @@
 #include "uid/service.h"
 #include "game/lod_lock.h"
 #include "game/camera.h"
+#include "game/dance.h"
 #include "game/squad_fx.h"
 #include "game/crash_upload.h"
 #include "game/controllers.h"
@@ -202,6 +203,7 @@ void log_frame() {
         lod::report(rt->log);
         camera::report(rt->log);
         squad::report(rt->log);
+        dance::report(rt->log);
         controllers::report(rt->log);
         crash_upload::report(rt->log);
         hdr_report(rt->log);

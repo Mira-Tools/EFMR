@@ -5,6 +5,7 @@
 namespace ef {
 class Scripts;
 namespace camera {
+struct Pose;
 struct Settings;
 // Render thread only. The selected names and key codes after claims.
 const Settings &published_settings();
@@ -16,5 +17,9 @@ const Settings &published_settings();
 void configure(const std::filesystem::path &base,const Scripts &scripts,std::ostream &log);
 void on_frame();
 void report(std::ostream &log);
+// Main thread only. A view from another module for the following frames,
+// null to give it up. The free camera and the game's own scenes go first.
+// The first call connects the module, whatever efmr-camera.ini says.
+void stage(const Pose *pose);
 }
 }

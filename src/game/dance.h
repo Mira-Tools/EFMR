@@ -1,0 +1,41 @@
+#pragma once
+#include <cstdint>
+#include <filesystem>
+#include <iosfwd>
+#include <string>
+#include <vector>
+
+namespace ef {
+class Scripts;
+namespace dance {
+// Plays MikuMikuDance motions on the player's characters (docs/motion.md).
+// The game's animator keeps running. Its pose is replaced after it is
+// evaluated and before cloth reads it, so cloth, weapons and the replaced
+// meshes follow, and stopping leaves the character to its animator.
+//
+// configure, on_frame, report and the requests run on the render thread.
+// The hooks and all writes run on the game's main thread.
+void configure(const std::filesystem::path &base,const Scripts &scripts,std::ostream &log);
+void on_frame(std::ostream &log);
+void report(std::ostream &log);
+
+struct Listed {std::string id,name;uint32_t dancers{};bool camera{},music{};};
+struct Status {
+    enum Phase : uint8_t {Idle,Loading,Playing,Paused} phase{};
+    int32_t current=-1; // index into the library
+    double time{},length{};
+    bool loop{};
+    std::string problem; // why the last request did not play
+};
+// The library as last read. `generation` changes when the indices do.
+std::vector<Listed> library(uint32_t &generation);
+Status status();
+// Each connects to the game on first use and answers at once. The status
+// tells what became of it. False when no such performance exists.
+bool play(uint32_t index);
+void stop();
+void pause(bool paused);
+void seek(double seconds);
+void loop(bool on);
+}
+}

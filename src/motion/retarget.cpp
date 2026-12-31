@@ -121,8 +121,14 @@ Retarget::Retarget(const Skeleton &source,std::vector<GameBone> game):bones(std:
         sourceHip=sourceHip+rest(hip)*.5f;
     }
     if (!(gameLeg>1e-3f) || !(sourceLeg>1e-3f)) throw std::runtime_error("legs without length");
+    // Everything here counts on a character that faces +Z.
+    if (!(bones[size_t(legs[0].thigh)].position.x<bones[size_t(legs[1].thigh)].position.x) || !(gameHip.y>0))
+        throw std::runtime_error("unexpected axes of the character");
     ratio=gameLeg/sourceLeg;
     for (const auto &t:twists) if (drive[size_t(t.bone)]>=0) throw std::runtime_error("twist bone driven twice");
+    held.resize(bones.size());
+    for (size_t i=0;i<bones.size();++i) if (drive[i]>=0)
+        for (int p=bones[i].parent;p>0;p=bones[size_t(p)].parent) held[size_t(p)]=drive[size_t(p)]<0;
 }
 
 // Places every bone from an index on from its parent, keeping driven turns.
@@ -184,15 +190,15 @@ void Retarget::apply(const Pose &source,std::vector<Placement> &out,const Transf
     const auto write=[&](int bone) {
         const auto i=size_t(bone);
         const int p=bones[i].parent;
-        Placement q{bone,localPosition[i],rotation[i],bone==pelvis};
+        Placement q{bone,localPosition[i],rotation[i],bone==pelvis || held[i]};
         if (p>=0) {
             const auto up=size_t(p);
             q.rotation=normalize(inverse(rotation[up])*rotation[i]);
-            if (q.move) q.position=rotate(inverse(rotation[up]),position[i]-position[up]);
-        } else if (q.move) q.position=position[i];
+            if (bone==pelvis) q.position=rotate(inverse(rotation[up]),position[i]-position[up]);
+        } else if (bone==pelvis) q.position=position[i];
         out.push_back(q);
     };
-    for (size_t i=0;i<bones.size();++i) if (drive[i]>=0) write(int(i));
+    for (size_t i=0;i<bones.size();++i) if (drive[i]>=0 || held[i]) write(int(i));
     for (const auto &t:twists) write(t.bone);
 }
 }
