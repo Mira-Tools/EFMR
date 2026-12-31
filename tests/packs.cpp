@@ -152,6 +152,47 @@ ResourceBones=copy vs-t0
     return 0;
 }
 
+// The sections and variables of d3dx.ini belong to no pack. Switching a pack
+// off changes neither their values nor what the other packs resolve.
+int main_ini() {
+    std::error_code ec;
+    fs::remove_all(mods,ec);
+    fs::create_directories(mods);
+    std::ofstream(root/"d3dx.ini")<<"[Include]\ninclude_recursive=Mods\n[Constants]\nglobal $scale=2\nglobal $ticks=0\n"
+        "[ResourceShared]\n[CommandListTick]\n$ticks=$ticks+$scale\n";
+    write("Maker/maker.ini","namespace=Maker\n[Present]\nrun=CommandListTick\n$a=$scale\nResourceShared=copy ps-t0\n");
+    write("Taker/taker.ini","namespace=Taker\n[Present]\nrun=CommandListTick\nps-t1=ResourceShared\n$b=$ticks\n");
+    write("Own/own.ini","namespace=Own\n[Constants]\nglobal $scale=7\n[CommandListTick]\n$own=$scale\n[Present]\nrun=CommandListTick\n");
+    const auto load=[&](Scripts &vm,std::set<std::string> off) {
+        const PackChoices choices{std::move(off),{}};
+        ScriptReload reload;
+        ScriptReload::Build build;
+        auto status=reload.poll(mods,true,choices);
+        for (int i=0;i<2000 && status!=ScriptReload::Status::Ready && status!=ScriptReload::Status::Failed;++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            status=reload.poll(mods,false,choices);
+        }
+        if (status!=ScriptReload::Status::Ready || !reload.activate(vm,build)) return false;
+        vm.present({});
+        return true;
+    };
+    Scripts vm;
+    CHECK(load(vm,{}));
+    // Only the resource that one fills and the other binds ties two packs.
+    CHECK(vm.packs().size()==3 && needs(vm)=="Taker<-Maker resourceshared\n");
+    CHECK(vm.value("$ticks")==4 && vm.value("$\\maker\\a")==2 && vm.value("$\\own\\own")==7 && vm.value("$scale")==2);
+    Scripts own;
+    CHECK(load(own,{"mods\\own"}));
+    CHECK(own.packs().size()==3 && needs(own)==needs(vm) && !own.stats().errors && !own.stats().missingReferences);
+    CHECK(own.value("$ticks")==4 && own.value("$\\maker\\a")==2 && !own.defined("$\\own\\own"));
+    Scripts maker;
+    CHECK(load(maker,{"mods\\maker"}));
+    CHECK(maker.pack_needs().empty() && !maker.stats().errors && !maker.stats().missingReferences);
+    CHECK(maker.value("$ticks")==2 && maker.value("$\\taker\\b")==2 && maker.value("$\\own\\own")==7);
+    fs::remove_all(root,ec);
+    return 0;
+}
+
 int protocol() {
     const auto p=parse("efmr/1 a pack enable 7 3,0 disable 12").request;
     CHECK(p.command==Command::Pack && p.pack==PackPart::Switch && p.generation==7 && p.on==std::vector<uint32_t>({3,0}) &&
@@ -177,5 +218,6 @@ int main() {
     fs::remove_all(root,ec);
     if (const int line=protocol()) return line;
     if (const int line=folders()) return line;
-    return shared();
+    if (const int line=shared()) return line;
+    return main_ini();
 }

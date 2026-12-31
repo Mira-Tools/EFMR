@@ -2,7 +2,10 @@
 #include "script/program.h"
 #include "entries.h"
 #include "packs.h"
+#include <optional>
 #include <stop_token>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace ef::script {
 // Source line numbers follow lines when the section was read from a file.
@@ -63,6 +66,19 @@ private:
     void local_vertex_reads(const fs::path &dir,size_t first,std::span<const Id> lists);
     struct Parser;
     Id resolve(const string &n);
+    // A name that its own namespace does not declare refers to the main
+    // INI, or to a list that the DX11 loader has built in. Which names are
+    // declared is only known after the last file.
+    std::unordered_map<string,const Section *> globalSections;
+    std::unordered_set<string> globalVariables;
+    struct Undeclared {Id id{};string name;};
+    std::vector<Undeclared> undeclared;
+    std::unordered_set<Id> declaredVariables;
+    void load_globals(const File &main);
+    void resolve_globals();
+    // A file next to the script, or else one below the loader directory.
+    fs::path locate_file(const fs::path &dir,const string &file);
+    std::optional<std::unordered_set<string>> rootEntries;
     Id expression(SV text);
     Address address(string text,bool ranges=false);
     Id arguments(SV text);

@@ -260,6 +260,88 @@ void Compiler::check_reads() {
     program.stats.unprovided=program.unprovided.size();
 }
 
+// The section kinds that other files may use, plus the lists that scripts
+// written for the DX11 loader take for granted.
+static bool shared_section(SV name) {
+    for (SV kind:{"commandlist","customshader","resource","pool"}) if (name.starts_with(kind)) return true;
+    return false;
+}
+static const std::vector<Section> &builtin_sections() {
+    static const std::vector<Section> sections{
+        {"commandlistunbindallrendertargets",{"run = BuiltInCommandListUnbindAllRenderTargets"}}
+    };
+    return sections;
+}
+
+void Compiler::load_globals(const File &main) {
+    File constants{{},main.path,{},root};
+    for (const auto &section:main.sections) {
+        if (shared_section(section.name)) globalSections.try_emplace(section.name,&section);
+        if (section.name!="constants" || section.lines.empty()) continue;
+        constants.sections.push_back(section);
+        for (const auto &line:section.lines) {
+            auto name=pair_of(line).first;
+            bool declared=false;
+            while (take(name,"global ") || take(name,"persist ") || take(name,"locked ")) declared=true;
+            if (declared && name.starts_with('$')) globalVariables.insert(name);
+        }
+    }
+    for (const auto &section:builtin_sections()) globalSections.try_emplace(section.name,&section);
+    if (!constants.sections.empty()) load_file(constants);
+}
+
+// Compile the shared sections that some file really uses, then point every
+// undeclared name at them. Most libraries have none.
+void Compiler::resolve_globals() {
+    std::unordered_map<Id,Id> targets;
+    std::unordered_set<const Section *> loaded;
+    // A shared section can use another one and extend the list.
+    for (size_t i=0;i<undeclared.size();++i) {
+        const auto [id,name]=undeclared[i];
+        if (name.front()=='$') {
+            if (!declaredVariables.contains(id)) targets.emplace(id,program.intern(name));
+            continue;
+        }
+        if (program.lists.contains(id) || program.declarations.contains(id) || program.pools.contains(id)) continue;
+        const auto *section=globalSections.at(name);
+        if (loaded.insert(section).second) {
+            File file{{},"d3dx.ini",{},root};
+            file.sections.push_back(*section);
+            const auto files=program.stats.files;
+            load_file(file);
+            program.stats.files=files;
+        }
+        if (const auto shared=program.intern(name);shared!=id) targets.emplace(id,shared);
+    }
+    if (targets.empty()) return;
+    const auto move=[&](Id &id) {if (const auto it=targets.find(id);it!=targets.end()) id=it->second;};
+    for (auto &[_,list]:program.lists) for (auto &op:list.code) switch (op.op) {
+    case Op::Alias: case Op::Store: case Op::FilterAssign: move(op.a);move(op.b);break;
+    case Op::Set: case Op::SetPool: case Op::FillPool: case Op::Call: case Op::Check: case Op::ResetLimit:
+        move(op.a);break;
+    default:break;
+    }
+    for (auto &e:program.exprs) switch (e.op) {
+    case Code::Value: case Code::Index: case Code::Query: case Code::Identity: move(e.a);break;
+    default:break;
+    }
+    for (auto &t:program.transfers) {move(t.to.name);move(t.from.name);}
+    for (auto *list:{&program.textureChecks,&program.indirectSources}) for (auto &a:*list) move(a.name);
+    for (auto &clear:program.clears) move(clear.dest.name);
+    const auto steps=[&](Key &key) {for (auto &step:key.steps) for (auto &[id,_]:step.values) move(id);};
+    for (auto &key:program.keys) steps(key);
+    for (auto &[_,preset]:program.presets) steps(preset.action);
+    // Packs that meet in a shared resource depend on each other.
+    links.rename(move);
+    // Report a read of the shared variable at its first use anywhere.
+    for (auto [id,shared]:targets) if (id<scalarReads.size() && scalarReads[id].first.file!=UINT32_MAX) {
+        if (scalarReads.size()<=shared) scalarReads.resize(size_t(shared)+1);
+        auto &read=scalarReads[shared].first;
+        if (read.file==UINT32_MAX) read=scalarReads[id].first;
+        scalarReads[id].first={UINT32_MAX,0};
+    }
+}
+
 // A command that names a section nobody declares does nothing, as in the
 // DX11 loader, instead of taking the draw back to the original. See
 // Machine::omitted for the one exception.
@@ -424,6 +506,7 @@ void Compiler::load(const fs::path &mods,std::stop_token stop) {
     RecursiveIncludes search(fs::absolute(mods),choices);
     links.active=true;
     modsFolder=lower(utf(fs::absolute(mods).filename()));
+    load_globals(*search.main);
     search.walk([&](const File &file) {
         const auto first=program.keys.size();
         load_file(file);
@@ -446,11 +529,12 @@ void Compiler::load(const fs::path &mods,std::stop_token stop) {
     program.stats.nativeTranslucency|=program.stats.features.translucentDraws;
     program.userConfig=std::move(search.userConfig);
     program.packs=std::move(search.packs);
-    links.finish(program);
     auto &entries=search.entries;
     program.stats.fallbackPacks=entries.warnings.size();
     for (auto &warning:entries.warnings) ++program.failures["native fallback "+warning];
     for (auto &file:search.invalidConditions) ++program.failures["invalid include condition in "+file];
+    resolve_globals();
+    links.finish(program);
     drop_missing_references();
     link_phases();
     find_broken_triggers();

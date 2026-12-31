@@ -137,7 +137,7 @@ void Compiler::load_shader_override(const Section &s,Id key,const fs::path &dir)
         if (name=="hash" || (!native && name=="hash_vulkan")) {
             auto &destination=name=="hash"?hash:vulkan;
             take(v,"0x");
-            if (destination || v.size()!=16) return reject("hash");
+            if (destination || v.empty() || v.size()>16) return reject("hash");
             auto parsed=std::from_chars(v.data(),v.data()+v.size(),destination,16);
             if (parsed.ec!=std::errc{} || parsed.ptr!=v.data()+v.size() || !destination) return reject("hash");
         } else if (name=="filter_index") {

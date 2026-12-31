@@ -5,7 +5,8 @@
 namespace ef::script {
 static constexpr SV kinds[]={"commandlist","customshader","resource","pool","filter","nativeskeleton","preset"};
 static string qualify(SV space, SV name) {
-    if (name.empty()) return {};
+    // The main INI has no namespace.
+    if (name.empty() || space.empty()) return string(name);
     SV kind;
     if (name.front()=='$') kind="$";
     else for (auto k:kinds) if (name.starts_with(k)) {kind=k;break;}
@@ -57,6 +58,12 @@ constexpr Operator ops[]={
     {"*",10,Code::Mul},{"//",10,Code::FloorDiv},{"/",10,Code::Div},{"%",10,Code::Rem}
 };
 
+constexpr auto delimiters=[] {
+    std::array<bool,256> all{};
+    for (char c:SV(" \t!+-*/%<>|&^=,()[]~")) all[(unsigned char)c]=true;
+    return all;
+}();
+
 struct Compiler::Parser {
     Compiler &compiler;
     SV s;
@@ -68,16 +75,44 @@ struct Compiler::Parser {
         s.remove_prefix(text.size());
         return true;
     }
+    // The position after the first segment of a namespace that starts at the
+    // given backslash. That segment may hold any character.
+    size_t segment(size_t at) const {
+        const auto end=s.find('\\',at+1);
+        return end==SV::npos || s.substr(at,end-at).find('$')!=SV::npos?at:end+1;
+    }
+    size_t name_end(size_t i,bool hyphens=false) const {
+        while (i<s.size() && (!delimiters[(unsigned char)s[i]] ||
+               (hyphens && s[i]=='-' && !(i+1<s.size() && s[i+1]=='>')))) ++i;
+        return i;
+    }
+    // Names of resources, pools and lists may contain hyphens. Elsewhere one
+    // is a minus sign, and "->" starts a property everywhere.
+    size_t name_length() const {
+        if (s.empty()) return 0;
+        if (s[0]=='$') {
+            constexpr SV pool="$pool";
+            if (s.size()>1 && s[1]=='\\') return name_end(segment(1));
+            if (s.starts_with(pool)) {
+                const bool scoped=s.size()>pool.size() && s[pool.size()]=='\\';
+                const auto end=name_end(scoped?segment(pool.size()):pool.size(),true);
+                // Without an index this is a variable like any other.
+                if (end<s.size() && s[end]=='[' && s.substr(1,end-1).find('$')==SV::npos) return end;
+            }
+            return name_end(1);
+        }
+        for (SV kind:{"resource","pool","commandlist","customshader","filter"}) if (s.starts_with(kind)) {
+            const auto at=kind.size();
+            return name_end(s.size()>at && s[at]=='\\'?segment(at):at,true);
+        }
+        // A slot such as ps-t0.
+        if (s.size()>3 && s[1]=='s' && s[2]=='-' && s[3]!='>' &&
+            SV("vpcg").find(s[0])!=SV::npos) return name_end(3);
+        return name_end(0);
+    }
     string name() {
         ws();
-        size_t len=0;
-        while (len<s.size()) {
-            char c=s[len];
-            if (c=='-' && len==2 && !s.substr(2).starts_with("->") &&
-                (s.starts_with("vs-") || s.starts_with("ps-") || s.starts_with("cs-") || s.starts_with("gs-"))) { ++len; continue; }
-            if (SV(" \t!+-*/%<>|&^=,()[]~").find(c)!=SV::npos) break;
-            ++len;
-        }
+        const auto len=name_length();
         if (!len) throw Fault{"expected identifier"};
         string token(s.substr(0,len)); s.remove_prefix(len);
         return token;
@@ -209,7 +244,11 @@ Id Compiler::resolve(const string &n) {
         }
     }
     if (auto it=locals.find(n);it!=locals.end()) return it->second;
+    const auto known=program.symbols.size();
     const auto id=program.intern(qualify(space,n));
+    // Only the first use of a name needs the lookup.
+    if (id==known && !native && (n.front()=='$'?globalVariables.contains(n) && !space.empty():
+                                 globalSections.contains(n))) undeclared.push_back({id,n});
     links.mention(id,program.symbols[id].kind);
     return id;
 }

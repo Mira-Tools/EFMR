@@ -68,9 +68,9 @@ void order_recursive(std::vector<fs::path> &paths) {
 RecursiveIncludes::RecursiveIncludes(const Path &mods,const PackChoices &choices)
     :root(mods.parent_path()),modsFolder(folded(mods)),choices(choices) {
     for (const auto &path:choices.disabled) off.insert(folded(root/fs::u8path(path)).native());
-    auto main=read_file(root/"d3dx.ini",root,{});
+    main=std::make_shared<const File>(read_file(root/"d3dx.ini",root,{}));
     std::vector<string> configured;
-    for (const auto &section:main.sections) {
+    for (const auto &section:main->sections) {
         if (!section.name.starts_with("include")) continue;
         for (const auto &line:section.lines) {
             auto [key,value]=pair_of(line);

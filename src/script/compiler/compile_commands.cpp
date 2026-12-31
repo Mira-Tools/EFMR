@@ -282,34 +282,39 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
             } else if (key=="cs") {
                 if (value=="null") continue;
                 auto file=pair_of(raw).second;
-                list.shader=asset(root,dir,file);
+                list.shader=locate_file(dir,file);
                 list.core=inside(root/"Core"/"EFMI"/"Shaders",list.shader);
                 list.kernel=list.core?core_kernel(list.shader):CoreKernel::Unknown;
                 list.textLayout=list.core && lower(utf(list.shader.filename()))=="textprinter.hlsl";
                 if (!expandedDraw && !list.core && linear_printer(list.shader)) list.textLayout=true;
             } else if (key=="gs" && value!="null" && list.custom) {
-                auto shader=asset(root,dir,pair_of(raw).second);
+                auto shader=locate_file(dir,pair_of(raw).second);
                 list.textDraw=inside(root/"Core"/"EFMI"/"Shaders",shader) && lower(utf(shader.filename()))=="textprinter.hlsl";
                 list.linearText=!expandedDraw && !list.textDraw && linear_text_draw(list,shader);
                 list.textDraw|=list.linearText;
             } else if (key=="draw" || key=="drawinstanced") {
                 code.push_back({Op::Render,arguments(value),u32(key=="drawinstanced")});
             } else if (key.starts_with('$') || key.starts_with("local ") || key.starts_with("global ") ||
-                       key.starts_with("persist ") || param_index(key)>=0) {
-                const bool local=take(key,"local ");
-                const bool global=take(key,"global ");
+                       key.starts_with("persist ") || key.starts_with("locked ") || param_index(key)>=0) {
+                // The words before a declaration may have any order.
+                bool local=false,global=false,keep=false;
+                while (true) {
+                    if (take(key,"local ")) local=true;
+                    else if (take(key,"global ")) global=true;
+                    else if (take(key,"persist ")) keep=true;
+                    else if (!take(key,"locked ")) break;
+                }
                 // Older backends see an ordinary, zero-initialised variable.
                 // Only this declaration in a legacy [Constants] opts in.
                 const bool passId=!native && !local && global && section.name=="constants" &&
                     key=="$efvk_pass_id" && (value=="0" || value=="0.0");
-                bool keep=take(key,"persist ");
-                take(key,"locked ");
                 if (local) locals[key]=program.intern("#"+std::to_string(id)+key);
                 auto dst=address(key,true);
                 if (dst.last && dst.last!=allElements) throw Fault{"variable pool range"};
                 if (passId) program.symbols[dst.name].passId=program.stats.features.posePass=true;
                 if (keep) program.symbols[dst.name].persist=true;
                 if (global) links.define(dst.name);
+                if ((global || keep) && globalVariables.contains(key)) declaredVariables.insert(dst.name);
                 const auto op=dst.last?Op::FillPool:dst.index?Op::SetPool:Op::Set;
                 const bool initial=op==Op::Set && global && section.name=="constants" && !after;
                 code.push_back({op,dst.name,expression(value),initial?1u:dst.index});

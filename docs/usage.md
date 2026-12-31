@@ -42,6 +42,14 @@ EFF 和 BEM 作者包可用[离线导入工具](author-import.md)生成单独的
 
 `[TextureOverride]` 里的 `override_vertex_count`、`override_byte_stride`、`uav_byte_stride`、`iteration`、`expand_region_copy`、`deny_cpu_read`、`format`、`width`、`height` 和两个 `_multiply` 设置只针对 D3D11 资源，这里读过后忽略，日志的 `ignoredSettings` 是它们的数量。替换网格使用自己的缓冲区，不需要抬高顶点上限。没有写值的行也会忽略。
 
+名字的写法与 XXMI 相同：
+
+* `global`、`persist` 和 `locked` 的先后顺序不限。
+* 命名空间的第一段可以含空格和连字符，例如 `$\My Lib\on`。资源、资源池和命令列表的名字可以含连字符。
+* 自己的命名空间里没有声明的变量、`CommandList`、`CustomShader`、`Resource` 和 `Pool`，会到加载器目录的 `d3dx.ini` 里找。`d3dx.ini` 的 `[Constants]` 会执行，`[Present]` 和按键段不读。`CommandListUnbindAllRenderTargets` 总是可用。
+* `filename` 和着色器路径先相对脚本查找，找不到再从加载器目录算起，例如 `Mods\Name\part.buf`。
+* `hash` 可以省略前导零，也可以加 `0x`。写错的哈希会列在日志的诊断里。
+
 [资源和资源池查询](resource-queries.md)可以读取纹理层数、缓冲区大小、资源池容量、槽位和身份。查询文件缓冲区大小时无需载入完整文件。
 
 表达式支持 `tan`、`asin`、`acos`、`atan`、`sign`、`trunc`、`rsqrt`、`exp`、`exp2`、`log`、`saturate` 和 `random`。移位按有符号 32 位整数计算。`random(x)` 产生从零到 x 方向的随机值，不能用于静态文件加载条件或受限的原生菜单命令。

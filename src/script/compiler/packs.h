@@ -34,6 +34,8 @@ public:
         if (kind==Name::Resource) filling?fill(id):use(id);
         else if (kind==Name::CommandList || kind==Name::Filter || kind==Name::Other) use(id);
     }
+    // Applies a change of names to everything collected so far.
+    void rename(const auto &change) {for (auto *sites:{&used,&filled,&defined}) for (auto &site:*sites) change(site.id);}
     void finish(Program &program);
 };
 }

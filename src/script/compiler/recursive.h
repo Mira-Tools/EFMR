@@ -41,6 +41,7 @@ public:
     Entries entries;
     Path userConfig;
     std::vector<std::string> invalidConditions;
+    std::shared_ptr<const File> main; // d3dx.ini
     explicit RecursiveIncludes(const Path &mods,const PackChoices &choices={});
     void add(const Path &base,const std::string &relative);
     void walk(const std::function<void(const File &)> &visit,std::stop_token stop={});

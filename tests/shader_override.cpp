@@ -111,7 +111,8 @@ hash=4444444444444444
 handling=skip
 )ini";
     vm.load(dir);
-    CHECK(vm.stats().invalid==3 && vm.stats().shaderConflicts==1);
+    CHECK(vm.stats().invalid==2 && vm.stats().shaderConflicts==1);
+    CHECK(vm.shader_overrides(0,0xabcdef01) && !vm.shader_overrides(0,0xabcdef0100000000ULL));
     CHECK(!vm.shader_overrides(0,0x9999999999999999ULL));
     CHECK(!vm.shader_overrides(vs,ps) && !vm.shader_overrides(0,0x11111111abcdef01ULL));
     hooks=vm.shader_overrides(0,0x4444444444444444ULL);

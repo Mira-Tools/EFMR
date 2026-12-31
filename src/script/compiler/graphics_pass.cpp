@@ -90,7 +90,7 @@ void Compiler::graphics_pass(List &list,const Section &section,const fs::path &d
             key=="drawindexedinstancedindirect" || key=="drawinstancedindirect") draws=true;
         if (key=="vs" || key=="ps") {
             auto &path=key=="vs"?list.vertex:list.pixel;
-            if (value!="null") path=asset(root,dir,raw);
+            if (value!="null") path=locate_file(dir,raw);
             if (path.empty() || value=="null") pass->unsupported=true;
         } else if (key=="hs" || key=="ds" || key=="gs") {
             if (value!="null" && !(key=="gs" && project)) pass->unsupported=true;

@@ -7,7 +7,106 @@
 #define CHECK(x) do { if (!(x)) { std::cerr<<"line "<<__LINE__<<": "<<#x<<"\n";return 1; } } while (0)
 namespace fs=std::filesystem;
 
+// Names that a script does not declare refer to the main INI. Files that
+// are not next to the script are looked for below the loader directory.
+static int globals() {
+    const auto root=fs::absolute("globals-case"),mods=root/"Mods";
+    auto write=[](const fs::path &path,const char *text) {
+        fs::create_directories(path.parent_path());
+        std::ofstream(path,std::ios::binary)<<text;
+    };
+    write(root/"d3dx.ini",R"([Include]
+include_recursive=Mods
+[Constants]
+global $g=3
+global persist $kept=1
+global $mine=9
+[Present]
+$g=100
+[Key]
+key=f1
+$g=200
+[CommandListShared]
+$g=$g+1
+run=CommandListInner
+[CommandListInner]
+$inner=$g
+[CommandListMine]
+$g=50
+[ResourceShared]
+filename=Mods\shared.buf
+stride=4
+)");
+    write(mods/"shared.buf","sharedOK");
+    write(mods/"near.buf","far.root");
+    write(mods/"a/near.buf","nearNEAR");
+    write(mods/"a/Mods/near.buf","own.near");
+    // The reference precedes the declaration, which is in another file of
+    // the same namespace.
+    write(mods/"a/first.ini",R"(namespace=pack
+[Present]
+$seen=$g
+$own=$mine
+run=CommandListMine
+if ResourceShared->Size==8
+$size=ResourceShared->Size
+endif
+[ResourceNear]
+filename=near.buf
+[ResourceLocal]
+filename=Mods\near.buf
+[ResourceRoot]
+filename=Mods\shared.buf
+[ResourceOutside]
+filename=..\..\..\shared.buf
+[TextureOverrideShared]
+hash=30000001
+match_index_count=3
+run=CommandListShared
+handling=skip
+vb0=ref ResourceShared
+vb1=ref ResourceNear
+vb2=ref ResourceLocal
+vb3=ref ResourceRoot
+drawindexed=3,0,0
+[TextureOverrideTargets]
+hash=30000002
+match_index_count=3
+run=CommandListUnbindAllRenderTargets
+handling=skip
+drawindexed=3,0,0
+)");
+    write(mods/"a/second.ini",R"(namespace=pack
+[Constants]
+global $mine=7
+[CommandListMine]
+$called=$called+1
+[KeyKept]
+key=k
+$kept=5
+)");
+    ef::Scripts vm;
+    vm.load(mods);
+    CHECK(!vm.stats().invalid && !vm.stats().missingReferences && !vm.stats().unprovided && vm.stats().files==3);
+    CHECK(vm.value("$g")==3 && vm.value("$kept")==1);
+    ef::Frame frame;
+    frame.pressed=[&](std::string_view key){return key==(frame.time==1?"k":"f1");};
+    for (frame.time=1;frame.time<3;++frame.time) vm.present(frame);
+    CHECK(vm.value("$\\pack\\seen")==3 && vm.value("$\\pack\\own")==7 && vm.value("$\\pack\\called")==2);
+    CHECK(vm.value("$g")==3 && vm.value("$kept")==5 && vm.value("$\\pack\\size")==8);
+    const auto out=vm.execute({0x30000001,3});
+    CHECK(!out.failed && out.draws.size()==1 && vm.value("$g")==4 && vm.value("$inner")==4);
+    const auto text=[&](int i) {
+        const auto bytes=out.draws[0].slots.vb[i].read();
+        return std::string(bytes.begin(),bytes.end());
+    };
+    CHECK(text(0)=="sharedOK" && text(1)=="nearNEAR" && text(2)=="own.near" && text(3)=="sharedOK");
+    CHECK(!vm.execute({0x30000002,3}).failed);
+    return 0;
+}
+
 int main() {
+    CHECK(globals()==0);
     const auto root=fs::absolute("recursive-case"),mods=root/"Mods",pack=mods/"Pack";
     auto write=[](const fs::path &path,const char *text) {
         fs::create_directories(path.parent_path());

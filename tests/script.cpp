@@ -272,6 +272,74 @@ $kept=7
     return 0;
 }
 
+// Declarations and names as the DX11 loader reads them.
+static int names() {
+    const fs::path mods="names-case/Mods";
+    fs::create_directories(mods);
+    std::ofstream(mods/"a.buf",std::ios::binary).write("ABCDEFGH",8);
+    std::ofstream(mods/"hyphen.ini")<<"namespace = My-Lib\n[Constants]\nglobal $on=1\n";
+    std::ofstream(mods/"space.ini")<<"namespace = My Lib\n[Constants]\nglobal $on=2\n";
+    std::ofstream(mods/"use.ini")<<R"(namespace=use
+[ResourceBody-A]
+filename=a.buf
+stride=4
+[ResourceBody]
+[PoolTail-B]
+pool_size=2
+[Constants]
+global persist $a=8
+persist global $b=5
+global locked persist $c=6
+locked global $d=7
+persist global locked $e=$d-1
+global $f
+global $poolcount=9
+[Present]
+$x = $\My-Lib\on
+if $\My Lib\on == 2 && $\my lib\on-$\My-Lib\on==1
+$y = 1
+endif
+if ResourceBody-A !== null
+$z = ResourceBody-A->Stride-1
+endif
+if ResourceBody === null
+$n = 1
+endif
+$PoolTail-B[1]=4
+$p = $PoolTail-B[1]-$PoolTail-B[0]
+$q = $poolcount-1
+$r = $a-$b
+[TextureOverrideShort]
+hash=1234567
+match_index_count=3
+handling=skip
+[TextureOverridePrefixed]
+hash=0x22222222
+match_index_count=3
+handling=skip
+[TextureOverrideWrong]
+hash=2222222g
+match_index_count=3
+handling=skip
+[ShaderOverrideShort]
+hash=0x123456789abcde
+handling=skip
+)";
+    ef::Scripts vm;
+    vm.load(mods);
+    CHECK(!vm.stats().invalid && vm.stats().shaderOverrides==1);
+    vm.present({});
+    CHECK(!vm.stats().errors);
+    const auto value=[&](const char *name){return vm.value(std::string("$\\use\\")+name);};
+    CHECK(value("a")==8 && value("b")==5 && value("c")==6 && value("d")==7 && value("e")==6 && vm.defined("$\\use\\f"));
+    CHECK(value("x")==1 && value("y")==1 && value("z")==3 && value("n")==1);
+    CHECK(value("p")==4 && value("q")==8 && value("r")==3);
+    CHECK(vm.execute({0x01234567,3}).skip && vm.execute({0x22222222,3}).skip && !vm.execute({0x02222222,3}).skip);
+    CHECK(vm.diagnostics(32).find("invalid hash 2222222g in textureoverridewrong (Mods\\use.ini)")!=std::string::npos);
+    CHECK(vm.shader_overrides(0x123456789abcde,0) && !vm.unprovided().size());
+    return 0;
+}
+
 static int label_guard() {
     const fs::path mods="text-signature-case/Mods";
     fs::create_directories(mods);
@@ -419,6 +487,7 @@ int main() {
     CHECK(legacy_commands()==0);
     CHECK(isolation()==0);
     CHECK(section_settings()==0);
+    CHECK(names()==0);
     CHECK(live_conditions()==0);
     CHECK(frame_operands()==0);
     CHECK(label_guard()==0);

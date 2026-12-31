@@ -23,6 +23,27 @@ string Compiler::section_site(const Section &s) const {
     return s.name+" ("+program.locate({sourceFile,s.header}).first+")";
 }
 
+fs::path Compiler::locate_file(const fs::path &dir,const string &file) {
+    auto path=asset(root,dir,file);
+    if (native || dir==root) return path;
+    // Mods\Name\part.buf means the loader directory unless the script has a
+    // Mods folder of its own. Compare names first. Nearly every path is
+    // relative to its script and needs no disk access here.
+    if (!rootEntries) {
+        rootEntries.emplace();
+        std::error_code ec;
+        for (fs::directory_iterator it(root,ec),end;!ec && it!=end;it.increment(ec))
+            rootEntries->insert(lower(utf(it->path().filename())));
+    }
+    auto name=lower(file);
+    if (name.starts_with(".\\") || name.starts_with("./")) name.erase(0,2);
+    if (!rootEntries->contains(name.substr(0,name.find_first_of("\\/")))) return path;
+    std::error_code ec;
+    if (!path.empty() && fs::is_regular_file(path,ec)) return path;
+    auto other=asset(root,root,file);
+    return !other.empty() && fs::is_regular_file(other,ec)?other:path;
+}
+
 void Compiler::load_resource(const Section &s,const fs::path &dir) {
     const auto id=resolve(s.name);
     auto &d=program.declarations[id];
@@ -32,7 +53,7 @@ void Compiler::load_resource(const Section &s,const fs::path &dir) {
         auto v=lower(raw);
         try {
             if (k=="filename") {
-                d.path=asset(root,dir,raw);
+                d.path=locate_file(dir,raw);
                 if (d.path.extension()==L".png") program.imageHints[fs::hash_value(d.path)]=id;
             }
             else if (k=="format") {take(v,"dxgi_format_");d.fmt=v;d.viewFormat=format_code(v);}
@@ -134,8 +155,16 @@ void Compiler::load_override(const Section &s,Id key,const fs::path &dir) {
     for (auto &l:s.lines) {
         auto [k,v]=pair_of(lower(l));
         if (k=="hash") {
+            // Leading zeros are optional, and so is 0x.
             explicitHash=true;
-            if (v.size()!=8 || std::from_chars(v.data(),v.data()+v.size(),hash,16).ptr!=v.data()+v.size()) hash=0;
+            SV digits=v;
+            if (digits.starts_with("0x")) digits.remove_prefix(2);
+            const auto end=digits.data()+digits.size();
+            const auto parsed=std::from_chars(digits.data(),end,hash,16);
+            if (parsed.ec!=std::errc{} || parsed.ptr!=end || !hash) {
+                hash=0;
+                ++program.failures["invalid hash "+v.substr(0,24)+" in "+section_site(s)];
+            }
         } else if (auto *test=t.range.field(k)) {
             if (!test->parse(v,test==&t.range.base)) {
                 // A malformed guard must not turn a narrow match into an
