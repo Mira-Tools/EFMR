@@ -82,6 +82,9 @@ add_library(efrules STATIC
   src/script/material_fields.h
   src/script/scripts.cpp src/script/scripts.h src/script/animation.cpp
   src/script/animation_driver.cpp src/script/animation_driver.h
+  src/motion/vmd.cpp src/motion/vmd.h
+  src/motion/skeleton.cpp src/motion/skeleton.h src/motion/retarget.cpp src/motion/retarget.h
+  src/motion/stage.h src/motion/music.cpp src/motion/music.h
   src/script/options.cpp src/script/options.h
   src/script/replace_file.cpp src/script/replace_file.h
   src/script/mods_shortcut.cpp src/script/mods_shortcut.h
@@ -160,8 +163,11 @@ add_library(efrules STATIC
   src/script/vm/pools.cpp
   src/script/vm/resources.cpp
 )
-target_link_libraries(efrules PRIVATE windowscodecs ole32 advapi32 bcrypt pcre2-8-static)
+target_link_libraries(efrules PRIVATE windowscodecs ole32 advapi32 bcrypt mfuuid pcre2-8-static)
 target_include_directories(efrules PUBLIC src)
+# Bone names of the motion format are Japanese.
+set_source_files_properties(src/motion/skeleton.cpp src/motion/retarget.cpp
+  tests/motion_skeleton.cpp tests/motion_retarget.cpp PROPERTIES COMPILE_OPTIONS /utf-8)
 
 add_library(efruntime STATIC
   src/uid/service.cpp src/uid/service.h
@@ -373,7 +379,7 @@ foreach(lib IN ITEMS efrules efruntime efvulkan efmr_loader)
 endforeach()
 
 enable_testing()
-foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera squad_slots world_tick hdr_math key_latch unprovided)
+foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera motion_vmd motion_skeleton motion_retarget motion_music squad_slots world_tick hdr_math key_latch unprovided)
   add_executable(${test}_tests tests/${test}.cpp)
   target_link_libraries(${test}_tests PRIVATE efrules)
   add_test(NAME ${test} COMMAND ${test}_tests)
