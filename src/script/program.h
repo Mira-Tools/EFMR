@@ -145,7 +145,7 @@ struct Decl {
     fs::path path;
     string fmt,initial;
     uint16_t viewFormat{};
-    Id array{},stride{},width{},height{},mips{},widthMultiplier{},heightMultiplier{};
+    Id array{},stride{},width{},height{},mips{},widthMultiplier{},heightMultiplier{},byteWidth{};
     bool image{},structured{},texture2D{},multisample{},volume{};
     bool private_color() const {
         return texture2D && !multisample && path.empty() && initial.empty() && viewFormat && width && height;
@@ -301,6 +301,7 @@ struct Program {
     std::unordered_map<uint64_t,Id> imageHints;
     std::unordered_map<Id,TextureFilter> filters;
     std::unordered_map<Id,Pool> pools;
+    bool poolFrames{}; // some expression reads when an element was written
     std::unordered_map<u32,std::vector<Trigger>> triggers;
     // Format-only filters can be numerous. Only actual commands need a
     // resource lookup during CheckTextureOverride.

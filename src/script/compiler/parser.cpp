@@ -1,6 +1,7 @@
 #include "compiler.h"
 #include "script/functions.h"
 #include "script/material_fields.h"
+#include <optional>
 
 namespace ef::script {
 static constexpr SV kinds[]={"commandlist","customshader","resource","pool","filter","nativeskeleton","preset"};
@@ -46,6 +47,24 @@ Id Compiler::reference(Id id,bool proportion) {
         program.stats.features.proportionControls=true;
     }
     return result;
+}
+
+// Operands of the DX11 loader that have one value on this runtime. A draw
+// has no dispatch arguments and the game binds none of the other stages.
+// The bridge's capability switches are off.
+static std::optional<float> constant_operand(SV name) {
+    constexpr struct {SV name;float value;} known[]={
+        {"thread_group_count_x",0},{"thread_group_count_y",0},{"thread_group_count_z",0},{"dispatch_number",0},
+        {"indirect_offset",0},{"dll_sampler_slots",0},{"dll_game_targets",0},{"dll_game_texture_copy",0},
+        {"bb",0},{"r_bb",0},{"f_bb",0},
+        {"cs",-0.f},{"gs",-0.f},{"hs",-0.f},{"ds",-0.f},{"so0",-0.f},{"so1",-0.f},{"so2",-0.f},{"so3",-0.f},
+        {"d3d11_bind_vertex_buffer",1},{"d3d11_bind_index_buffer",2},{"d3d11_bind_constant_buffer",4},
+        {"d3d11_bind_shader_resource",8},{"d3d11_bind_stream_output",16},{"d3d11_bind_render_target",32},
+        {"d3d11_bind_depth_stencil",64},{"d3d11_bind_unordered_access",128},{"d3d11_bind_decoder",512},
+        {"d3d11_bind_video_encoder",1024}
+    };
+    for (const auto &item:known) if (item.name==name) return item.value;
+    return {};
 }
 
 struct Operator { SV token; int priority; Code code; };
@@ -105,9 +124,9 @@ struct Compiler::Parser {
             const auto at=kind.size();
             return name_end(s.size()>at && s[at]=='\\'?segment(at):at,true);
         }
-        // A slot such as ps-t0.
+        // A slot such as ps-t0. Native entries only know the stages that exist.
         if (s.size()>3 && s[1]=='s' && s[2]=='-' && s[3]!='>' &&
-            SV("vpcg").find(s[0])!=SV::npos) return name_end(3);
+            SV(compiler.native?"vpcg":"vpcghd").find(s[0])!=SV::npos) return name_end(3);
         return name_end(0);
     }
     string name() {
@@ -150,6 +169,8 @@ struct Compiler::Parser {
             if (!code && n!="dxgi_format_unknown") throw Fault{"unknown format"};
             return compiler.literal(code);
         }
+        if (!compiler.native && !exists && !poolIndex && n.front()!='$' && !s.starts_with("->"))
+            if (const auto value=constant_operand(n)) return compiler.program.expr({Code::Num,0,0,0,*value});
         if (n=="proportion" && !exists && !poolIndex && eat("(")) {
             const auto source=name();
             if (!compiler.native || !source.starts_with('$') || source.size()<2 || !eat(")"))
@@ -176,6 +197,7 @@ struct Compiler::Parser {
         const bool property=poolIndex || eat("->");
         if (property || s.starts_with('(')) {
             const auto method=property?compiler.program.intern(poolIndex?"index":name()):Id(function_of(n));
+            if (property && compiler.program.symbols[method].name=="lastframe") compiler.program.poolFrames=true;
             if (property && compiler.program.symbols[method].name=="hammingdistance") {
                 compiler.program.stats.textureFiltering=true;
                 // Explicit distance queries can compare any two formats.
@@ -228,6 +250,7 @@ Id Compiler::resolve(const string &n) {
         if (n=="cursor_hotspot_x" || n=="cursor_hotspot_y") program.stats.cursorHotspot=true;
     }
     if (game_value(n)>=0) program.stats.gameState=true;
+    if (n.starts_with("scissor") && !native) program.stats.scissorReads=true;
     if (n.starts_with("skeleton.")) {
         if (native && n=="skeleton.pass_id") program.stats.features.posePass=true;
         else if (native && pose_field(n)) program.stats.features.poseStatus=true;

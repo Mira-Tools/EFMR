@@ -58,6 +58,15 @@ EFF 和 BEM 作者包可用[离线导入工具](author-import.md)生成单独的
 * `vbN->ElementOffset(…)` 会报错。Vulkan 着色器里没有 HLSL 语义名，无法确定要改哪个顶点属性。`->ElementFormat` 只支持把 `vb2` 的 `BLENDINDICES` 改成 `R16G16B16A16_UINT`。
 * DDS 可以是贴图数组或立方体，着色器用 `Texture2DArray`、`TextureCube` 读取，按 `Texture2D` 读取时得到第一层。旧式文件头的全部常见格式都能读，包括 `BC4S`、`BC5S`、`L8`、`A8`、`R5G6B5` 和浮点格式。体积贴图和立方体数组视图不支持。没有写 `type` 的 `.bmp`、`.jpeg`、`.gif`、`.tif` 按图片处理。
 
+### 操作数和槽位
+
+* `thread_group_count_x/y/z`、`dispatch_number` 和 `indirect_offset` 读作 0。`cs`、`gs`、`hs`、`ds`、`so0` 到 `so3` 和这些阶段的槽位读作未绑定（`-0`），赋值会忽略。
+* `scissor_left/top/right/bottom` 取当前绘制的裁剪矩形，没有记录时取整个目标。
+* `->BindFlags` 返回 `-1`，未绑定时返回 `-2`。`D3D11_BIND_…` 是固定数值。`vs->cb_mask` 和 `ps->srv_mask` 与 XXMI 一样为 0。
+* `PoolName->LastFrame(索引)` 返回元素上次写入的 `frame_number`，没写过是 0。
+* `byte_width` 决定缓冲区大小，优先于 `array`，`copy_desc` 也按它改大小。
+* `bb`、`r_bb`、`f_bb` 只能作为绘制目标，作为来源会报错。`special = draw_3dmigoto_overlay` 忽略。
+
 ### 自定义着色器的固定状态
 
 `[CustomShader]` 总是在游戏当前状态上修改，没写的项保持原样。`flags`、三个 `_state_merge`、`multisample_enable` 和 `antialiased_line_enable` 因此只读过不处理。

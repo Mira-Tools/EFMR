@@ -480,6 +480,76 @@ draw=4,0
     return 0;
 }
 
+// Every operand of the DX11 loader has a value, and every slot a meaning.
+static int operands() {
+    const fs::path mods="operands-case/Mods";
+    fs::create_directories(mods);
+    std::ofstream(mods/"operands.ini")<<R"(namespace=operands
+[ResourceRaw]
+type=RWByteAddressBuffer
+byte_width=64
+[ResourceSized]
+byte_width=32
+[ResourceSource]
+type=StructuredBuffer
+stride=4
+array=4
+[PoolSeen]
+pool_size=4
+[TextureOverrideOperands]
+hash=60000001
+match_index_count=3
+$groups=thread_group_count_x+thread_group_count_y+thread_group_count_z+dispatch_number+indirect_offset
+$stages=(cs===-0.0)+(gs===-0.0)+(hs===-0.0)+(ds===-0.0)+(so0===-0.0)+(so3===-0.0)
+$slots=(hs-t0===-0.0)+(ds-cb1===-0.0)+(gs-cb13===-0.0)+(cs-u8===-0.0)
+$flags=d3d11_bind_shader_resource+d3d11_bind_unordered_access
+$bind=ResourceRaw->BindFlags
+$free=ps-t9->BindFlags
+$masks=vs->cb_mask+ps->srv_mask+gs->cb_mask+cs->cb_size(0)
+$dll=dll_sampler_slots+dll_game_targets+dll_game_texture_copy+bb
+$left=scissor_left
+$bottom=scissor0_bottom
+$raw=ResourceRaw->Size
+ResourceSized=copy_desc ResourceSource
+$sized=ResourceSized->Size
+hs-t0=ref ResourceRaw
+ds-cb0=null
+gs-cb13=ref ResourceRaw
+so0=null
+special=draw_3dmigoto_overlay
+special=upscaling_switch_bb
+$PoolSeen[2]=1
+$written=PoolSeen->LastFrame(2)
+$again=PoolSeen[2]->LastFrame
+$never=PoolSeen->LastFrame(1)
+$now=frame_number
+handling=skip
+drawindexed=3,0,0
+[TextureOverrideBackBuffer]
+hash=60000002
+match_index_count=3
+handling=skip
+ps-t0=bb
+drawindexed=3,0,0
+)";
+    ef::Scripts vm;
+    vm.load(mods);
+    vm.present({});
+    ef::Input input{0x60000001,3};
+    input.width=1920;input.height=1080;
+    auto out=vm.execute(input);
+    CHECK(vm.stats().invalid==1 && !out.failed && out.draws.size()==1 && vm.stats().scissorReads);
+    const auto value=[&](const char *name){return vm.value(std::string("$\\operands\\")+name);};
+    CHECK(value("groups")==0 && value("stages")==6 && value("slots")==4 && value("flags")==136 && value("dll")==0);
+    CHECK(value("bind")==-1 && value("free")==-2 && value("masks")==0 && value("raw")==64 && value("sized")==32);
+    CHECK(value("left")==0 && value("bottom")==1080 && value("now")>1);
+    CHECK(value("written")==value("now") && value("again")==value("now") && value("never")==0);
+    input.scissor={{10,20,30,40}};
+    CHECK(!vm.execute(input).failed && value("left")==10 && value("bottom")==40);
+    CHECK(vm.execute({0x60000002,3}).reason.starts_with("back buffer as a source"));
+    return 0;
+}
+
 static int label_guard() {
     const fs::path mods="text-signature-case/Mods";
     fs::create_directories(mods);
@@ -629,6 +699,7 @@ int main() {
     CHECK(section_settings()==0);
     CHECK(names()==0);
     CHECK(custom_states()==0);
+    CHECK(operands()==0);
     CHECK(live_conditions()==0);
     CHECK(frame_operands()==0);
     CHECK(label_guard()==0);

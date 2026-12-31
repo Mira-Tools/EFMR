@@ -100,6 +100,11 @@ static bool resource_setting(SV key) {
     return std::find(std::begin(names),std::end(names),key)!=std::end(names);
 }
 
+// Slots of stages that the game's own pipelines do not have.
+static bool absent_stage(SV key) {
+    return key.starts_with("hs-") || key.starts_with("ds-") || key.starts_with("gs-cb") || slot(key,"so",4)>=0;
+}
+
 void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool after) {
     auto &list=program.lists[id];
     auto &code=list.code;
@@ -170,6 +175,9 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 if (!after) ++program.stats.ignoredSettings;
                 continue;
             }
+            if (!native && absent_stage(key)) continue;
+            // The loader draws its own overlay, and upscaling has its own setting.
+            if (!native && key=="special" && (value=="draw_3dmigoto_overlay" || value=="upscaling_switch_bb")) continue;
             // D3D frame analysis is inactive in the Vulkan interpreter.
             if (!native && (key=="analyse_options" || key=="dump")) continue;
             if (!native && section.name.starts_with("shaderoverride") && (key=="hash_vulkan" || key=="hash_dx12")) continue;
@@ -359,6 +367,10 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 auto [copy,description,reference,unlessNull]=copy_options(value);
                 if (const auto option=unknown_option(value);!native && !option.empty())
                     throw Fault{"unknown option "+string(option.substr(0,40))};
+                // The window's image is a target only. An empty binding in
+                // its place would draw something else without a word.
+                if (!native && (value=="bb" || value=="r_bb" || value=="f_bb"))
+                    throw Fault{"back buffer as a source"};
                 if (key.starts_with("ps-t[") && key.ends_with(']')) {
                     auto filter=trim(SV(key).substr(5,key.size()-6));
                     if (filter.starts_with("filter")) {

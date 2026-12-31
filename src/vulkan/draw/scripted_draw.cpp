@@ -42,6 +42,9 @@ bool scripted_draw(VkCommandBuffer cmd,CommandState &s,u32 hash,const DrawArgs &
         in.uidControlled=labels.controlled;
         in.uidHidden=labels.hidden;
     }
+    if (rt->scripts.stats().scissorReads && layout.recipe)
+        if (const auto *r=layout.recipe->scissor(s.raster,layout.raster.scissor))
+            in.scissor={r->offset.x,r->offset.y,r->offset.x+int(r->extent.width),r->offset.y+int(r->extent.height)};
     in.base=base;in.vertices=vertices;in.width=rt->windowW;in.height=rt->windowH;
     const auto &targets=s.dynamicTargets.known?s.dynamicTargets:layout.targets;
     in.outputs=targets.known?targets.colors:layout.ps.outputs;

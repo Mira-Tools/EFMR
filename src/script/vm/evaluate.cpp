@@ -116,8 +116,19 @@ float Machine::read(Id id) {
     if (n=="cursor_showing") return frame.cursor && frame.cursor->showing;
     if (n=="cursor_hotspot_x") return frame.cursor?float(frame.cursor->hotspotX):0.f;
     if (n=="cursor_hotspot_y") return frame.cursor?float(frame.cursor->hotspotY):0.f;
-    if (n.starts_with("vb") || n.starts_with("ps-") || n.starts_with("vs-") || n.starts_with("cs-") || n.starts_with("gs-t"))
-        return read_filter(id);
+    // Slots of the stages that no draw here has are empty.
+    for (SV prefix:{"vb","ps-","vs-","cs-","gs-","hs-","ds-"}) if (n.starts_with(prefix)) return read_filter(id);
+    if (n.starts_with("scissor")) {
+        // Only the first rectangle is known. Without one it is the target.
+        const auto side=n.substr(n.find('_')+1);
+        const int i=side=="left"?0:side=="top"?1:side=="right"?2:side=="bottom"?3:-1;
+        if (i<0) throw Fault{"unknown operand "+n.substr(0,48)};
+        if (input && input->scissor) return float((*input->scissor)[i]);
+        if (i<2) return 0;
+        if (!input) return float(i==2?frame.width:frame.height);
+        return float(i==2?input->targetWidth>0?u32(input->targetWidth):input->width:
+                          input->targetHeight>0?u32(input->targetHeight):input->height);
+    }
     if (n=="nan") return NAN;
     if (n=="inf") return INFINITY;
     throw Fault{"unknown operand "+n.substr(0,48)};
@@ -187,6 +198,8 @@ float Machine::query(const Expr &e) {
     }
     auto &method=program.symbols[e.b].name;
     if (n=="vs" || n=="ps") return shader_query(*this,n,method,a[0]);
+    // An unbound stage has no properties.
+    if (n=="gs" || n=="cs" || n=="hs" || n=="ds") return -0.f;
     if (program.symbols[e.a].kind==Name::Filter) {
         const auto rule=program.filters.find(target(e.a));
         if (rule==program.filters.end()) return -1;
@@ -208,6 +221,15 @@ float Machine::query(const Expr &e) {
         if (!program.symbols[id].name.starts_with("pool")) return -3.f;
         if (!e.value) return program.pools.contains(id)?float(pool_state(id).capacity):-1.f;
         return float(pool_index(id,eval(Id(e.value))));
+    }
+    if (method=="lastframe") {
+        // PoolName->LastFrame(index) or PoolName[index]->LastFrame.
+        const auto id=target(e.a);
+        const Id index=e.value?Id(e.value):a[0];
+        if (!index || !program.symbols[id].name.starts_with("pool")) throw Fault{"expected a pool element"};
+        const int i=pool_index(id,eval(index));
+        const auto &objects=program.pools[id].objects;
+        return i>=0 && size_t(i)<objects.size()?float(objects[i].frame):0.f;
     }
     // Actor selectors probe live constant-buffer windows on every pass.
     // Their byte offsets never include a vertex or index adjustment.
@@ -233,6 +255,8 @@ float Machine::query(const Expr &e) {
         }
     }
     auto &v=view(e.a,Id(e.value));
+    // Vulkan usage bits are not the flags that a script compares with.
+    if (method=="bindflags") return v.data?unknown:missing;
     if (method=="stride") {
         if (constant) return 16;
         if (!v.data) return missing;

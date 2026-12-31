@@ -191,6 +191,7 @@ void Machine::assign(const Transfer &transfer,View value,std::optional<int> elem
         }
         if (!d->image) {
             auto size=value.size();
+            if (decl!=program.declarations.end() && decl->second.byteWidth) size=positive(eval(decl->second.byteWidth));
             if (!size || size>256ull*1024*1024) throw Fault{"copy_desc bounds"};
             d->bytes=std::make_shared<Bytes>(size);
             d->zeroFrom=0;

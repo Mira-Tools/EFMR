@@ -74,6 +74,7 @@ void Compiler::load_resource(const Section &s,const fs::path &dir) {
             else if (k=="data") d.initial=raw;
             else if (k=="array") d.array=expression(v);
             else if (k=="stride") d.stride=expression(v);
+            else if (k=="byte_width") d.byteWidth=expression(v);
             else if (k=="width") d.width=expression(v);
             else if (k=="height") d.height=expression(v);
             else if (k=="mips") d.mips=expression(v);

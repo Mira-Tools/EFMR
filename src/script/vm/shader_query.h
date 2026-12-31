@@ -8,6 +8,8 @@ inline float shader_query(Machine &vm,const std::string &n,const std::string &me
     const auto &stage=n=="vs"?input->vertex:input->pixel;
     const auto &sizes=n=="vs"?input->vsSize:input->psSize;
     const bool cb=method.starts_with("cb_");
+    // Zero in the DX11 loader too, which parses the masks but has no value.
+    if (method=="cb_mask" || method=="srv_mask") return 0;
     if (method=="srv_first_slot" || method=="srv_last_slot" || method=="srv_slot_count" ||
         method=="cb_first_slot" || method=="cb_last_slot" || method=="cb_slot_count") {
         const bool total=method.ends_with("_count"),reverse=method.ends_with("_last_slot");

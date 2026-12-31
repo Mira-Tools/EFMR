@@ -131,7 +131,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         configure_scene();
         const auto &stats=rt->scripts.stats();
         rt->watchViewport.store(stats.graphicsPasses!=0,std::memory_order_relaxed);
-        rt->watchScissor.store(stats.scissorPasses!=0,std::memory_order_relaxed);
+        rt->watchScissor.store(stats.scissorPasses!=0 || stats.scissorReads,std::memory_order_relaxed);
         rt->watchVertices.store(stats.vertexSelectors!=0,std::memory_order_relaxed);
         uid::configure(rt->base,rt->scripts,rt->log);
         damage_text::configure(rt->scripts.options().damageText,rt->log);

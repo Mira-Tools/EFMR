@@ -15,5 +15,9 @@ struct PipelineRecipe {
         const auto *vp=snapshot.info.pViewportState;
         return vp?recorded.viewport.get(mode,vp->viewportCount,vp->pViewports):nullptr;
     }
+    const VkRect2D *scissor(const RecordedRaster &recorded,RasterMode mode) const {
+        const auto *vp=snapshot.info.pViewportState;
+        return vp?recorded.scissor.get(mode,vp->scissorCount,vp->pScissors):nullptr;
+    }
 };
 }

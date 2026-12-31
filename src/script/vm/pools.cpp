@@ -58,7 +58,7 @@ int Machine::pool_index(Id id,float value,bool assign) {
         if (!pool.capacity) return n;
         n%=pool.capacity;
         if (n<0) n+=pool.capacity;
-        if (pool.expiry!=UINT32_MAX && (assign || pool.refresh)) {
+        if ((pool.expiry!=UINT32_MAX || program.poolFrames) && (assign || pool.refresh)) {
             if (size_t(n)>=pool.objects.size()) pool.objects.resize(size_t(n)+1);
             pool.objects[n]={0,frameNo,true};
         }

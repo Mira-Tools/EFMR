@@ -41,6 +41,8 @@ struct Input {
     u32 outputs{};
     bool depth{};
     int targetWidth{},targetHeight{};
+    // Left, top, right and bottom, filled only for scripts that read them.
+    std::optional<std::array<int,4>> scissor;
     unsigned uidControlled{},uidHidden{};
     std::function<View(std::string_view)> resolve;
     u32 vertices{};
@@ -154,6 +156,7 @@ struct Statistics {
     bool nativeTranslucency{};
     bool cursorShowing{},cursorHotspot{};
     bool gameState{}; // Some expression names a value of game_values.h.
+    bool scissorReads{};
     bool textureFiltering{};
     std::bitset<128> differenceFormats;
     uint64_t skeletonImports{},skeletonReuses{},skeletonFallbacks{},retargets{};

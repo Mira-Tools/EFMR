@@ -91,7 +91,7 @@ void Machine::init_view(Id id) {
     auto &d=it->second;
     auto &s=program.symbols[id];
     s.assigned=true;
-    if (d.path.empty() && !d.array && !d.width && d.initial.empty()) return;
+    if (d.path.empty() && !d.array && !d.width && !d.byteWidth && d.initial.empty()) return;
     auto data=std::make_shared<Data>();
     data->file=d.path;
     data->structured=d.structured;
@@ -108,8 +108,9 @@ void Machine::init_view(Id id) {
     data->privateColor=d.private_color() && data->mips==1 && data->layers==1;
     if (!data->image && data->file.empty() && !d.initial.empty()) {
         initial_buffer(d,*data,d.array?positive(eval(d.array)):0);
-    } else if (!data->image && data->file.empty() && d.array) {
-        auto bytes=uint64_t(positive(eval(d.array)))*data->stride;
+    } else if (!data->image && data->file.empty() && (d.array || d.byteWidth)) {
+        // An explicit size wins over the element count.
+        auto bytes=d.byteWidth?uint64_t(positive(eval(d.byteWidth))):uint64_t(positive(eval(d.array)))*data->stride;
         if (bytes>256ull*1024*1024) throw Fault{"allocation too large"};
         data->bytes=std::make_shared<Bytes>(bytes);
         data->zeroFrom=0;
