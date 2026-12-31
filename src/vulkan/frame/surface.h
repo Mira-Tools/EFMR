@@ -68,7 +68,7 @@ struct Surface {
     VkRenderPass pass{};
     VkDescriptorSetLayout descriptors{};
     VkPipelineLayout layout{};
-    VkSampler sampler{};
+    VkSampler sampler{},point{},anisotropic{};
     std::vector<SurfaceImage> slots;
     // Acquire under the registry. A presenter can keep the slot alive
     // across a driver call but must release this before relocking it.

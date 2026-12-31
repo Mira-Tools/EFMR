@@ -50,6 +50,19 @@ EFF 和 BEM 作者包可用[离线导入工具](author-import.md)生成单独的
 * `filename` 和着色器路径先相对脚本查找，找不到再从加载器目录算起，例如 `Mods\Name\part.buf`。
 * `hash` 可以省略前导零，也可以加 `0x`。写错的哈希会列在日志的诊断里。
 
+### 自定义着色器的固定状态
+
+`[CustomShader]` 总是在游戏当前状态上修改，没写的项保持原样。`flags`、三个 `_state_merge`、`multisample_enable` 和 `antialiased_line_enable` 因此只读过不处理。
+
+* 混合：`blend`、`alpha`、`mask` 可以带 `[0]` 到 `[7]`。不带序号的先应用到全部目标，再由带序号的覆盖。支持五种混合运算、`blend_factor[0]` 到 `[3]` 和 `src_alpha_sat`。`src1_*` 需要双源输出，会拒绝。`mask` 按十六进制读，`10` 到 `15` 仍按十进制。
+* 深度与模板：`depth_enable`、`depth_write_mask`、`depth_func`、`stencil_*`。`stencil_front` 依次是比较函数、通过、深度失败和模板失败的操作。
+* 光栅：`cull`、`front`、`fill`、`topology`、`depth_bias`、`depth_bias_clamp`、`slope_scaled_depth_bias`、`depth_clip_enable`、`scissor_enable`、`sample_mask`、`alpha_to_coverage`。`topology` 不支持 `point_list`。`fill=wireframe` 和 `depth_clip_enable=false` 要求游戏启用了相应的显卡特性。
+* `ps=null` 只写深度和模板。`vs=null` 不支持。
+* `sampler=linear_filter`、`point_filter` 或 `anisotropic_filter` 只影响画在窗口上的内容。游戏绘制沿用原来的采样器。
+* `run=BuiltInCustomShaderDisableScissorClipping`、`BuiltInCustomShaderEnableScissorClipping` 和 `[ShaderOverride]` 的 `disable_scissor` 可用。
+
+游戏管线把某项设为动态状态时，除混合常量和裁剪矩形外都无法覆盖，这一笔会保留游戏原来的绘制，日志的 `custom reject` 行写明是哪一项。
+
 [资源和资源池查询](resource-queries.md)可以读取纹理层数、缓冲区大小、资源池容量、槽位和身份。查询文件缓冲区大小时无需载入完整文件。
 
 表达式支持 `tan`、`asin`、`acos`、`atan`、`sign`、`trunc`、`rsqrt`、`exp`、`exp2`、`log`、`saturate` 和 `random`。移位按有符号 32 位整数计算。`random(x)` 产生从零到 x 方向的随机值，不能用于静态文件加载条件或受限的原生菜单命令。

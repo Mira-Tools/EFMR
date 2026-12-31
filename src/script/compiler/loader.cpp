@@ -268,7 +268,11 @@ static bool shared_section(SV name) {
 }
 static const std::vector<Section> &builtin_sections() {
     static const std::vector<Section> sections{
-        {"commandlistunbindallrendertargets",{"run = BuiltInCommandListUnbindAllRenderTargets"}}
+        {"commandlistunbindallrendertargets",{"run = BuiltInCommandListUnbindAllRenderTargets"}},
+        {"customshader builtin disablescissorclipping",
+            {"scissor_enable = false","draw = from_caller","handling = skip"}},
+        {"customshader builtin enablescissorclipping",
+            {"scissor_enable = true","draw = from_caller","handling = skip"}}
     };
     return sections;
 }

@@ -9,7 +9,7 @@ void set(VkCommandBuffer cmd,RasterValue<T> RecordedRaster::*field,u32 first,u32
          Fn RestoreTrace::*dispatch,Fn next,List SceneRestore::*sceneField,ListFn List::*sceneDispatch) {
     if (!track_meshes.load(std::memory_order_relaxed)) return;
     if (!rt->watchRaster.load(std::memory_order_relaxed) &&
-        !(std::is_same_v<T,VkViewport> && rt->watchViewport.load(std::memory_order_relaxed))) return;
+        !(std::is_same_v<T,VkViewport>?rt->watchViewport:rt->watchScissor).load(std::memory_order_relaxed)) return;
     std::unique_lock lock(rt->guard);
     auto it=rt->commands.find(cmd);
     if (it==rt->commands.end()) return;

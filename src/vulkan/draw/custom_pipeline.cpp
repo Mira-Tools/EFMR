@@ -27,11 +27,13 @@ std::shared_ptr<CustomPipeline> custom_pipeline(GraphicsPipeline &layout,const s
     if (!created) return it->second;
     ++rt->metrics.customRejected;
     const char *uvProof=nullptr;
+    std::string rejected;
     // Report the first link attempt for this pipeline key, never per frame.
     auto reject=[&](GraphicsLink issue) -> std::shared_ptr<CustomPipeline> {
         if (rt->metrics.customRejected<=12) {
             rt->log<<"custom reject vs="<<std::hex<<layout.vs.fingerprint<<" ps="<<layout.ps.fingerprint
                    <<std::dec<<" reason="<<issue.failure;
+            if (!rejected.empty()) rt->log<<'.'<<rejected;
             if (issue.slot!=UINT32_MAX) rt->log<<" slot="<<issue.slot;
             if (issue.required) rt->log<<" provided="<<issue.provided<<" required="<<issue.required;
             if (uvProof) {
@@ -89,10 +91,17 @@ std::shared_ptr<CustomPipeline> custom_pipeline(GraphicsPipeline &layout,const s
         if (auto result=graphics_varyings(*vs,*ps);!result) return reject(result);
     auto info=layout.recipe->snapshot.info;
     CustomState state;
-    if (!state.apply(info,*pass,*ps,rt->independentBlend)) return reject({"state"});
+    auto features=rt->features;
+    features.independentBlend=rt->independentBlend;
+    if (!state.apply(info,*pass,*ps,features)) {
+        rejected=std::move(state.rejected);
+        return reject({"state"});
+    }
     auto pipeline=std::make_shared<CustomPipeline>();
     pipeline->device=rt->device;
     pipeline->extra=edits.extra;
+    pipeline->constants=state.constants;
+    pipeline->wholeTarget=state.wholeTarget;
     pipeline->pipeline=build_variant(layout,info,nullptr,wide,nullptr,false,false,&edits);
     if (!pipeline->pipeline) return reject({"pipeline-create"});
     --rt->metrics.customRejected;

@@ -16,6 +16,9 @@ struct CustomPipeline {
     VkDevice device{};
     VkPipeline pipeline{};
     u32 extra{};
+    // Dynamic values that belong to the pipeline.
+    std::optional<std::array<float,4>> constants;
+    bool wholeTarget{};
     ~CustomPipeline(){if (pipeline) api.DestroyPipeline(device,pipeline,nullptr);}
 };
 struct SceneSetBind {

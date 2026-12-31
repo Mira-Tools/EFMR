@@ -48,6 +48,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
     controllers::connect();
     rt->physical=gpu;
     rt->independentBlend=features && features->independentBlend;
+    rt->features=features?*features:VkPhysicalDeviceFeatures{};
     rt->geometryShader=features && features->geometryShader;
     rt->geometryPointSize=features && features->shaderTessellationAndGeometryPointSize;
     rt->clock={};rt->transitions={};rt->frameTimes={};rt->frame=rt->lastFrame=1;
@@ -130,6 +131,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         configure_scene();
         const auto &stats=rt->scripts.stats();
         rt->watchViewport.store(stats.graphicsPasses!=0,std::memory_order_relaxed);
+        rt->watchScissor.store(stats.scissorPasses!=0,std::memory_order_relaxed);
         rt->watchVertices.store(stats.vertexSelectors!=0,std::memory_order_relaxed);
         uid::configure(rt->base,rt->scripts,rt->log);
         damage_text::configure(rt->scripts.options().damageText,rt->log);
@@ -186,6 +188,7 @@ void VKAPI_CALL onDestroyDevice(VkDevice d, const VkAllocationCallbacks *a) {
         track_meshes.store(false);
         rt->watchRaster.store(false,std::memory_order_relaxed);
         rt->watchViewport.store(false,std::memory_order_relaxed);
+        rt->watchScissor.store(false,std::memory_order_relaxed);
         rt->watchVertices.store(false,std::memory_order_relaxed);
         rt->watchShaderCommands=rt->watchScaledCommands=false;
         rt->scaledVertices.store(false,std::memory_order_relaxed);

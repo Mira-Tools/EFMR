@@ -75,6 +75,7 @@ struct Runtime {
     std::shared_ptr<ttl::LiveDevice> transparency;
     VkDescriptorSetLayout fxLayout{};
     bool independentBlend{};
+    VkPhysicalDeviceFeatures features{}; // as enabled by the game
     GraphicsSources graphicsSources;
     GraphicsCache graphicsCache;
     std::shared_ptr<struct VariantWarmer> variantWarmer;
@@ -96,6 +97,7 @@ struct Runtime {
     std::atomic_bool watchDepthCopy{};
     std::atomic_bool watchRaster{};
     std::atomic_bool watchViewport{};
+    std::atomic_bool watchScissor{};
     std::atomic_bool watchVertices{};
     // Set only after a module actually matched. A legacy DX11 hash in a
     // loaded file must not add pipeline lookups to unrelated draws.

@@ -30,6 +30,7 @@ void reload_graphics(bool rulesChanged) {
     rt->offscreen.reset();
     rt->projection.reset();
     rt->watchViewport.store(rt->scripts.stats().graphicsPasses!=0,std::memory_order_relaxed);
+    rt->watchScissor.store(rt->scripts.stats().scissorPasses!=0,std::memory_order_relaxed);
     rt->watchVertices.store(rt->scripts.stats().vertexSelectors!=0,std::memory_order_relaxed);
     rt->watchShaderCommands=rt->watchScaledCommands=false;
     rt->scaledVertices.store(false,std::memory_order_relaxed);

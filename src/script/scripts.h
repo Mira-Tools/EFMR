@@ -94,6 +94,8 @@ struct GraphicsPass {
     bool redirected{},unsupported{};
     std::optional<std::array<u32,4>> blendExpressions;
     TargetBinding target;
+    // Only passes in front of the window have a sampler of their own.
+    enum class Filter:uint8_t {Default,Linear,Point,Anisotropic} filter{};
     bool projectPosition{};
     bool vertex_only() const {
         return !vertex.empty() && pixel.empty() && states.empty() && !redirected && !unsupported;
@@ -143,6 +145,7 @@ struct Statistics {
     size_t files{}, sections{}, actions{}, overrides{}, selectors{}, callbacks{}, shaders{}, keys{}, invalid{};
     size_t nativeEntries{},fallbackPacks{},graphicsPasses{};
     size_t privatePasses{},projectionPasses{};
+    size_t scissorPasses{}; // custom shaders that turn the scissor test off
     size_t shaderOverrides{},shaderConflicts{};
     size_t vertexSelectors{};
     size_t shaderPredicates{},unsupportedRegex{},legacyVertexFilters{};

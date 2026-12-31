@@ -244,6 +244,13 @@ Id Compiler::resolve(const string &n) {
         }
     }
     if (auto it=locals.find(n);it!=locals.end()) return it->second;
+    // The loader's own shaders have no namespace. See builtin_sections.
+    if (constexpr SV builtin="builtincustomshader";n.starts_with(builtin)) {
+        const auto name="customshader builtin "+n.substr(builtin.size());
+        const auto id=program.intern(name);
+        if (globalSections.contains(name)) undeclared.push_back({id,name});
+        return id;
+    }
     const auto known=program.symbols.size();
     const auto id=program.intern(qualify(space,n));
     // Only the first use of a name needs the lookup.

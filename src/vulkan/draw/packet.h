@@ -35,6 +35,7 @@ struct BatchDraw {
     std::pmr::vector<Set> sets;
     Bound indirect{};
     std::optional<std::array<float,4>> blendConstants;
+    bool wholeTarget{}; // no scissor for this draw
 };
 
 ef::View binding_view(const CommandState &s,const GraphicsPipeline &layout,std::string_view name);

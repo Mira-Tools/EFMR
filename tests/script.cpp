@@ -340,6 +340,89 @@ handling=skip
     return 0;
 }
 
+// Fixed-function keys of a custom shader, and the loader's own shaders.
+static int custom_states() {
+    const fs::path mods="custom-states-case/Mods";
+    fs::create_directories(mods);
+    std::ofstream(mods/"states.ini")<<R"(namespace=states
+[CustomShaderEverything]
+flags=skip_optimization
+blend_state_merge=true
+depth_stencil_state_merge=true
+rasterizer_state_merge=1
+antialiased_line_enable=true
+multisample_enable=true
+sample_mask=ffffffff
+fill=solid
+sampler=null
+cull=
+blend[1]=add one zero
+alpha=add one zero
+mask=f
+stencil_front=always replace keep keep
+stencil_ref=1
+depth_bias=2
+drawindexed=3,0,0
+[CustomShaderPlain]
+flags=debug
+sampler=null
+drawindexed=3,0,0
+[CustomShaderDepth]
+ps=null
+drawindexed=3,0,0
+[TextureOverrideEverything]
+hash=40000001
+match_index_count=3
+run=CustomShaderEverything
+[TextureOverridePlain]
+hash=40000002
+match_index_count=3
+run=CustomShaderPlain
+[TextureOverrideDepth]
+hash=40000003
+match_index_count=3
+run=CustomShaderDepth
+[TextureOverrideUnclipped]
+hash=40000004
+match_index_count=3
+run=BuiltInCustomShaderDisableScissorClipping
+[ShaderOverrideUnclipped]
+hash=0123456789abcdef
+disable_scissor=true
+[Present]
+run=CustomShaderLayer
+[CustomShaderLayer]
+vs=layer.hlsl
+ps=layer.hlsl
+sampler=point_filter
+draw=4,0
+)";
+    ef::Scripts vm;
+    vm.load(mods);
+    CHECK(!vm.stats().invalid && !vm.stats().missingReferences && vm.stats().scissorPasses==1);
+    const auto states=[](const ef::Output &out) {
+        std::string text;
+        if (out.failed || out.draws.size()!=1) return std::string("failed");
+        if (out.draws[0].graphics) for (const auto &[key,value]:out.draws[0].graphics->states) text+=key+'='+value+';';
+        return text;
+    };
+    CHECK(states(vm.execute({0x40000001,3}))=="blend[1]=add one zero;alpha=add one zero;mask=f;"
+          "stencil_front=always replace keep keep;stencil_ref=1;depth_bias=2;");
+    CHECK(states(vm.execute({0x40000002,3})).empty());
+    const auto depth=states(vm.execute({0x40000003,3}));
+    CHECK(depth.starts_with("mask[0]=0;mask[1]=0;") && depth.ends_with("mask[7]=0;"));
+    auto out=vm.execute({0x40000004,3});
+    CHECK(out.skip && states(out)=="scissor_enable=false;");
+    const auto hooks=vm.shader_overrides(0x0123456789abcdef,0);
+    ef::Input input{0x50000000,3};
+    input.overrides=hooks.get();
+    out=vm.execute(input);
+    CHECK(out.skip && states(out)=="scissor_enable=false;");
+    vm.present({});
+    CHECK(vm.overlay().size()==1 && vm.overlay()[0].style->filter==ef::GraphicsPass::Filter::Point);
+    return 0;
+}
+
 static int label_guard() {
     const fs::path mods="text-signature-case/Mods";
     fs::create_directories(mods);
@@ -488,6 +571,7 @@ int main() {
     CHECK(isolation()==0);
     CHECK(section_settings()==0);
     CHECK(names()==0);
+    CHECK(custom_states()==0);
     CHECK(live_conditions()==0);
     CHECK(frame_operands()==0);
     CHECK(label_guard()==0);

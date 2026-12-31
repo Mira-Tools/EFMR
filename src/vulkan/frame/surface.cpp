@@ -175,7 +175,7 @@ void close_surface(Surface &sc) {
     for (auto &[_,p]:sc.pipelines) if (p.handle) api.DestroyPipeline(d,p.handle,nullptr);
     if (sc.layout) api.DestroyPipelineLayout(d,sc.layout,nullptr);
     if (sc.descriptors) api.DestroyDescriptorSetLayout(d,sc.descriptors,nullptr);
-    if (sc.sampler) api.DestroySampler(d,sc.sampler,nullptr);
+    for (auto sampler:{sc.sampler,sc.point,sc.anisotropic}) if (sampler) api.DestroySampler(d,sampler,nullptr);
     if (sc.pass) api.DestroyRenderPass(d,sc.pass,nullptr);
 }
 void VKAPI_CALL onDestroySwapchainKHR(VkDevice d,VkSwapchainKHR chain,const VkAllocationCallbacks *a) {
@@ -210,6 +210,16 @@ bool make_overlay_layout(Surface &sc) {
     sampler.mipmapMode=VK_SAMPLER_MIPMAP_MODE_LINEAR;sampler.maxLod=VK_LOD_CLAMP_NONE;
     sampler.addressModeU=sampler.addressModeV=sampler.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     if (api.CreateSampler(d,&sampler,nullptr,&sc.sampler)!=VK_SUCCESS) return false;
+    // For custom shaders that ask for one. bind_overlay falls back to the first.
+    if (rt->features.samplerAnisotropy) {
+        sampler.anisotropyEnable=VK_TRUE;
+        sampler.maxAnisotropy=16;
+        if (api.CreateSampler(d,&sampler,nullptr,&sc.anisotropic)!=VK_SUCCESS) sc.anisotropic=nullptr;
+        sampler.anisotropyEnable=VK_FALSE;
+    }
+    sampler.magFilter=VK_FILTER_NEAREST;
+    sampler.mipmapMode=VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    if (api.CreateSampler(d,&sampler,nullptr,&sc.point)!=VK_SUCCESS) sc.point=nullptr;
     return true;
 }
 

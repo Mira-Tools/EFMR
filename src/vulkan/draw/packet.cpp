@@ -4,6 +4,7 @@
 #include "packet.h"
 #include "variants.h"
 #include "constant_blend.h"
+#include "custom_state.h"
 #include <algorithm>
 #include <cstring>
 
@@ -194,6 +195,16 @@ static bool prepare_material(VkCommandBuffer cmd,const CommandState &s,GraphicsP
         auto variant=custom_pipeline(layout,packet.graphics,draw.wide,s.raster);
         if (variant && variant->pipeline) {
             draw.pipeline=variant->pipeline;
+            if (variant->constants) {
+                draw.step="blend-constants";
+                if (!s.blendConstants) return false; // nothing to restore
+                draw.blendConstants=variant->constants;
+            }
+            if (variant->wholeTarget) {
+                draw.step="scissor";
+                if (layout.raster.scissor!=RasterMode::Dynamic || s.raster.scissor.mode!=RasterMode::Dynamic) return false;
+                draw.wholeTarget=true;
+            }
             if (variant->extra && !bind_custom_parameters(cmd,layout,packet,draw,variant->extra)) return false;
             rt->recordings[cmd].pin(std::move(variant));
         } else {
@@ -307,7 +318,7 @@ struct Transition {
     Retained skipRestore,skipBind;
 };
 Transition between(const BatchDraw &a,const BatchDraw &b) {
-    if (a.pipeline!=b.pipeline || a.blendConstants || b.blendConstants) return {};
+    if (a.pipeline!=b.pipeline || a.blendConstants || b.blendConstants || a.wholeTarget || b.wholeTarget) return {};
     // If the following packet overwrites every touched slot it can bind
     // its new offsets directly. Only *identical* state skips that bind.
     Retained covered{true},same{true};
@@ -342,6 +353,7 @@ void record(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipeline &la
     if (!before.sets) bind_sets(cmd,s,layout,draw,false);
     if (draw.pipeline && !before.pipeline) api.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,draw.pipeline);
     if (draw.blendConstants) api.CmdSetBlendConstants(cmd,draw.blendConstants->data());
+    if (draw.wholeTarget) api.CmdSetScissor(cmd,0,1,&unclipped);
     if (draw.extra) api.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,
         layout.layout->extended,layout.layout->extras,1,&draw.extra,0,nullptr);
     if (!before.vertices) bind_vertices(cmd,s,draw,false);
@@ -357,6 +369,7 @@ void record(VkCommandBuffer cmd,const CommandState &s,const GraphicsPipeline &la
     if (!after.vertices) bind_vertices(cmd,s,draw,true);
     if (draw.pipeline && !after.pipeline) api.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,game_pipeline(s.pipeline));
     if (draw.blendConstants && layout.dynamicBlend) api.CmdSetBlendConstants(cmd,s.blendConstants->data());
+    if (draw.wholeTarget) api.CmdSetScissor(cmd,0,1,&s.raster.scissor.value);
     if (!after.sets) bind_sets(cmd,s,layout,draw,true);
 }
 }

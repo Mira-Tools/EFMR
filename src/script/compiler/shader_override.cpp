@@ -127,6 +127,7 @@ void Compiler::load_shader_override(const Section &s,Id key,const fs::path &dir)
     std::optional<float> filter;
     unsigned share=0;
     bool scaled=false;
+    const char *scissor=nullptr;
     auto reject=[&](const char *why) {
         ++program.stats.invalid;
         ++program.failures[string("shader override ")+why];
@@ -155,7 +156,11 @@ void Compiler::load_shader_override(const Section &s,Id key,const fs::path &dir)
             scaled=program.stats.features.followScale=true;
         } else if (name=="model" || (name=="depth_filter" && v=="none")) {
             // A name for exported files, and the default.
-        } else if (name=="depth_filter" || name=="disable_scissor" ||
+        } else if (name=="disable_scissor" && !v.empty()) {
+            // The DX11 loader appends one of its own shaders to the list.
+            const bool on=v=="1" || v=="true" || v=="yes" || v=="on";
+            scissor=on?"run=BuiltInCustomShaderDisableScissorClipping":"run=BuiltInCustomShaderEnableScissorClipping";
+        } else if (name=="depth_filter" ||
                    name=="condition" || name.starts_with("match_")) {
             // An ignored condition could turn a scoped skip into a global one.
             return reject("unsupported condition");
@@ -164,7 +169,12 @@ void Compiler::load_shader_override(const Section &s,Id key,const fs::path &dir)
     if (vulkan) hash=vulkan;
     if (!hash) return reject("missing hash");
     const auto before=program.stats.invalid;
-    compile(key,s,dir);
+    if (scissor) {
+        auto extended=s;
+        extended.lines.emplace_back(scissor);
+        extended.numbers.push_back(s.header);
+        compile(key,extended,dir);
+    } else compile(key,s,dir);
     program.lists.at(key).scaledOnly=scaled;
     const auto post=program.intern("#shaderpost"+std::to_string(program.stats.sections));
     compile(post,s,dir,true);

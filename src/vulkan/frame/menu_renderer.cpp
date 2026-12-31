@@ -67,7 +67,11 @@ static const OverlayPipeline &menu_pipeline(Surface &sc,const OverlayItem &item,
         pi.renderPass=layer?layer->load:sc.pass;
         auto cache=rt->graphicsCache.handle;
         CustomState state;
-        if (!item.style || state.apply(pi,*item.style,psIO,true,true)) {
+        auto features=rt->features;
+        features.independentBlend=true; // a single target
+        if (item.style && !state.apply(pi,*item.style,psIO,features,true))
+            rt->log<<"Menu pass state rejected "<<state.rejected<<std::endl;
+        else {
             if (api.CreateGraphicsPipelines(d,cache,1,&pi,nullptr,&it->second.handle)!=VK_SUCCESS)
                 it->second.handle=nullptr;
             else rt->graphicsCache.recorded(cache);

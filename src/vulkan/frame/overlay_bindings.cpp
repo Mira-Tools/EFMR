@@ -97,7 +97,10 @@ bool bind_overlay(VkCommandBuffer cmd,const Surface &surface,VkDescriptorSet set
     auto params=stream(cmd,{reinterpret_cast<const unsigned char*>(item.params.data()),sizeof(item.params)});
     if (!params.buffer) return false;
     VkDescriptorBufferInfo buf{params.buffer,params.offset,sizeof(item.params)};
-    VkDescriptorImageInfo sampler{surface.sampler};
+    using enum GraphicsPass::Filter;
+    const auto filter=item.style?item.style->filter:Default;
+    const auto chosen=filter==Point?surface.point:filter==Anisotropic?surface.anisotropic:surface.sampler;
+    VkDescriptorImageInfo sampler{chosen?chosen:surface.sampler};
     init(0,15,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo=&buf;
     init(1,224,VK_DESCRIPTOR_TYPE_SAMPLER).pImageInfo=&sampler;
     auto &recording=rt->recordings[cmd];

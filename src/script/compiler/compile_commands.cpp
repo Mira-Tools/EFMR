@@ -164,7 +164,7 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
             if (!native && section.name.starts_with("shaderoverride") && (key=="hash_vulkan" || key=="hash_dx12")) continue;
             if (key=="hash" || key.starts_with("match_") || key=="filter_index" ||
                 key=="allow_duplicate_hash" || key=="priority" || key=="condition" ||
-                ((key=="only_when" || key=="model" || key=="depth_filter") &&
+                ((key=="only_when" || key=="model" || key=="depth_filter" || key=="disable_scissor") &&
                  section.name.starts_with("shaderoverride"))) continue;
             if (native && (key=="palette.layout" || key=="palette.draw")) {
                 if (section.name!="present" && !section.name.starts_with("commandlist"))

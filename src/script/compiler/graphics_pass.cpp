@@ -2,15 +2,33 @@
 #include "script/attachment_state.h"
 #include "target.h"
 #include "verified_shader.h"
+#include <algorithm>
+#include <iterator>
 #include <sstream>
 
 namespace ef::script {
+namespace {
+// Compiler options and anti-aliased lines mean nothing here. Every custom
+// pass starts from the game's state, which is what merging asks for.
+bool ignored_state(SV key) {
+    constexpr SV names[]={"flags","blend_state_merge","depth_stencil_state_merge","rasterizer_state_merge",
+                          "antialiased_line_enable","multisample_enable"};
+    return std::find(std::begin(names),std::end(names),key)!=std::end(names);
+}
+bool default_state(SV key,SV value) {
+    return (key=="sample_mask" && (value=="ffffffff" || value=="0xffffffff")) ||
+           (key=="fill" && (value=="solid" || value=="d3d11_fill_solid")) || (key=="sampler" && value=="null");
+}
+}
+
 bool graphics_state(SV key) {
-    return key=="cull" || key=="blend" || key=="topology" || key=="depth_enable" || key=="sampler" ||
-           key=="scissor_enable" || key=="blend_factor" || key=="alpha" || key=="stencil_enable" ||
-           key=="depth_write_mask" || key=="depth_clip_enable" || key=="depth_func" || key=="front" ||
-           key=="back" || key.starts_with("mask[") || key=="alpha_to_coverage" ||
-           key.starts_with("blend_factor[") || key=="stencil_write_mask" || key=="depth_stencil_state_merge";
+    constexpr SV names[]={"cull","blend","alpha","mask","topology","depth_enable","sampler","scissor_enable",
+                          "blend_factor","stencil_enable","depth_write_mask","depth_clip_enable","depth_func","front",
+                          "back","alpha_to_coverage","sample_mask","fill","depth_bias","depth_bias_clamp",
+                          "slope_scaled_depth_bias","stencil_read_mask","stencil_write_mask","stencil_front",
+                          "stencil_back","stencil_ref"};
+    for (SV family:{"mask[","blend[","alpha[","blend_factor["}) if (key.starts_with(family)) return true;
+    return ignored_state(key) || std::find(std::begin(names),std::end(names),key)!=std::end(names);
 }
 
 namespace {
@@ -82,13 +100,18 @@ void Compiler::graphics_pass(List &list,const Section &section,const fs::path &d
     auto pass=std::make_shared<GraphicsPass>();
     const bool project=!native && list.code.empty() && !list.graphics && list.vertex.empty() &&
         list.pixel.empty() && list.shader.empty() && position_pass(section,root,dir);
-    bool draws=false,unknown=false;
+    bool draws=false,unknown=false,colorless=false;
     for (const auto &line:section.lines) {
         auto [key,raw]=pair_of(line);
         auto value=lower(raw);
         if (key=="drawindexed" || key=="drawindexedinstanced" || key=="draw" || key=="drawinstanced" ||
             key=="drawindexedinstancedindirect" || key=="drawinstancedindirect") draws=true;
         if (key=="vs" || key=="ps") {
+            // Without a pixel shader nothing reaches the colour targets.
+            if (key=="ps" && value=="null") {
+                colorless=true;
+                continue;
+            }
             auto &path=key=="vs"?list.vertex:list.pixel;
             if (value!="null") path=locate_file(dir,raw);
             if (path.empty() || value=="null") pass->unsupported=true;
@@ -115,7 +138,17 @@ void Compiler::graphics_pass(List &list,const Section &section,const fs::path &d
             } else if (parsed.route!=TargetRoute::Resource || parsed.viewport || parsed.uncached) unknown=true;
             if (i==8) target.depth=true;
             if (parsed.route==TargetRoute::Resource) target.references|=bit;
-        } else if (graphics_state(key)) pass->states.emplace_back(key,value);
+        } else if (graphics_state(key)) {
+            if (value.empty() || ignored_state(key) || default_state(key,value)) continue;
+            using enum GraphicsPass::Filter;
+            if (key!="sampler") pass->states.emplace_back(key,value);
+            else if (value=="linear_filter") pass->filter=Linear;
+            else if (value=="point_filter") pass->filter=Point;
+            else if (value=="anisotropic_filter") pass->filter=Anisotropic;
+            else ++program.failures["unknown sampler "+value.substr(0,40)+" in "+section_site(section)];
+            if (key=="scissor_enable" && (value=="false" || value=="0" || value=="no" || value=="off"))
+                ++program.stats.scissorPasses;
+        }
     }
     pass->vertex=list.vertex;pass->pixel=list.pixel;
     if (pass->redirected && (unknown || (pass->target.route!=TargetRoute::Resource &&
@@ -123,6 +156,7 @@ void Compiler::graphics_pass(List &list,const Section &section,const fs::path &d
         pass->target.route=TargetRoute::Unsupported;
     if (!pass->redirected && pass->target.unbound)
         disable_outputs(*pass,pass->target.unbound);
+    if (colorless) disable_outputs(*pass,0xffu);
     if (project) {
         if (!pass->unsupported && pass->target.route==TargetRoute::Resource && pass->target.references==1 &&
             pass->target.viewport && pass->target.uncached) {
