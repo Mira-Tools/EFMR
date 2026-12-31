@@ -50,6 +50,14 @@ EFF 和 BEM 作者包可用[离线导入工具](author-import.md)生成单独的
 * `filename` 和着色器路径先相对脚本查找，找不到再从加载器目录算起，例如 `Mods\Name\part.buf`。
 * `hash` 可以省略前导零，也可以加 `0x`。写错的哈希会列在日志的诊断里。
 
+### 格式、资源和贴图文件
+
+* 全部 DXGI 格式名都认识，也可以写编号，例如 `format = 28`、`match_format = 31`。表达式里写错的 `DXGI_FORMAT_…` 会报错，不再等于 0。
+* `mono`、`raw` 和非目标槽的 `set_viewport` 没有作用，`resolve_msaa` 等同 `copy`。其他不认识的修饰词会让这一行报错。
+* `store` 的目标可以是 `$PoolName[…]`，来源可以是池元素或 `->Region(…)`。`store_async` 与 `store` 相同。`$PoolName[*] = null` 恢复 `pool_variable_default_value`。
+* `vbN->ElementOffset(…)` 会报错。Vulkan 着色器里没有 HLSL 语义名，无法确定要改哪个顶点属性。`->ElementFormat` 只支持把 `vb2` 的 `BLENDINDICES` 改成 `R16G16B16A16_UINT`。
+* DDS 可以是贴图数组或立方体，着色器用 `Texture2DArray`、`TextureCube` 读取，按 `Texture2D` 读取时得到第一层。旧式文件头的全部常见格式都能读，包括 `BC4S`、`BC5S`、`L8`、`A8`、`R5G6B5` 和浮点格式。体积贴图和立方体数组视图不支持。没有写 `type` 的 `.bmp`、`.jpeg`、`.gif`、`.tif` 按图片处理。
+
 ### 自定义着色器的固定状态
 
 `[CustomShader]` 总是在游戏当前状态上修改，没写的项保持原样。`flags`、三个 `_state_merge`、`multisample_enable` 和 `antialiased_line_enable` 因此只读过不处理。

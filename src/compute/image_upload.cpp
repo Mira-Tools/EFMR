@@ -11,8 +11,9 @@ bool Kernels::Impl::create_image(Texture &t,bool writable) {
     t.destroy=DestroyImage;t.destroyView=DestroyImageView;t.freeMemory=FreeMemory;
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     if (paired_format(t.format)!=VK_FORMAT_UNDEFINED) ci.flags|=VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+    if (t.cube) ci.flags|=VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
     ci.imageType=VK_IMAGE_TYPE_2D;ci.extent={t.width,t.height,1};
-    ci.format=t.format;ci.arrayLayers=1;ci.mipLevels=t.mips;ci.samples=VK_SAMPLE_COUNT_1_BIT;
+    ci.format=t.format;ci.arrayLayers=t.layers;ci.mipLevels=t.mips;ci.samples=VK_SAMPLE_COUNT_1_BIT;
     ci.usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     if (writable) ci.usage|=VK_IMAGE_USAGE_STORAGE_BIT;
     if (families.size()>1) {
@@ -117,8 +118,8 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
         // Scripts keep the file's own extent. Only the reduced copy differs.
         if (!limit) {
             data->width=pixels.width;data->height=pixels.height;
-            data->mips=u32(pixels.levels.size());
-            if (!data->layers) data->layers=1;
+            data->mips=u32(pixels.levels.size()/pixels.layers);
+            if (!data->layers) data->layers=pixels.layers;
             data->fileInspected=true;
         }
         if (data->format.empty()) data->format="dxgi"+std::to_string(dxgi_format(pixels.format));
@@ -136,6 +137,9 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     t->format=old?old->format:(fromFile || fromGame)?pixels.format:
         data->format=="r32_uint"?VK_FORMAT_R32_UINT:data->format=="r32_sint"?VK_FORMAT_R32_SINT:VK_FORMAT_R8G8B8A8_UNORM;
     t->components=old?old->components:pixels.components;
+    // Scripts write to single images only.
+    if (fromFile) {t->layers=pixels.layers;t->cube=pixels.cube;}
+    if (write && t->layers>1) return {};
     if (write && t->format==VK_FORMAT_R8G8B8A8_SRGB) t->format=VK_FORMAT_R8G8B8A8_UNORM;
     const bool writable=!fromGame && t->format==VK_FORMAT_R8G8B8A8_UNORM;
     if (write && !writable) return {};
@@ -148,7 +152,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     barrier.image=t->image;
     barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
-    barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,t->mips,0,1};
+    barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,t->mips,0,t->layers};
     barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
     CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
@@ -161,7 +165,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
             const auto red=t->format==VK_FORMAT_B8G8R8A8_UNORM?2u:0u;
             t->glyphs=std::make_shared<GlyphWidths>(glyph_widths(mapped+pixels.levels[0].bufferOffset,red));
         }
-        CmdCopyBufferToImage(cmd,scratch,t->image,barrier.newLayout,t->mips,pixels.levels.data());
+        CmdCopyBufferToImage(cmd,scratch,t->image,barrier.newLayout,u32(pixels.levels.size()),pixels.levels.data());
     } else if (old) {
         std::vector<VkImageCopy> copies(t->mips);
         for (u32 i=0;i<t->mips;++i) {
@@ -212,7 +216,8 @@ bool Kernels::Impl::image_binding(const Register &r,Compute &cs,VkDescriptorImag
         return true;
     }
     bool write=r.type==VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    if (write?(r.sintImage || r.uintImage):!r.sampled2D) return false;
+    const auto type=write?VK_IMAGE_VIEW_TYPE_2D:r.view_type();
+    if (write?(r.sintImage || r.uintImage):type==VK_IMAGE_VIEW_TYPE_MAX_ENUM) return false;
     if (write?(r.binding<192 || r.binding>=208):(r.binding<32 || r.binding>=160)) return false;
     auto &v=write?cs.uav[r.binding-192]:cs.inputs[r.binding-32];
     auto &dummy=write?discard:r.uintImage?blankUint:r.sintImage?blankSint:blank;
@@ -224,7 +229,7 @@ bool Kernels::Impl::image_binding(const Register &r,Compute &cs,VkDescriptorImag
     }
     auto t=ensure_image(v.data?v.data:dummy.data,write,0,decoded);
     if (!t || !t->compatible(r.uintImage,r.sintImage)) return false;
-    image.imageView=write?t->storage():t->sampled(v.viewFormat);
+    image.imageView=write?t->storage():t->sampled(v.viewFormat,type);
     image.imageLayout=VK_IMAGE_LAYOUT_GENERAL;
     return image.imageView!=VK_NULL_HANDLE;
 }

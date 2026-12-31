@@ -1,50 +1,23 @@
 #include "machine.h"
+#include "efmi/formats.h"
 #include <algorithm>
 #include <bit>
 #include <cstring>
 #include <sstream>
 
 namespace ef::script {
-static const auto &format_ids() {
-    static const std::map<SV,uint16_t> formats={
-        {"r32g32b32a32_float",2},{"r32g32b32a32_uint",3},{"r32g32b32a32_sint",4},{"r32g32b32_float",6},
-        {"r16g16b16a16_float",10},{"r16g16b16a16_unorm",11},{"r16g16b16a16_uint",12},
-        {"r32g32_float",16},{"r32g32_uint",17},{"r32g32_sint",18},
-        {"r10g10b10a2_unorm",24},{"r11g11b10_float",26},{"r8g8b8a8_typeless",27},
-        {"r8g8b8a8_unorm",28},{"r8g8b8a8_unorm_srgb",29},{"r32_float",41},{"r32_uint",42},
-        {"r32_sint",43},{"d24_unorm_s8_uint",45},{"r8g8_unorm",49},{"d32_float",40},
-        {"r16_float",54},{"d16_unorm",55},{"r16_unorm",56},{"r16_uint",57},{"r16_sint",59},
-        {"r8_unorm",61},{"r8_uint",62},{"r8_sint",64},{"bc1_unorm",71},{"bc1_unorm_srgb",72},
-        {"bc2_unorm",74},{"bc2_unorm_srgb",75},{"bc3_unorm",77},{"bc3_unorm_srgb",78},
-        {"bc4_unorm",80},{"bc4_snorm",81},{"bc5_unorm",83},{"bc5_snorm",84},
-        {"b8g8r8a8_unorm",87},{"b8g8r8a8_unorm_srgb",91},{"bc6h_uf16",95},{"bc6h_sf16",96},
-        {"bc7_unorm",98},{"bc7_unorm_srgb",99}
-    };
-    return formats;
-}
-uint16_t format_code(SV name) {
-    const auto &formats=format_ids();
-    const auto found=formats.find(name);
-    return found==formats.end()?0:found->second;
-}
-
+uint16_t format_code(SV name) {return dxgi_code(name);}
 SV format_name(uint16_t code) {
-    for (const auto &[name,value]:format_ids()) if (value==code) return name;
-    return {};
+    const auto *info=dxgi_info(code);
+    return code && info?info->name:SV{};
 }
 
 namespace {
-u32 format_width(SV f) {
-    auto suffix=f.find('_');
-    if (suffix==SV::npos) return 0;
-    unsigned bits=0;
-    for (unsigned i=0;i<suffix;) {
-        if (SV("rgba").find(f[i++])==SV::npos) return 0;
-        unsigned n=0;
-        while(i<suffix && f[i]>='0' && f[i]<='9') n=n*10+f[i++]-'0';
-        bits+=n;
-    }
-    return bits/8;
+// Bytes of one buffer element, or zero where there is none.
+u32 format_width(SV name) {
+    const auto code=dxgi_code(name);
+    const auto *info=dxgi_info(code);
+    return code && !info->block?info->bytes:0;
 }
 
 // Inline Buffer data can carry a source format even when the destination
@@ -62,7 +35,8 @@ static void initial_buffer(const Decl &decl,Data &data,u32 count) {
         if (!(values>>token)) throw Fault{"missing buffer data"};
         auto prefix=lower(token);
         take(prefix,"dxgi_format_");
-        if (format_width(prefix)) {
+        const bool number=token.front()<'A';
+        if (!number && format_width(prefix)) {
             fmt=prefix;
             if (data.format.empty() && !decl.structured) data.format=fmt;
         } else values.seekg(0);
@@ -124,7 +98,8 @@ void Machine::init_view(Id id) {
     data->format=d.fmt;
     data->stride=d.stride ? positive(eval(d.stride)) : format_width(d.fmt);
     auto ext=lower(utf(d.path.extension()));
-    data->image=d.image || ext==".dds" || ext==".png" || ext==".jpg";
+    data->image=d.image;
+    for (SV known:{".dds",".png",".jpg",".jpeg",".bmp",".gif",".tif",".tiff"}) data->image|=ext==known;
     if (!data->image && !d.path.empty()) data->fileBuffers=fileBuffers;
     if (d.image && d.path.empty()) data->layers=d.volume?Data::noArray:1;
     texture_desc(*data,d);

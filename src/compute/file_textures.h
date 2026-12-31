@@ -76,7 +76,7 @@ class FileTextures {
         if (limit) {d.reducedTexture=t;return;}
         d.fileTexture=t;
         d.width=t->width;d.height=t->height;d.mips=t->mips;
-        if (!d.layers) d.layers=1;
+        if (!d.layers) d.layers=t->layers;
         d.image=true;d.fileInspected=true;
         if (d.format.empty()) d.format="dxgi"+std::to_string(dxgi_format(t->format));
     }

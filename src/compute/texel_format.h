@@ -1,39 +1,45 @@
 #pragma once
 #include "shader/shader.h"
 #include "efmi/resources.h"
-#include <map>
+#include <string_view>
 
 namespace ef {
+// The view of a typed buffer. The script names the storage. HLSL selects
+// the scalar interpretation of a full 32-bit texel, and between signed and
+// unsigned for narrower integers. Never reinterpret a signed load as float.
 inline VkFormat compute_texel_format(const Data &d,const Register &r) {
-    static const std::map<std::string,VkFormat> map={
-        {"r32_uint",VK_FORMAT_R32_UINT},{"r32_sint",VK_FORMAT_R32_SINT},{"r32_float",VK_FORMAT_R32_SFLOAT},
-        {"r16_uint",VK_FORMAT_R16_UINT},{"r16_sint",VK_FORMAT_R16_SINT},{"r16_float",VK_FORMAT_R16_SFLOAT},
-        {"r8_uint",VK_FORMAT_R8_UINT},{"r8_sint",VK_FORMAT_R8_SINT},
-        {"r32g32_sint",VK_FORMAT_R32G32_SINT},{"r32g32b32a32_sint",VK_FORMAT_R32G32B32A32_SINT},
-        {"r32g32_float",VK_FORMAT_R32G32_SFLOAT},{"r32g32_uint",VK_FORMAT_R32G32_UINT},
-        {"r32g32b32_float",VK_FORMAT_R32G32B32_SFLOAT},{"r32g32b32a32_float",VK_FORMAT_R32G32B32A32_SFLOAT},
-        {"r32g32b32a32_uint",VK_FORMAT_R32G32B32A32_UINT},{"r16g16b16a16_uint",VK_FORMAT_R16G16B16A16_UINT},
-        {"r16g16b16a16_unorm",VK_FORMAT_R16G16B16A16_UNORM},{"r8g8b8a8_unorm",VK_FORMAT_R8G8B8A8_UNORM},
-        {"r16g16b16a16_float",VK_FORMAT_R16G16B16A16_SFLOAT}
+    constexpr struct {std::string_view channels;VkFormat real,uint,sint,unorm,snorm;} families[]={
+        {"r32",VK_FORMAT_R32_SFLOAT,VK_FORMAT_R32_UINT,VK_FORMAT_R32_SINT},
+        {"r32g32",VK_FORMAT_R32G32_SFLOAT,VK_FORMAT_R32G32_UINT,VK_FORMAT_R32G32_SINT},
+        {"r32g32b32",VK_FORMAT_R32G32B32_SFLOAT,VK_FORMAT_R32G32B32_UINT,VK_FORMAT_R32G32B32_SINT},
+        {"r32g32b32a32",VK_FORMAT_R32G32B32A32_SFLOAT,VK_FORMAT_R32G32B32A32_UINT,VK_FORMAT_R32G32B32A32_SINT},
+        {"r16",VK_FORMAT_R16_SFLOAT,VK_FORMAT_R16_UINT,VK_FORMAT_R16_SINT,VK_FORMAT_R16_UNORM,VK_FORMAT_R16_SNORM},
+        {"r16g16",VK_FORMAT_R16G16_SFLOAT,VK_FORMAT_R16G16_UINT,VK_FORMAT_R16G16_SINT,
+            VK_FORMAT_R16G16_UNORM,VK_FORMAT_R16G16_SNORM},
+        {"r16g16b16a16",VK_FORMAT_R16G16B16A16_SFLOAT,VK_FORMAT_R16G16B16A16_UINT,VK_FORMAT_R16G16B16A16_SINT,
+            VK_FORMAT_R16G16B16A16_UNORM,VK_FORMAT_R16G16B16A16_SNORM},
+        {"r8",VK_FORMAT_UNDEFINED,VK_FORMAT_R8_UINT,VK_FORMAT_R8_SINT,VK_FORMAT_R8_UNORM,VK_FORMAT_R8_SNORM},
+        {"r8g8",VK_FORMAT_UNDEFINED,VK_FORMAT_R8G8_UINT,VK_FORMAT_R8G8_SINT,VK_FORMAT_R8G8_UNORM,VK_FORMAT_R8G8_SNORM},
+        {"r8g8b8a8",VK_FORMAT_UNDEFINED,VK_FORMAT_R8G8B8A8_UINT,VK_FORMAT_R8G8B8A8_SINT,
+            VK_FORMAT_R8G8B8A8_UNORM,VK_FORMAT_R8G8B8A8_SNORM},
+        {"b8g8r8a8",VK_FORMAT_UNDEFINED,VK_FORMAT_UNDEFINED,VK_FORMAT_UNDEFINED,VK_FORMAT_B8G8R8A8_UNORM},
+        {"r10g10b10a2",VK_FORMAT_UNDEFINED,VK_FORMAT_A2B10G10R10_UINT_PACK32,VK_FORMAT_UNDEFINED,
+            VK_FORMAT_A2B10G10R10_UNORM_PACK32},
+        {"r11g11b10",VK_FORMAT_B10G11R11_UFLOAT_PACK32}
     };
-    auto it=map.find(d.format);
-    if (it==map.end()) return VK_FORMAT_UNDEFINED;
-    // The script describes storage. HLSL selects the scalar interpretation
-    // of a full-width texel. Never reinterpret a signed load as float.
-    switch (it->second) {
-    case VK_FORMAT_R32_UINT:case VK_FORMAT_R32_SINT:case VK_FORMAT_R32_SFLOAT:
-        return r.sintImage?VK_FORMAT_R32_SINT:r.uintImage?VK_FORMAT_R32_UINT:VK_FORMAT_R32_SFLOAT;
-    case VK_FORMAT_R32G32_UINT:case VK_FORMAT_R32G32_SINT:case VK_FORMAT_R32G32_SFLOAT:
-        return r.sintImage?VK_FORMAT_R32G32_SINT:r.uintImage?VK_FORMAT_R32G32_UINT:VK_FORMAT_R32G32_SFLOAT;
-    case VK_FORMAT_R32G32B32A32_UINT:case VK_FORMAT_R32G32B32A32_SINT:case VK_FORMAT_R32G32B32A32_SFLOAT:
-        return r.sintImage?VK_FORMAT_R32G32B32A32_SINT:r.uintImage?VK_FORMAT_R32G32B32A32_UINT:VK_FORMAT_R32G32B32A32_SFLOAT;
-    case VK_FORMAT_R8_UINT:case VK_FORMAT_R8_SINT:
-        return r.sintImage?VK_FORMAT_R8_SINT:r.uintImage?VK_FORMAT_R8_UINT:VK_FORMAT_UNDEFINED;
-    case VK_FORMAT_R16_UINT:case VK_FORMAT_R16_SINT:
-        return r.sintImage?VK_FORMAT_R16_SINT:r.uintImage?VK_FORMAT_R16_UINT:VK_FORMAT_UNDEFINED;
-    case VK_FORMAT_R16G16B16A16_UINT:
-        return r.sintImage?VK_FORMAT_R16G16B16A16_SINT:r.uintImage?it->second:VK_FORMAT_UNDEFINED;
-    default:return (r.uintImage || r.sintImage)?VK_FORMAT_UNDEFINED:it->second;
+    const std::string_view name=d.format;
+    const auto end=name.find('_');
+    if (end==name.npos) return VK_FORMAT_UNDEFINED;
+    const auto channels=name.substr(0,end),kind=name.substr(end+1);
+    const bool integer=r.uintImage || r.sintImage;
+    for (const auto &f:families) {
+        if (f.channels!=channels) continue;
+        const auto whole=r.sintImage?f.sint:f.uint;
+        if (channels.starts_with("r32")) return integer?whole:f.real;
+        if (kind=="uint" || kind=="sint") return integer?whole:VK_FORMAT_UNDEFINED;
+        if (integer) return kind=="typeless"?whole:VK_FORMAT_UNDEFINED;
+        return kind=="float"?f.real:kind=="unorm"?f.unorm:kind=="snorm"?f.snorm:VK_FORMAT_UNDEFINED;
     }
+    return VK_FORMAT_UNDEFINED;
 }
 } // namespace ef

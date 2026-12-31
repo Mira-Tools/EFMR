@@ -33,6 +33,12 @@ struct Register {
         return sampled2D?Plane:imageKind;
     }
     bool float2D() const {return sampled2D && !uintImage && !sintImage;}
+    // The view that a sampled image needs. Other shapes have none here.
+    VkImageViewType view_type() const {
+        if (sampled2D) return VK_IMAGE_VIEW_TYPE_2D;
+        return imageKind==PlaneArray?VK_IMAGE_VIEW_TYPE_2D_ARRAY:imageKind==Cube?VK_IMAGE_VIEW_TYPE_CUBE:
+            VK_IMAGE_VIEW_TYPE_MAX_ENUM;
+    }
 };
 struct Interface {
     u32 outputs{};

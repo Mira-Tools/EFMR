@@ -67,6 +67,63 @@ dispatch=1,1,1
     vm.load(mods);
     auto bad=vm.execute({0x12344321,3});
     CHECK(vm.stats().invalid==1 && bad.failed && !bad.skip);
+
+    // Options without a meaning here leave the operand alone. Anything
+    // else in front of it is an error rather than an empty binding.
+    std::ofstream(mods/"model.ini")<<R"([ResourceA]
+filename=data.buf
+stride=4
+[ResourceTyped]
+type=Buffer
+format=28
+[ResourceImage]
+filename=picture.bmp
+[Constants]
+global $format=dxgi_format_r16g16_float
+global $number=0
+[TextureOverrideOptions]
+hash=50000001
+match_index_count=3
+handling=skip
+vb0=mono ref ResourceA
+vb1=ref raw ResourceA
+vb2=set_viewport reference ResourceA mono
+vb3=resolve_msaa ResourceA
+ps-t0=raw unless_null ResourceA
+$number=ResourceTyped->Format
+drawindexed=3,0,0
+[TextureOverrideUnknown]
+hash=50000002
+match_index_count=3
+handling=skip
+vb0=stereo2mono ref ResourceA
+drawindexed=3,0,0
+[TextureOverrideOffset]
+hash=50000003
+match_index_count=3
+handling=skip
+vb0->ElementOffset(POSITION,0)=12
+drawindexed=3,0,0
+[TextureOverrideFormat]
+hash=50000004
+match_index_count=3
+handling=skip
+if dxgi_format_r8g8b8a8==0
+drawindexed=3,0,0
+endif
+[TextureOverrideMatch]
+match_format=31
+match_priority=2
+$snorm=1
+)";
+    vm.load(mods);
+    auto options=vm.execute({0x50000001,3});
+    CHECK(!options.failed && options.draws.size()==1 && vm.value("$\\mods\\model.ini\\number")==28);
+    CHECK(vm.value("$\\mods\\model.ini\\format")==34);
+    for (int i=0;i<4;++i) CHECK(options.draws[0].slots.vb[i].read()[0]=='A');
+    CHECK(options.draws[0].slots.vb[3].data!=options.draws[0].slots.vb[0].data);
+    CHECK(vm.execute({0x50000002,3}).reason=="unknown option stereo2mono in vb0=stereo2mono ref resourcea");
+    CHECK(vm.execute({0x50000003,3}).reason=="element offset" && vm.execute({0x50000004,3}).reason=="unknown format");
     return 0;
 }
 

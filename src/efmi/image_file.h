@@ -5,6 +5,9 @@
 namespace ef {
 struct ImageFile {
     u32 width{},height{},mips=1,dxgi{};
+    // A cube counts its six faces. Each layer stores its whole mip chain.
+    u32 layers=1;
+    bool cube{};
     BinaryFile dds;
 };
 using PixelDestination=std::function<std::span<unsigned char>(size_t)>;

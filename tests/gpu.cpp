@@ -879,6 +879,7 @@ ${end} = OpLabel\n
         CHECK(dispatch_fixture::sparse_poses(k));
         CHECK(dispatch_fixture::vector_pairs(k));
         CHECK(dispatch_fixture::signed_loads(k));
+        CHECK(dispatch_fixture::formats_and_layers(k));
     }
     depth.release(d);
     DestroyPipeline(d,camera,nullptr);

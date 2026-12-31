@@ -212,7 +212,7 @@ template<bool Tolerant> void Machine::run_commands(List &list,unsigned depth,siz
             }
             break;
         }
-        case Op::FillPool: fill_pool(i.a,eval(i.b));break;
+        case Op::FillPool: fill_pool(i.a,i.c?pool_state(target(i.a)).initial:eval(i.b));break;
         case Op::Preset:
             if (!program.presets.contains(i.a)) throw Fault{"unknown preset"};
             presetEvents.push_back(&i);
@@ -323,6 +323,19 @@ template<bool Tolerant> void Machine::run_commands(List &list,unsigned depth,siz
             if (at+4>data.size()) throw Fault{"store bounds"};
             float v;memcpy(&v,data.data()+at,4);
             set(i.a,v);
+            break;
+        }
+        case Op::StoreElement: {
+            const auto &command=program.stores.at(i.a);
+            const auto src=source(command.from);
+            const auto data=src.read();
+            const size_t offset=positive(eval(command.at))*4ull;
+            if (offset+4>data.size()) throw Fault{"store bounds"};
+            float v;memcpy(&v,data.data()+offset,4);
+            if (!command.to.index) {set(command.to.name,v);break;}
+            const auto pool=target(command.to.name);
+            const int key=pool_index(pool,eval(command.to.index),true);
+            program.pools[pool].values[key]=v;
             break;
         }
         case Op::Clear: clear_resource(program.clears.at(i.a));break;

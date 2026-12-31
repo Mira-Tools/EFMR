@@ -29,13 +29,17 @@ bool link_overlay(OverlayPipeline &pipeline,const Interface &stage,std::vector<u
         if (r.set || r.descriptors!=1) return false;
         if (r.binding==15 && r.type==VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER && r.size<=4096) continue;
         if (r.binding==224 && r.type==VK_DESCRIPTOR_TYPE_SAMPLER) continue;
-        if (r.type!=VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE || !r.float2D() ||
+        const auto type=r.view_type();
+        if (r.type!=VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE || type==VK_IMAGE_VIEW_TYPE_MAX_ENUM || r.uintImage || r.sintImage ||
             r.binding<32 || r.binding>=160) return false;
         const auto src=DrawSlots::source_slot(vertex && !builtin?DrawSlots::VertexViews:DrawSlots::PixelViews,r.binding-32);
         u32 index=0;
         while (index<pipeline.count && pipeline.sources[index]!=src) ++index;
         if (index==pipeline.capacity) return false;
-        if (index==pipeline.count) pipeline.sources[pipeline.count++]=src;
+        if (index==pipeline.count) {
+            pipeline.types[index]=type;
+            pipeline.sources[pipeline.count++]=src;
+        } else if (pipeline.types[index]!=type) return false;
         bool found=false;
         for (size_t i=5;i<words.size();) {
             const auto n=words[i]>>16,op=words[i]&65535;
@@ -59,7 +63,7 @@ bool same_overlay_images(const OverlayDraw &draw,const OverlayPipeline &pipeline
         const auto *v=image(item,pipeline.sources[i]);
         if (!v || !v->data || v->data->gamePixels) return false;
         const auto texture=rt->kernels.image(*v);
-        if (!texture || !texture->compatible() || texture->sampled(v->viewFormat)!=draw.images[i]) return false;
+        if (!texture || !texture->compatible() || texture->sampled(v->viewFormat,pipeline.types[i])!=draw.images[i]) return false;
     }
     return true;
 }
@@ -79,7 +83,7 @@ bool bind_overlay(VkCommandBuffer cmd,const Surface &surface,VkDescriptorSet set
         const auto *v=image(item,pipeline.sources[i]);
         if (!v || !v->data || v->data->gamePixels || v->data==item.target.data) return false;
         if (const auto *b=targets?targets->find(v->data.get()):nullptr) {
-            if (!b->layer || !b->layer->ready) return false;
+            if (!b->layer || !b->layer->ready || pipeline.types[i]!=VK_IMAGE_VIEW_TYPE_2D) return false;
             const auto &color=b->layer->color;
             if (v->viewFormat && image_format(v->viewFormat)!=color.format) return false;
             images[i].imageView=color.view;
@@ -88,7 +92,7 @@ bool bind_overlay(VkCommandBuffer cmd,const Surface &surface,VkDescriptorSet set
             auto &texture=pins[i];
             texture=rt->kernels.image(*v);
             if (!texture || !texture->compatible()) return false;
-            images[i].imageView=texture->sampled(v->viewFormat);
+            images[i].imageView=texture->sampled(v->viewFormat,pipeline.types[i]);
             if (!images[i].imageView) return false;
             images[i].imageLayout=VK_IMAGE_LAYOUT_GENERAL;
         }

@@ -56,7 +56,14 @@ void Compiler::load_resource(const Section &s,const fs::path &dir) {
                 d.path=locate_file(dir,raw);
                 if (d.path.extension()==L".png") program.imageHints[fs::hash_value(d.path)]=id;
             }
-            else if (k=="format") {take(v,"dxgi_format_");d.fmt=v;d.viewFormat=format_code(v);}
+            else if (k=="format") {
+                take(v,"dxgi_format_");
+                d.viewFormat=format_code(v);
+                // A number becomes the name that the other settings expect.
+                d.fmt=d.viewFormat?string(format_name(d.viewFormat)):v;
+                if (!d.viewFormat && v!="unknown")
+                    ++program.failures["unknown format "+v.substr(0,40)+" in "+section_site(s)];
+            }
             else if (k=="type") {
                 d.image=v.find("texture")!=string::npos;
                 d.texture2D=v=="texture2d";
@@ -96,7 +103,11 @@ void Compiler::load_pool(const Section &s) {
         else if (k=="pool_expiration_reset_elements") p.resetExpr=expression(v);
         else if (k=="pool_allocate_slot_on_missing") p.allocateExpr=expression(v);
         else if (k=="pool_variable_default_value") p.initialExpr=expression(v);
-        else if (k=="format") {take(v,"dxgi_format_");program.declarations[id].fmt=v;}
+        else if (k=="format") {
+            take(v,"dxgi_format_");
+            const auto code=format_code(v);
+            program.declarations[id].fmt=code?string(format_name(code)):v;
+        }
         else if (k=="array") program.declarations[id].array=expression(v);
     }
     // A declared pool defaults to one slot. Undeclared legacy variable

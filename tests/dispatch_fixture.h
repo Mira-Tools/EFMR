@@ -1,5 +1,7 @@
 #pragma once
 #include "compute/kernels.h"
+#include "image_container.h"
+#include <cmath>
 #include <cstring>
 #include <fstream>
 
@@ -63,6 +65,70 @@ inline bool sparse_poses(ef::Kernels &kernels) {
     if (!run(pose(6,8u<<20),pose(7,8u<<20))) return false;
     if (kernels.take_stats().sparseUploads!=1 || !run(a,b)) return false;
     return kernels.take_stats().sparseUploads==2;
+}
+
+// Typed buffers in formats that have no plain scalar type, and files with
+// several layers. The shader reads each through its own kind of view.
+inline bool formats_and_layers(ef::Kernels &kernels) {
+    using namespace ef;
+    const auto folder=std::filesystem::absolute("gpu-case");
+    const auto path=folder/"formats-layers.hlsl";
+    std::ofstream(path)<<R"(
+        Texture2DArray<float4> layers : register(t0);
+        TextureCube<float4> cube : register(t1);
+        Buffer<float4> bytes : register(t2);
+        Buffer<float2> halves : register(t3);
+        Texture2D<float4> alpha : register(t4);
+        Texture2D<float4> first : register(t5);
+        SamplerState linearClamp : register(s0);
+        RWStructuredBuffer<float4> result : register(u0);
+        [numthreads(1,1,1)] void main() {
+            uint w,h,n;
+            layers.GetDimensions(w,h,n);
+            result[0]=float4(layers.Load(int4(1,1,2,0)).x,layers.Load(int4(0,0,1,1)).x,layers.Load(int4(0,0,0,0)).x,n);
+            result[1]=float4(cube.SampleLevel(linearClamp,float3(0,-1,0),0).x,cube.SampleLevel(linearClamp,float3(1,0,0),0).x,
+                             cube.SampleLevel(linearClamp,float3(0,0,-1),0).x,first.Load(int3(0,0,0)).x);
+            result[2]=bytes[1];
+            result[3]=float4(halves[1],alpha.Load(int3(0,0,0)).ra);
+        }
+    )";
+    auto array=dds::extended(28,3);
+    array.words[7]=2;
+    std::string pixels;
+    for (int layer=0;layer<3;++layer) for (int level=0;level<2;++level) pixels.append(level?4:16,char(layer*50+level*20+10));
+    dds::write(folder/"layers.dds",array,pixels);
+    pixels.clear();
+    for (int face=0;face<6;++face) pixels.append(16,char(face*40+5));
+    dds::write(folder/"cube.dds",dds::extended(28,1,4),pixels);
+    dds::write(folder/"alpha.dds",dds::masked(2,8,{0,0,0,0xff}),std::string(4,char(51)));
+    Compute cs{};
+    cs.groups={1,1,1};
+    const auto file=[&](u32 slot,const char *name) {
+        cs.inputs[slot]=View{std::make_shared<Data>()};
+        cs.inputs[slot].data->image=true;
+        cs.inputs[slot].data->file=folder/name;
+    };
+    file(0,"layers.dds");file(1,"cube.dds");file(4,"alpha.dds");
+    cs.inputs[5]=cs.inputs[0]; // a plain view of an array shows its first layer
+    const auto buffer=[&](u32 slot,const char *format,std::initializer_list<unsigned char> bytes) {
+        auto &data=cs.inputs[slot].data=std::make_shared<Data>();
+        data->format=format;data->stride=4;
+        data->bytes=std::make_shared<Bytes>(bytes);
+    };
+    buffer(2,"r8g8b8a8_snorm",{0,0,0,0,127,0x81,64,0});
+    buffer(3,"r16g16_float",{0,0,0,0,0,0x3c,0,0xc1}); // 1 and -2.5
+    auto &out=cs.uav[0].data=std::make_shared<Data>();
+    out->stride=16;out->structured=true;
+    out->bytes=std::make_shared<Bytes>(64);
+    if (!kernels.execute(path,cs)) return false;
+    const float expected[]{110,80,10,3*255.f, 125,5,205,10, 255,-255,64*255/127.f,0, 255,-2.5f*255,0,51};
+    float actual[16];
+    std::memcpy(actual,cs.uav[0].read().data(),64);
+    for (int i=0;i<16;++i) if (std::abs(actual[i]*255-expected[i])>.6f) {
+        std::cerr<<"formats and layers "<<i<<": "<<actual[i]*255<<" expected "<<expected[i]<<'\n';
+        return false;
+    }
+    return cs.inputs[0].data->layers==3 && cs.inputs[1].data->layers==6;
 }
 
 inline bool vector_pairs(ef::Kernels &kernels) {

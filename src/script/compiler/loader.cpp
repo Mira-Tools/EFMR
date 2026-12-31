@@ -23,7 +23,7 @@ std::optional<bool> Compiler::include_condition(SV text) {
             if (expr.op==Code::Func && !pure_function(expr)) return {};
             if (expr.op!=Code::Value) continue;
             const auto &name=program.symbols[expr.a].name;
-            if (name=="true" || name=="false" || name.empty() || name.starts_with("dxgi_format_")) continue;
+            if (name=="true" || name=="false" || name.empty()) continue;
             if (name!="sli" && name!="stereo_active" && name!="stereo_available" && name!="dx12") return {};
             expr=Expr{Code::Num};
         }
@@ -232,6 +232,7 @@ void Compiler::check_reads() {
     auto give=[&](Id id){if (id<provided.size()) provided[id]=true;};
     for (const auto &[_,list]:program.lists)
         for (const auto &i:list.code) if (i.op==Op::Set || i.op==Op::Store) give(i.a);
+    for (const auto &store:program.stores) if (!store.to.index) give(store.to.name);
     auto steps=[&](const Key &key){for (const auto &step:key.steps) for (const auto &[id,_]:step.values) give(id);};
     for (const auto &key:program.keys) steps(key);
     for (const auto &[_,preset]:program.presets) steps(preset.action);
@@ -332,6 +333,7 @@ void Compiler::resolve_globals() {
     for (auto &t:program.transfers) {move(t.to.name);move(t.from.name);}
     for (auto *list:{&program.textureChecks,&program.indirectSources}) for (auto &a:*list) move(a.name);
     for (auto &clear:program.clears) move(clear.dest.name);
+    for (auto &store:program.stores) {move(store.to.name);move(store.from.name);}
     const auto steps=[&](Key &key) {for (auto &step:key.steps) for (auto &[id,_]:step.values) move(id);};
     for (auto &key:program.keys) steps(key);
     for (auto &[_,preset]:program.presets) steps(preset.action);

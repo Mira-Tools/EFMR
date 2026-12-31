@@ -29,8 +29,7 @@ void Data::dimensions() {
     if (!width) width=info.width;
     if (!height) height=info.height;
     mips=info.mips;
-    // open_image accepts only single-layer images.
-    if (!layers) layers=1;
+    if (!layers) layers=info.layers;
     if (format.empty()) format="dxgi"+std::to_string(info.dxgi);
 }
 static uint64_t file_bucket(const Bytes &bytes) {

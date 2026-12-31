@@ -32,12 +32,15 @@ struct CopyOptions {
     bool copy{},description{},reference{},unlessNull{};
     bool consume(SV word) {
         if (word=="ref" || word=="reference") reference=true;
-        else if (word=="copy") copy=true;
+        // Every source here has a single sample.
+        else if (word=="copy" || word=="resolve_msaa") copy=true;
         else if (word=="copy_desc" || word=="copy_description") description=true;
         else if (word=="unless_null") unlessNull=true;
         // XXMI drops the command's cached D3D view after binding. A VM
         // transfer only stores addresses and resolves a fresh view each time.
-        else if (word!="no_view_cache") return false;
+        // The shader decides between a typed and a raw view, nothing is
+        // stereoscopic, and only a target can set the viewport.
+        else if (word!="no_view_cache" && word!="raw" && word!="mono" && word!="set_viewport") return false;
         return true;
     }
 };
@@ -59,6 +62,14 @@ static CopyOptions copy_options(string &source) {
     }
     if (text.size()!=source.size()) source.assign(text);
     return flags;
+}
+
+// The words in front of an operand that no option claimed. Only the first
+// segment of a namespace may contain spaces.
+static SV unknown_option(SV source) {
+    const auto space=source.find_first_of(" \t");
+    if (space==SV::npos || source.find_first_of("\\[(")<space) return {};
+    return source.substr(0,space);
 }
 
 static bool implicit_copy(SV dst,SV src) {
@@ -257,10 +268,14 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                     program.textureChecks.push_back(a);
                     code.push_back({Op::CheckRange,Id(program.textureChecks.size()-1),0,phase});
                 } else code.push_back({Op::Check,a.name,a.index,phase});
-            } else if (key=="store") {
+            } else if (key=="store" || (key=="store_async" && !native)) {
                 auto p=split(value);
-                if (p.size()!=3) throw Fault{"store"};
-                code.push_back({Op::Store,resolve(p[0]),resolve(p[1]),expression(p[2])});
+                if (p.size()!=3 || !p[0].starts_with('$')) throw Fault{"store"};
+                const auto dst=address(p[0]),src=address(p[1]);
+                if (dst.index || src.index || src.offset) {
+                    program.stores.push_back({dst,src,expression(p[2])});
+                    code.push_back({Op::StoreElement,Id(program.stores.size()-1)});
+                } else code.push_back({Op::Store,dst.name,src.name,expression(p[2])});
             } else if (key=="clear") {
                 code.push_back(clear_command(std::move(value),section.name=="present"));
             } else if (key.starts_with("filter")) {
@@ -270,7 +285,12 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 code.push_back({Op::FilterAssign,resolve(key),resolve(value),u32(flags.copy)});
             } else if (key.starts_with("commandlist") || (key.starts_with("pool") && key.find('[')==string::npos)) {
                 if (!take(value,"ref ")) take(value,"reference ");
+                // A pool only takes a reference here, not copy_desc.
+                if (const auto option=unknown_option(value);!native && !option.empty())
+                    throw Fault{"unknown option "+string(option.substr(0,40))};
                 code.push_back({Op::Alias,resolve(key),resolve(value)});
+            } else if (key.starts_with("vb") && key.find("->elementoffset(")!=string::npos) {
+                bad("element offset");
             } else if (key.starts_with("vb") && key.find("->elementformat(")!=string::npos) {
                 if (key.starts_with("vb2->elementformat(blendindices") && value.ends_with("r16g16b16a16_uint"))
                     code.push_back({Op::Wide});
@@ -317,6 +337,11 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 if ((global || keep) && globalVariables.contains(key)) declaredVariables.insert(dst.name);
                 const auto op=dst.last?Op::FillPool:dst.index?Op::SetPool:Op::Set;
                 const bool initial=op==Op::Set && global && section.name=="constants" && !after;
+                // Null gives every element of a pool its declared default.
+                if (op==Op::FillPool && value=="null") {
+                    code.push_back({op,dst.name,none,1u});
+                    continue;
+                }
                 code.push_back({op,dst.name,expression(value),initial?1u:dst.index});
             } else if (key.starts_with("resource") || key.starts_with("pool") || key.starts_with("vb") ||
                        key=="ib" || key=="this" || key.starts_with("ps-") || key.starts_with("vs-") ||
@@ -332,6 +357,8 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                     value="ref "+value;
                 }
                 auto [copy,description,reference,unlessNull]=copy_options(value);
+                if (const auto option=unknown_option(value);!native && !option.empty())
+                    throw Fault{"unknown option "+string(option.substr(0,40))};
                 if (key.starts_with("ps-t[") && key.ends_with(']')) {
                     auto filter=trim(SV(key).substr(5,key.size()-6));
                     if (filter.starts_with("filter")) {

@@ -8,7 +8,8 @@ namespace ef {
 struct ImagePixels {
     VkFormat format{};
     VkComponentMapping components{};
-    u32 width{}, height{};
+    u32 width{}, height{}, layers=1;
+    bool cube{};
     Bytes bytes;
     std::vector<VkBufferImageCopy> levels;
 };
@@ -23,7 +24,11 @@ struct Texture {
     std::shared_ptr<const GlyphWidths> glyphs;
     VkFormat format{};
     VkComponentMapping components{};
-    u32 width{},height{},mips=1;
+    u32 width{},height{},mips=1,layers=1;
+    bool cube{};
+    // Array and cube views, made on first use.
+    struct Shaped {VkImageViewType type{};VkFormat format{};VkImageView view{};};
+    std::vector<Shaped> shaped;
     PFN_vkDestroyImage destroy{};
     PFN_vkCreateImageView createView{};
     PFN_vkDestroyImageView destroyView{};
@@ -43,7 +48,7 @@ struct Texture {
     void release_parked();
     ~Texture();
     bool compatible(bool uintImage=false,bool sintImage=false) const;
-    VkImageView sampled(uint16_t requested);
+    VkImageView sampled(uint16_t requested,VkImageViewType type=VK_IMAGE_VIEW_TYPE_2D);
     VkImageView storage();
 };
 VkFormat paired_format(VkFormat format);

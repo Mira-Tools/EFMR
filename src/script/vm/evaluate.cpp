@@ -91,7 +91,6 @@ float Machine::read(Id id) {
         }
         return input && (i==8?input->depth:bool(input->outputs&(1u<<i)))?0.f:-0.f;
     }
-    if (n.starts_with("dxgi_format_")) return float(format_code(SV(n).substr(12)));
     if (n=="time") return frame.time;
     if (n=="frame_time") return frame.frameTime;
     if (n=="fps") return frame.fps;

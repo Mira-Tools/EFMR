@@ -144,6 +144,12 @@ struct Compiler::Parser {
         bool exists=eat("@");
         const bool poolIndex=!exists && eat("#");
         string n=name();
+        if (constexpr SV format="dxgi_format_";n.starts_with(format) && !exists && !poolIndex) {
+            const auto code=format_code(SV(n).substr(format.size()));
+            // A misspelt format must not compare equal to an empty slot.
+            if (!code && n!="dxgi_format_unknown") throw Fault{"unknown format"};
+            return compiler.literal(code);
+        }
         if (n=="proportion" && !exists && !poolIndex && eat("(")) {
             const auto source=name();
             if (!compiler.native || !source.starts_with('$') || source.size()<2 || !eat(")"))

@@ -104,8 +104,9 @@ static bool make_set(VkCommandBuffer cmd,const CommandState &s,u32 index,std::sp
             } else {
                 auto texture=rt->kernels.image(source,change.material?textureLimit:0);
                 const auto *r=change.reg;
-                if (!texture || !r || !r->sampled2D || !texture->compatible(r->uintImage,r->sintImage)) return reject();
-                entry.image.imageView=texture->sampled(source.viewFormat);
+                if (!texture || !r || r->view_type()==VK_IMAGE_VIEW_TYPE_MAX_ENUM ||
+                    !texture->compatible(r->uintImage,r->sintImage)) return reject();
+                entry.image.imageView=texture->sampled(source.viewFormat,r->view_type());
                 if (!entry.image.imageView) return reject();
                 entry.image.imageLayout=VK_IMAGE_LAYOUT_GENERAL;
                 if (replay) replay->images.try_emplace(entry.image.imageView,texture);

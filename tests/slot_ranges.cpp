@@ -13,7 +13,53 @@ u32 value(const View &v) {
     return n;
 }
 
+// Pool elements as the target and the source of a store, and the default.
+static int stores() {
+    const std::filesystem::path root="pool-store-case/Mods";
+    std::filesystem::create_directories(root);
+    const float values[]{1,2,3,4};
+    std::ofstream(root/"values.buf",std::ios::binary).write(reinterpret_cast<const char *>(values),16);
+    std::ofstream(root/"pools.ini")<<R"(namespace=pools
+[ResourceValues]
+filename=values.buf
+stride=4
+[PoolNumbers]
+pool_size=3
+pool_variable_default_value=7
+[PoolBuffers]
+pool_size=2
+[Constants]
+global $i=1
+[Present]
+store=$PoolNumbers[$i+1], ResourceValues, 2
+store_async=$plain, ResourceValues, 3
+PoolBuffers[1]=ref ResourceValues
+store=$element, PoolBuffers[$i], 1
+store=$region, ResourceValues->Region(8,8), 1
+$first=$PoolNumbers[2]
+$unset=$PoolNumbers[0]
+$PoolNumbers[*]=null
+$reset=$PoolNumbers[2]
+$PoolNumbers[*]=5
+$filled=$PoolNumbers[0]
+[TextureOverrideOutside]
+hash=12121212
+match_index_count=3
+store=$PoolNumbers[0], ResourceValues, 4
+)";
+    Scripts vm;
+    vm.load(root);
+    vm.present({});
+    const auto value=[&](const char *name) {return vm.value(std::string("$\\pools\\")+name);};
+    CHECK(!vm.stats().invalid && !vm.stats().errors && !vm.stats().unprovided);
+    CHECK(value("first")==3 && value("plain")==4 && value("element")==2 && value("region")==4);
+    CHECK(value("unset")==7 && value("reset")==7 && value("filled")==5);
+    CHECK(vm.execute({0x12121212,3}).failed);
+    return 0;
+}
+
 int main() {
+    if (stores()) return 1;
     const std::filesystem::path dir="slot-ranges/Mods";
     std::filesystem::create_directories(dir);
     std::ofstream(dir/"range.ini")<<R"(namespace=range

@@ -30,6 +30,7 @@ struct OverlayPipeline {
     static constexpr uint32_t capacity=8,firstImage=132;
     VkPipeline handle{};
     std::array<int16_t,capacity> sources{};
+    std::array<VkImageViewType,capacity> types{};
     uint32_t count{};
 };
 // One fully recorded window draw. Its command buffer pins all sampled

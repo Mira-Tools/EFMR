@@ -70,6 +70,7 @@ add_library(efrules STATIC
   src/efmi/shape_key.cpp src/efmi/shape_key.h
   src/efmi/quantized_shape.cpp src/efmi/quantized_shape.h
   src/efmi/image_file.cpp src/efmi/image_file.h src/efmi/binary_file.h
+  src/efmi/formats.cpp src/efmi/formats.h
   src/efmi/texture_difference.cpp src/efmi/texture_difference.h
   src/efmi/resources.h
   src/efmi/rules.cpp src/efmi/rules.h src/efmi/crossib.h
@@ -470,6 +471,10 @@ add_executable(custom_state_tests tests/custom_state.cpp)
 target_compile_definitions(custom_state_tests PRIVATE VK_NO_PROTOTYPES)
 target_link_libraries(custom_state_tests PRIVATE efruntime)
 add_test(NAME custom_state COMMAND custom_state_tests)
+add_executable(image_file_tests tests/image_file.cpp tests/image_container.h)
+target_compile_definitions(image_file_tests PRIVATE VK_NO_PROTOTYPES)
+target_link_libraries(image_file_tests PRIVATE efruntime)
+add_test(NAME image_file COMMAND image_file_tests)
 add_executable(image_binding_tests tests/image_binding.cpp)
 target_compile_definitions(image_binding_tests PRIVATE VK_NO_PROTOTYPES)
 target_link_libraries(image_binding_tests PRIVATE efruntime user32)

@@ -35,7 +35,7 @@ enum class Op : unsigned char {
     Abort, ResetLimit, CheckRange, FillPool, CaptureOrOpaque, BindBackBuffer, IdentityQuery,
     DrawIndirect, RenderIndirect, DispatchIndirect, Palette, NativeTranslucent, FollowAnchor, Follow,
     BranchInstances, FilterAssign, FilterSlots, ExtractConstants,
-    CheckPixels, SetLiteral, ClearBinding, BindGeometry, Sound, Missing
+    CheckPixels, SetLiteral, ClearBinding, BindGeometry, Sound, Missing, StoreElement
 };
 struct Instruction {
     Op op;
@@ -45,6 +45,8 @@ struct Instruction {
 enum Invocation : Id { Inherit, PostOnly, Together };
 constexpr Id allElements=UINT32_MAX;
 struct Address { Id name{}, index{}, offset{}, length{}, last{}; };
+// store with a pool element or a region on either side.
+struct StoreCommand { Address to,from; Id at{}; };
 struct ClearCommand {
     Address dest;
     std::array<float,4> values{};
@@ -278,6 +280,7 @@ struct Program {
     std::vector<Address> textureChecks;
     std::vector<Address> indirectSources;
     std::vector<ClearCommand> clears;
+    std::vector<StoreCommand> stores;
     std::vector<Iteration> iterations;
     std::unordered_map<Id,SkeletonLayout> skeletons;
     std::unordered_map<Id,PropTrack> props;
