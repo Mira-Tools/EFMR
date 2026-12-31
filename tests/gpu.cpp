@@ -13,6 +13,7 @@
 #include "camera_fixture.h"
 #include "reload_fixture.h"
 #include "composed_fixture.h"
+#include "tiled_fixture.h"
 #include "iteration_fixture.h"
 #include "dispatch_fixture.h"
 #include "inline_fixture.h"
@@ -875,6 +876,7 @@ ${end} = OpLabel\n
         CHECK(reload_fixture::verify(k));
         CHECK(iteration_fixture::verify(k));
         CHECK(composed_fixture::verify(k));
+        CHECK(tiled_fixture::verify(k));
         CHECK(dispatch_fixture::verify(k));
         CHECK(dispatch_fixture::sparse_poses(k));
         CHECK(dispatch_fixture::vector_pairs(k));

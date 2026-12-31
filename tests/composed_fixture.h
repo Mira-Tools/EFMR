@@ -45,7 +45,10 @@ inline bool round_trip(ef::Kernels &kernels,ef::u32 width,ef::u32 height,ef::u32
     constexpr uint64_t budget=1ull<<30;
     uint64_t now=GetTickCount64();
     // Age the image, report a full card and let the move run.
-    auto pressure=[&] {
+    auto pressure=[&](const Texture &t) {
+        // The worker that looks for repeated blocks holds a lease meanwhile.
+        now+=3000;
+        for (int i=0;i<1000 && t.shareable && !t.settled;++i) {Sleep(1);kernels.advance_images(now+=100);}
         now+=60'000;
         kernels.advance_images(now);
         kernels.image_budget(budget,budget,budget);
@@ -68,10 +71,10 @@ inline bool round_trip(ef::Kernels &kernels,ef::u32 width,ef::u32 height,ef::u32
     const auto snapshot=image.record();
     auto held=kernels.image(snapshot);
     if (held.get()!=&t || !t.leased()) return false;
-    pressure();
+    pressure(t);
     if (!stay(t)) return false;
     held.reset();
-    pressure();
+    pressure(t);
     if (!settle(t)) return false;
     auto stats=kernels.take_stats();
     if (stats.parks!=1 || stats.restores || stats.parkedImages!=1 || stats.parkedBytes<uint64_t(width)*height*4) return false;
@@ -81,15 +84,15 @@ inline bool round_trip(ef::Kernels &kernels,ef::u32 width,ef::u32 height,ef::u32
     std::cout<<"Composed image "<<width<<'x'<<height<<" restore ms="<<stats.restoreNs/1e6<<'\n';
 
     // A use while the copy is running keeps the image where it is.
-    pressure();
+    pressure(t);
     kernels.advance_images(++now);
     if (!kernels.image(image) || !stay(t) || different(image)) return false;
     // A write goes to the restored pixels and leaves the snapshot alone.
-    pressure();
+    pressure(t);
     if (!settle(t) || !run(edit,image,false) || different(image)!=1 || different(snapshot)) return false;
     // Dropping the script data frees an image that is still parked.
-    pressure();
     const auto edited=image.data->texture;
+    pressure(*edited);
     return settle(*edited);
 }
 inline bool verify(ef::Kernels &kernels) {

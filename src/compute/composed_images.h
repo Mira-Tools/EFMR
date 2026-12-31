@@ -61,8 +61,8 @@ public:
         while (!cold.empty()) {
             auto t=cold.back().lock();
             cold.pop_back();
-            if (!t || !idle(*t,now,remaining?pressureMs:idleMs) || t->allocation>room) continue;
-            room-=t->allocation;
+            if (!t || !idle(*t,now,remaining?pressureMs:idleMs) || t->full>room) continue;
+            room-=t->full;
             remaining-=std::min(remaining,t->allocation);
             return t;
         }

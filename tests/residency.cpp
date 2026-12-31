@@ -1,6 +1,7 @@
 #include "compute/composed_images.h"
 #include "compute/file_textures.h"
 #include "compute/image_prewarm.h"
+#include "compute/tiled_images.h"
 #include "vulkan/draw/file_meshes.h"
 #include "vulkan/frame/memory_budget.h"
 #include "vulkan/api.h"
@@ -16,7 +17,7 @@ std::shared_ptr<Texture> image() {
     auto t=std::make_shared<Texture>();
     t->width=t->height=4096;t->mips=1;
     t->format=VK_FORMAT_R8G8B8A8_UNORM;
-    t->allocation=64*MiB;
+    t->allocation=t->full=64*MiB;
     return t;
 }
 
@@ -97,6 +98,71 @@ int composed_images() {
     images.budget(now,limit,limit,0,room);
     totals=images.totals();
     CHECK(!totals.images && !totals.parked && !images.next(now));
+    return 0;
+}
+
+int tiled_blocks() {
+    // Eight blocks of 128x128 texels: empty, a, b, a / c, c, d, empty.
+    constexpr u32 width=512,height=256;
+    Bytes pixels(size_t(width)*height*4);
+    auto fill=[&](u32 x,u32 y,u32 seed) {
+        for (u32 j=0;j<128;++j) for (u32 i=0;i<128;++i) {
+            const u32 value=seed+(seed>90?0:j*128+i);
+            std::memcpy(pixels.data()+((size_t(y)*128+j)*width+x*128+i)*4,&value,4);
+        }
+    };
+    fill(1,0,7);fill(2,0,8);fill(3,0,7);
+    fill(0,1,99);fill(1,1,99);fill(2,1,9);
+    VkBufferImageCopy level{};
+    level.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+    level.imageExtent={width,height,1};
+    const std::span levels(&level,1);
+    const auto plan=plan_blocks(VK_FORMAT_R8G8B8A8_UNORM,{128,128,1},levels,pixels);
+    CHECK(plan && plan->blocks==8 && plan->stored==4 && plan->bytes()==256u<<10);
+    CHECK(plan->binds.size()==5 && plan->copies.size()==3);
+    const auto &ab=plan->binds[0],&again=plan->binds[1],&c=plan->binds[2],&repeat=plan->binds[3],&d=plan->binds[4];
+    CHECK(ab.offset.x==128 && ab.extent.width==256 && !ab.memoryOffset && again.offset.x==384 && !again.memoryOffset);
+    CHECK(c.offset.y==128 && !c.offset.x && c.memoryOffset==2*BlockPlan::block && repeat.memoryOffset==c.memoryOffset);
+    CHECK(d.offset.x==256 && d.memoryOffset==3*BlockPlan::block && d.extent.width==128);
+    CHECK(plan->copies[0].imageExtent.width==256 && plan->copies[0].bufferOffset==512 && plan->copies[0].bufferRowLength==width);
+    CHECK(plan->copies[2].bufferOffset==(128ull*width+256)*4 && plan->copies[2].imageOffset.x==256);
+    // One differing texel keeps a block apart.
+    pixels[((127*width)+3*128+127)*4]^=1;
+    CHECK(plan_blocks(VK_FORMAT_R8G8B8A8_UNORM,{128,128,1},levels,pixels)->stored==5);
+    // Four texels share one element in block formats, 64 KiB cover 256x256.
+    Bytes blocks(size_t(512/4)*(256/4)*16,1);
+    level.imageExtent={512,256,1};
+    const auto compressed=plan_blocks(VK_FORMAT_BC7_UNORM_BLOCK,{256,256,1},levels,blocks);
+    CHECK(compressed && compressed->blocks==2 && compressed->stored==1 && compressed->binds[1].offset.x==256);
+    // Neither a partial block nor a truncated level can be planned.
+    level.imageExtent={500,256,1};
+    CHECK(!plan_blocks(VK_FORMAT_R8G8B8A8_UNORM,{128,128,1},levels,pixels));
+    level.imageExtent={width,height,1};
+    CHECK(!plan_blocks(VK_FORMAT_R8G8B8A8_UNORM,{128,128,1},levels,std::span(pixels).first(pixels.size()-4)));
+    CHECK(!plan_blocks(VK_FORMAT_R8G8B8A8_UNORM,{64,64,1},levels,pixels));
+
+    // A lease keeps the storage that was current when it was taken.
+    static std::vector<uintptr_t> destroyed;
+    destroyed.clear();
+    auto t=composed(0);
+    t->destroy=[](VkDevice,VkImage image,const VkAllocationCallbacks *){destroyed.push_back(uintptr_t(image));};
+    auto next=[&](uintptr_t id) {
+        auto storage=t->storage_handles();
+        storage.image=reinterpret_cast<VkImage>(id);
+        storage.tiled=1;
+        return storage;
+    };
+    auto first=Texture::lease(t);
+    t->adopt(next(2),16*MiB);
+    CHECK(t->allocation==16*MiB && t->tiled==1 && !t->leased() && destroyed.empty());
+    auto second=Texture::lease(t);
+    first.reset();
+    CHECK(destroyed==std::vector<uintptr_t>{1} && t->leased());
+    second.reset();
+    t->adopt(next(3),8*MiB);
+    CHECK((destroyed==std::vector<uintptr_t>{1,2}));
+    t.reset();
+    CHECK((destroyed==std::vector<uintptr_t>{1,2,3}));
     return 0;
 }
 
@@ -569,6 +635,7 @@ int main() {
     CHECK(!pressure_images());
     CHECK(!prewarm_images());
     CHECK(!idle_images());
+    CHECK(!tiled_blocks());
     CHECK(!composed_images());
     CHECK(!reload_images());
     CHECK(!reload_meshes());

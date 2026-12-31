@@ -33,7 +33,8 @@ bool Kernels::Impl::create_image(Texture &t,bool writable) {
         t.memory={};
     }
     if (!t.memory || BindImageMemory(d,t.image,t.memory,0)!=VK_SUCCESS) return false;
-    t.allocation=requirements.size;
+    t.allocation=t.full=requirements.size;
+    t.settled=false;
     VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vi.image=t.image;vi.viewType=VK_IMAGE_VIEW_TYPE_2D;vi.format=t.format;vi.components=t.components;
     vi.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,t.mips,0,1};
@@ -51,8 +52,13 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
         if (!t.resident() && !restore(t)) return {};
         t.lastSampleMs=frameMs;
     }
-    if (data->texture && (!write || (data->texture.use_count()==1 &&
-        data->texture->format==VK_FORMAT_R8G8B8A8_UNORM))) return Texture::lease(data->texture);
+    if (data->texture && !write) return Texture::lease(data->texture);
+    if (data->texture && data->texture.use_count()==1 && !data->texture->tiled &&
+        data->texture->format==VK_FORMAT_R8G8B8A8_UNORM) {
+        data->texture->changedMs=frameMs;
+        data->texture->settled=false;
+        return Texture::lease(data->texture);
+    }
     // Only an unmodified file can have a reduced copy. A file without
     // enough of its own levels shares the full-size upload instead.
     if (write || data->file.empty() || data->gamePixels) limit=0;
@@ -62,7 +68,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     // file. Other views can continue sampling the unmodified source.
     if (!old && !data->file.empty() && !data->gamePixels) {
         old=files.get(*data,limit);
-        if (old && !write) return old;
+        if (old && !write) return Texture::lease(old);
     }
     ImagePixels pixels;
     const bool fromFile=!old && !data->file.empty();
@@ -75,7 +81,7 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     if (fromFile && !fromGame && !write) {
         if (decoded) probe=std::move(decoded->probe);
         else probe.open(data->file);
-        if (auto resident=files.alias(*data,probe,limit)) return resident;
+        if (auto resident=files.alias(*data,probe,limit)) return Texture::lease(resident);
     }
     if (fromGame && !data->gamePixels(&pixels)) return {};
     bool transparent=false;
@@ -187,6 +193,11 @@ std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,
     if (!finish(stats.imageWaitNs)) return {};
     ++stats.images;
     if (transparent) ++stats.transparentClears;
+    if (tiles && t->allocation>=ComposedImages::minimum) {
+        tiles->postpone(frameMs);
+        t->changedMs=frameMs;
+        if (t->allocation>=TiledImages::minimum && t->layers==1 && !t->cube) tiles->add(t);
+    }
     if (fromFile && !write && !fromGame) {
         files.add(*data,t,probe.version,limit,probe.stamp,probe.workerNs+elapsed(started)-warmWait);
         if (!limit && probe.version && std::max(decodeNs,probe.workerNs)>=10'000'000 &&

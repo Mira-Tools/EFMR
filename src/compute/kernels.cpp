@@ -29,6 +29,10 @@ bool ComputeQueue::reserve(VkPhysicalDevice gpu,VkDeviceCreateInfo &ci,
         priorities.push_back(.5f);
         index=it->queueCount++;
         family=i;
+        if ((props[i].queueFlags&VK_QUEUE_SPARSE_BINDING_BIT) && it->queueCount<props[i].queueCount) {
+            priorities.push_back(.25f);
+            background=it->queueCount++;
+        }
         timestampBits=props[i].timestampValidBits;
         it->pQueuePriorities=priorities.data();
         ci.queueCreateInfoCount=u32(infos.size());
@@ -74,6 +78,7 @@ Kernels::Impl::~Impl() {
     if (!d) return;
     cancel_prewarm();
     stop_parking();
+    if (tiles) tiles->stop();
     if (sampler) DestroySampler(d,sampler,nullptr);
     blank={};blankUint={};blankSint={};discard={};
     if (pool) DestroyCommandPool(d,pool,nullptr);
@@ -126,6 +131,7 @@ void Kernels::advance_images(uint64_t ms) {
     if (!context) return;
     context->frameMs=ms;
     context->files.frame(ms);
+    if (context->tiles) context->files.bytes-=context->tiles->advance(ms);
     context->advance_parking();
 }
 void Kernels::image_budget(uint64_t usage,uint64_t budget,uint64_t capacity) {
@@ -164,6 +170,13 @@ ComputeStats Kernels::take_stats() {
     result.restores=std::exchange(composed.restores,0ull);
     result.restoreNs=std::exchange(composed.restoreNs,0ull);
     result.longestRestoreNs=std::exchange(composed.longestRestoreNs,0ull);
+    if (auto &tiles=context->tiles) {
+        const auto totals=tiles->totals();
+        result.tiledImages=totals.images;
+        result.tiledSaved=totals.saved;
+        result.tileMoves=std::exchange(tiles->moved,0ull);
+        result.tileNs=std::exchange(tiles->workerNs,0ull);
+    }
     result.precompiled=context->precompiled.exchange(0);
     result.moduleHits=context->modules.take_hits();
     result.reloadHits=context->reloadHits.exchange(0);
@@ -193,6 +206,7 @@ void Kernels::start(VkDevice device,const VkPhysicalDeviceMemoryProperties &memo
     p->modules.open(cacheRoot);
     p->imageHints.open(cacheRoot);
     p->pipelineCache=cache;
+    p->tiles=TiledImages::start(device,memory,queue,get);
     context=std::move(p);
 }
 bool Kernels::execute(const std::filesystem::path &path,Compute &cs) {

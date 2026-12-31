@@ -200,6 +200,13 @@ class FrameReportTests(unittest.TestCase):
         self.assertEqual((summary["max_composed_mib"], summary["max_parked_mib"], summary["max_shared_usage_mib"]), (448, 320, 768))
         self.assertEqual((summary["parks"], summary["restores"], summary["restore_ms"]), (6, 3, 10.5))
         self.assertEqual(summary["max_restore_max_ms"], 4.5)
+        self.assertNotIn("max_tiled_images", summary)
+        tiled = [window(extra=f"memory MiB usage=700 budget=1000 fileImages=280 tiledImages={n} tiledSaved={mib} tileMoves={moves} tileWorkerMs=40\n")
+                 for n, mib, moves in ((9, 250.5, 9), (7, 180, 0))]
+        session, = parse(HEADER + "".join(tiled))
+        summary = report.summarize(session.windows)
+        self.assertEqual((summary["max_tiled_images"], summary["max_tiled_saved_mib"]), (9, 250.5))
+        self.assertEqual((summary["tile_moves"], summary["tile_worker_ms"]), (9, 80))
         absent, = parse(HEADER + window(extra="memory MiB usage=0 budget=0 fileImages=64\n"))
         self.assertNotIn("max_usage_mib", report.summarize(absent.windows))
 

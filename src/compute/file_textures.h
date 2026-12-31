@@ -69,6 +69,7 @@ class FileTextures {
         if (entry.stamp) remove(contents,Content{entry.version.size,*entry.stamp,color,limit});
         if (entry.resident.use_count()!=1) return false;
         bytes-=entry.resident->texture->allocation;
+        entry.resident->texture->cached=false;
         return true;
     }
     bool insert(Data &d,u32 limit,Entry entry);
@@ -133,6 +134,7 @@ public:
     void add(Data &d,const std::shared_ptr<Texture> &t,FileVersion version={},u32 limit=0,
              std::optional<Stamp> stamp={},uint64_t uploadNs=0) {
         if (!insert(d,limit,{std::make_shared<Resident>(t,now,uploadNs),generation,version,stamp})) return;
+        t->cached=true;
         bytes+=t->allocation;
         peak=std::max(peak,bytes);
     }
@@ -142,6 +144,7 @@ public:
         sources.clear();
         contents.clear();
         transparent.clear();
+        for (auto &item:files) item.second.resident->texture->cached=false;
         files.clear();
         bytes=remaining=nextTrim=0;
     }

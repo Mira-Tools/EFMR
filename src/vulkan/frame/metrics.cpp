@@ -349,7 +349,9 @@ void log_frame() {
            <<" composed="<<compute.composedBytes/MiB<<" composedImages="<<compute.composedImages
            <<" parked="<<compute.parkedBytes/MiB<<" parkedImages="<<compute.parkedImages
            <<" parks="<<compute.parks<<" restores="<<compute.restores
-           <<" restoreMs="<<compute.restoreNs/1e6<<" longestRestoreMs="<<compute.longestRestoreNs/1e6<<'\n';
+           <<" restoreMs="<<compute.restoreNs/1e6<<" longestRestoreMs="<<compute.longestRestoreNs/1e6
+           <<" tiledImages="<<compute.tiledImages<<" tiledSaved="<<compute.tiledSaved/MiB
+           <<" tileMoves="<<compute.tileMoves<<" tileWorkerMs="<<compute.tileNs/1e6<<'\n';
     const auto perFrame=1.0/std::max(1u,frames);
     if (compute.compiled || compute.shared || compute.precompiled || compute.reloadHits || compute.decoded ||
         compute.transparentClears || compute.warmImages || rt->metrics.graphicsSetup.ns) {

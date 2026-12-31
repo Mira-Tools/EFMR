@@ -157,6 +157,7 @@ bool Kernels::Impl::restore(Texture &t) {
     // A failed submission marks the queue lost. Keep the saved pixels then.
     if (!finish(stats.imageWaitNs)) return false;
     t.release_parked();
+    t.changedMs=frameMs;
     const auto ns=elapsed(start);
     ++composed.restores;
     composed.restoreNs+=ns;

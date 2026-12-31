@@ -4,6 +4,7 @@
 #include "dispatch_cache.h"
 #include "image_prewarm.h"
 #include "module_cache.h"
+#include "tiled_images.h"
 #include "efmi/small_kernels.h"
 #include "shader/shader.h"
 #include "vulkan/resources/images.h"
@@ -88,6 +89,7 @@ struct Kernels::Impl {
         VkFence fence{};
     } parking;
     ComposedImages composed;
+    std::shared_ptr<TiledImages> tiles;
     struct StaticInput {
         VkBuffer buffer{};
         VkDeviceMemory memory{};

@@ -22,6 +22,37 @@
 #include "draw/hdr_twin.h"
 
 namespace ef::vk {
+namespace {
+// Ask for sparse images on top of what the game enables. The structure that
+// holds its features can be anywhere in the chain, so edit it in place for
+// the length of the call.
+class SparseFeatures {
+    VkPhysicalDeviceFeatures *shared{};
+    VkPhysicalDeviceFeatures own{},before{};
+public:
+    bool active{};
+    SparseFeatures(VkPhysicalDevice gpu,const VkPhysicalDeviceProperties &p,VkDeviceCreateInfo &request) {
+        VkPhysicalDeviceFeatures supported{};
+        if (api.GetPhysicalDeviceFeatures) api.GetPhysicalDeviceFeatures(gpu,&supported);
+        if (!supported.sparseBinding || !supported.sparseResidencyImage2D || !supported.sparseResidencyAliased ||
+            !p.sparseProperties.residencyNonResidentStrict || !p.sparseProperties.residencyStandard2DBlockShape) return;
+        for (auto ext=static_cast<const VkBaseInStructure *>(request.pNext);ext;ext=ext->pNext)
+            if (ext->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2)
+                shared=&const_cast<VkPhysicalDeviceFeatures2 *>(reinterpret_cast<const VkPhysicalDeviceFeatures2 *>(ext))->features;
+        if (shared) before=*shared;
+        else {
+            if (request.pEnabledFeatures) own=*request.pEnabledFeatures;
+            request.pEnabledFeatures=&own;
+        }
+        auto &enabled=shared?*shared:own;
+        enabled.sparseBinding=enabled.sparseResidencyImage2D=enabled.sparseResidencyAliased=VK_TRUE;
+        active=true;
+    }
+    SparseFeatures(const SparseFeatures &)=delete;
+    void restore() {if (shared) *std::exchange(shared,nullptr)=before;}
+    ~SparseFeatures() {restore();}
+};
+}
 VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInfo *info,
         const VkAllocationCallbacks *allocator, VkDevice *device) {
     VkPhysicalDeviceProperties p;
@@ -38,7 +69,16 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
     ef::ComputeQueue queue;
     bool reserved=queue.reserve(gpu,request,api.GetPhysicalDeviceQueueFamilyProperties,
                                 setup && setup->needs_graphics(features && features->geometryShader));
+    std::optional<SparseFeatures> sparse;
+    if (reserved && queue.background!=UINT32_MAX) sparse.emplace(gpu,p,request);
     auto result=api.CreateDevice(gpu,&request,allocator,device);
+    queue.sparse=sparse && sparse->active;
+    if (sparse) sparse->restore();
+    if (result!=VK_SUCCESS && queue.sparse) {
+        queue.sparse=false;
+        request.pEnabledFeatures=info->pEnabledFeatures;
+        result=api.CreateDevice(gpu,&request,allocator,device);
+    }
     if (result!=VK_SUCCESS && reserved) {
         queue.family=UINT32_MAX;
         result=api.CreateDevice(gpu,info,allocator,device);
@@ -157,6 +197,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
             <<" unrecognised="<<stats.uidConflicts<<'\n';
         rt->log<<"scripts="<<stats.files<<" instructions="<<stats.actions<<" selectors="<<stats.selectors
                <<" callbacks="<<stats.callbacks<<" compute_family="<<queue.family
+               <<" sparseImages="<<queue.sparse
                <<" privatePasses="<<stats.privatePasses<<" privateGraphics="<<bool(rt->privateQueue)
                <<" projectionPasses="<<stats.projectionPasses<<" geometryShader="<<rt->geometryShader
                <<" nativeEntries="<<stats.nativeEntries<<" fallbackPacks="<<stats.fallbackPacks

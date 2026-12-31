@@ -259,6 +259,7 @@ add_library(efruntime STATIC
   src/compute/file_textures.cpp src/compute/file_textures.h
   src/compute/composed_images.cpp src/compute/composed_images.h
   src/compute/image_prewarm.cpp src/compute/image_prewarm.h
+  src/compute/tiled_images.cpp src/compute/tiled_images.h
   src/compute/dispatch.cpp
   src/compute/dispatch_cache.h src/compute/dispatch_packing.h
   src/compute/parameter_reads.cpp src/compute/parameter_reads.h

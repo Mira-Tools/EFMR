@@ -13,6 +13,26 @@ struct ImagePixels {
     Bytes bytes;
     std::vector<VkBufferImageCopy> levels;
 };
+// Everything that has to be released with one allocation of an image.
+struct ImageStorage {
+    VkDevice device{};
+    VkImage image{};
+    VkImageView view{},alternate{},base{};
+    VkDeviceMemory memory{};
+    PFN_vkDestroyImage destroyImage{};
+    PFN_vkDestroyImageView destroyView{};
+    PFN_vkFreeMemory freeMemory{};
+    // Leading levels with their blocks bound one by one (tiled_images.h).
+    u32 tiled{};
+    VkExtent2D extent{};
+    std::vector<VkImageView> shaped{};
+    void destroy();
+};
+// Takes storage that no command uses any more, from any thread.
+struct ImageBin {
+    virtual ~ImageBin()=default;
+    virtual void discard(ImageStorage &&storage)=0;
+};
 struct Texture {
     VkDevice device{};
     VkImage image{};
@@ -21,6 +41,11 @@ struct Texture {
     VkImageView base{};
     VkDeviceMemory memory{};
     uint64_t allocation{},lastSampleMs{};
+    // Bytes of an ordinary allocation, also while the blocks are shared.
+    uint64_t full{},changedMs{};
+    u32 tiled{};
+    bool shareable{},settled{},cached{};
+    std::weak_ptr<ImageBin> bin;
     std::shared_ptr<const GlyphWidths> glyphs;
     VkFormat format{};
     VkComponentMapping components{};
@@ -40,10 +65,22 @@ struct Texture {
     struct Parked {VkBuffer buffer{};VkDeviceMemory memory{};uint64_t bytes{};} parked;
     PFN_vkDestroyBuffer destroyBuffer{};
     bool composed{};
-    std::weak_ptr<void> leases;
+    struct Lease {
+        std::shared_ptr<Texture> texture;
+        // Storage that this lease recorded and the texture has since replaced.
+        std::vector<ImageStorage> retired;
+        explicit Lease(std::shared_ptr<Texture> t):texture(std::move(t)) {}
+        ~Lease() {for (auto &old:retired) texture->dispose(std::move(old));}
+    };
+    std::weak_ptr<Lease> leases;
     static std::shared_ptr<Texture> lease(const std::shared_ptr<Texture> &t);
     bool leased() const {return !leases.expired();}
     bool resident() const {return image!=VK_NULL_HANDLE;}
+    ImageStorage storage_handles() const;
+    // Continue with the same pixels in other storage. A running command
+    // keeps the previous storage through its lease.
+    void adopt(ImageStorage &&next,uint64_t bytes);
+    void dispose(ImageStorage &&old) const;
     void release_image();
     void release_parked();
     ~Texture();

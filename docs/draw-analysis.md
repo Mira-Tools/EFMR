@@ -311,6 +311,10 @@ A composed image counts as idle after 3 minutes without use once the game uses m
 
 `parks=` and `restores=` count the moves in the interval. `restoreMs=` is the render thread's time spent on returning images and `longestRestoreMs=` the longest single one. `sharedUsage=` is the system memory the driver holds for the process. It includes parked images and anything Windows itself moved off a full graphics card. If it rises while `parked=` does not, during slow frames with ordinary script times, the card is out of memory.
 
+Large images of both kinds repeat many of their 64 KiB blocks, above all the empty parts of a layer or an outfit sheet. A worker moves an image of 8 MiB or more to a [sparse image](https://docs.vulkan.org/spec/latest/chapters/sparsemem.html) once it has not changed for 2 seconds. Equal blocks then share memory and blocks of zeros take none. Extent, format, levels and every texel stay the same, and so does the result of sampling. An image stays as it is when this frees less than a quarter of it. A later script write first copies the image back into ordinary memory. The startup line reports `sparseImages=1` when the device supports this.
+
+`tiledImages=` and `tiledSaved=` give the images stored this way and the memory they no longer take. `fileImages=` and `composed=` already count the smaller size. `tileMoves=` counts the images moved in the interval and `tileWorkerMs=` the worker's time for them, which includes images that stayed as they were. The worker has its own queue, and the render thread only exchanges the handles.
+
 ## Compute program caching
 
 The runtime compiles identical expanded compute sources once per device. Up to three low-priority workers prepare independent programs. The first draw waits only for its own program. Reload and device shutdown join the workers before retiring handles. Programs also use the runtime-owned Vulkan pipeline cache.

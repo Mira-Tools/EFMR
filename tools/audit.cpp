@@ -42,9 +42,10 @@ struct Probe {
             unsigned family=0;
             while (family<n && !(props[family].queueFlags&VK_QUEUE_COMPUTE_BIT)) ++family;
             if (family==n) continue;
-            float priority=1;
+            const float priority[]={1,.25f};
+            const bool second=props[family].queueCount>1;
             VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
-            queue.queueCount=1;queue.queueFamilyIndex=family;queue.pQueuePriorities=&priority;
+            queue.queueCount=second?2:1;queue.queueFamilyIndex=family;queue.pQueuePriorities=priority;
             VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
             di.queueCreateInfoCount=1;di.pQueueCreateInfos=&queue;
             VkPhysicalDeviceFeatures features{};
@@ -54,6 +55,9 @@ struct Probe {
             VkPhysicalDeviceMemoryProperties memory{};
             vkGetPhysicalDeviceMemoryProperties(gpu,&memory);
             ef::ComputeQueue selected{family,0};
+            if (second) selected.background=1;
+            selected.sparse=second && features.sparseResidencyImage2D && features.sparseResidencyAliased &&
+                p.sparseProperties.residencyNonResidentStrict && (props[family].queueFlags&VK_QUEUE_SPARSE_BINDING_BIT);
             selected.timestampBits=props[family].timestampValidBits;
             selected.timestampPeriod=p.limits.timestampPeriod;
             if (!cacheRoot.empty()) {

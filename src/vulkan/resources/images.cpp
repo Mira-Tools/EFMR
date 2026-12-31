@@ -85,12 +85,38 @@ Texture::~Texture() {
     release_image();
     release_parked();
 }
-void Texture::release_image() {
+void ImageStorage::destroy() {
     for (auto *item:{&base,&alternate,&view}) if (*item) destroyView(device,std::exchange(*item,{}),nullptr);
-    for (const auto &item:shaped) destroyView(device,item.view,nullptr);
+    for (auto view:shaped) destroyView(device,view,nullptr);
     shaped.clear();
-    if (image) destroy(device,std::exchange(image,{}),nullptr);
+    if (image) destroyImage(device,std::exchange(image,{}),nullptr);
     if (memory) freeMemory(device,std::exchange(memory,{}),nullptr);
+}
+ImageStorage Texture::storage_handles() const {
+    ImageStorage result{device,image,view,alternate,base,memory,destroy,destroyView,freeMemory,tiled,{width,height}};
+    for (const auto &item:shaped) result.shaped.push_back(item.view);
+    return result;
+}
+void Texture::dispose(ImageStorage &&old) const {
+    if (const auto worker=bin.lock()) worker->discard(std::move(old));
+    else old.destroy();
+}
+void Texture::release_image() {
+    auto old=storage_handles();
+    image={};view={};alternate={};base={};memory={};
+    shaped.clear();
+    tiled=0;
+    if (old.image || old.memory) dispose(std::move(old));
+}
+void Texture::adopt(ImageStorage &&next,uint64_t bytes) {
+    if (const auto owner=leases.lock()) owner->retired.push_back(storage_handles());
+    else dispose(storage_handles());
+    leases.reset();
+    image=next.image;view=next.view;alternate=next.alternate;base=next.base;memory=next.memory;
+    shaped.clear();
+    tiled=next.tiled;
+    allocation=bytes;
+    next={};
 }
 void Texture::release_parked() {
     if (parked.buffer) destroyBuffer(device,parked.buffer,nullptr);
@@ -98,12 +124,12 @@ void Texture::release_parked() {
     parked={};
 }
 std::shared_ptr<Texture> Texture::lease(const std::shared_ptr<Texture> &t) {
-    if (!t || !t->composed) return t;
+    if (!t || !(t->composed || t->shareable)) return t;
     auto owner=t->leases.lock();
     if (!owner) {
         // The lease owns the texture too. A script can drop its data while
         // the commands that sample it are still running.
-        owner=std::make_shared<std::shared_ptr<Texture>>(t);
+        owner=std::make_shared<Lease>(t);
         t->leases=owner;
     }
     return {std::move(owner),t.get()};

@@ -10,6 +10,10 @@ struct ComputeQueue {
     std::vector<u32> families;
     u32 timestampBits{};
     float timestampPeriod{};
+    // A second queue of the same family for work that must not delay a
+    // dispatch. The caller sets sparse once the device was created with it.
+    u32 background=UINT32_MAX;
+    bool sparse{};
     bool reserve(VkPhysicalDevice gpu, VkDeviceCreateInfo &create, PFN_vkGetPhysicalDeviceQueueFamilyProperties properties,
                  bool preferGraphics=false);
 };
@@ -33,6 +37,7 @@ struct ComputeStats {
     // Resident and parked totals are current, the counters cover the interval.
     uint64_t composedBytes{},composedImages{},parkedBytes{},parkedImages{};
     uint64_t parks{},restores{},restoreNs{},longestRestoreNs{};
+    uint64_t tiledImages{},tiledSaved{},tileMoves{},tileNs{};
     double sampledGpuNs{};
     uint64_t warmImages{},warmWaitNs{},transparentClears{},localSingles{},localSingleBytes{},localCapacity{};
 };
