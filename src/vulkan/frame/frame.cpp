@@ -8,6 +8,7 @@
 #include "game/camera.h"
 #include "game/dance.h"
 #include "game/squad_fx.h"
+#include "game/model_nodes.h"
 #include "game/controllers.h"
 #include "key_input.h"
 #include <algorithm>
@@ -58,6 +59,7 @@ static void present_scripts() {
         camera::on_frame();
         squad::on_frame();
         dance::on_frame(rt->log);
+        nodes::on_frame();
     }
     const auto now=std::chrono::steady_clock::now();
     ef::Frame f;
@@ -117,6 +119,7 @@ static void present_scripts() {
         Timing::Measure timer{rt->metrics.presentScriptCost};
         rt->scripts.present(f);
         uid::script_hud(rt->scripts,hidden);
+        nodes::publish(rt->scripts,hidden);
     }
     if (!f.actions.empty()) finish_control();
     static std::vector<menu::Rect> widgets;

@@ -257,6 +257,7 @@ struct Machine {
     void dispatch_shader(const List &list,const Instruction &i);
     void present_frame(const Frame &f);
     void update_animations();
+    void update_engine();
     void inherit_animations(const Machine &previous);
     void specialize_comparisons();
     // Most operands are plain numbers and variables. Read those in place.

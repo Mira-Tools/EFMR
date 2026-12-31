@@ -123,6 +123,7 @@ string Compiler::check_native(const fs::path &base,const std::vector<fs::path> &
             if (candidate.stats.features.followScale && !features.followScale) return "missing follow-scale capability";
             if (candidate.stats.features.animation && !features.animation) return "missing animation capability";
             if (candidate.stats.features.animationDrivers && !features.animationDrivers) return "missing animation-drivers capability";
+            if (candidate.stats.features.engineNodes && !features.engineNodes) return "missing engine-nodes capability";
             if (candidate.stats.invalid) return "unsupported commands in "+utf(path.filename());
         } catch (const Fault &e) { return utf(path.filename())+": "+e.what; }
     }

@@ -89,6 +89,7 @@ fs::path Scripts::image_hint(uint64_t key) const {
     return fs::hash_value(path)==key && path.extension()==L".png"?path:fs::path{};
 }
 void Scripts::present(const Frame &frame) { impl->present_frame(frame); }
+const EngineState &Scripts::engine() const {return impl->program.engine;}
 const std::vector<OverlayItem> &Scripts::overlay() const {return impl->menu;}
 bool Scripts::gamepad_menu() const {return impl->menuFocus.pointer==menu::Pointer::Gamepad;}
 const std::vector<ShaderRule> &Scripts::shader_rules() const {return impl->program.patches;}

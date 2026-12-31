@@ -4,6 +4,7 @@
 #include "efmi/core_kernels.h"
 #include "symbols.h"
 #include "animation_driver.h"
+#include "engine.h"
 #include "rig/identity.h"
 #include "menu/controller.h"
 #include "palette.h"
@@ -232,6 +233,13 @@ struct NativeMenu {
     bool inputActive{},inputCharacter{};
 };
 
+// Expressions of a [NativeNode...] section. Zero for an omitted setting.
+struct NodeInputs {
+    std::array<Id,3> offset{};
+    std::array<Id,4> rotation{};
+    Id active{};
+};
+
 // Compiled command lists, lookups and the symbols they reference. The
 // compiler's per-file scope and parser are released before the first draw.
 struct Program {
@@ -314,6 +322,8 @@ struct Program {
             for (const auto &point:curve.points) visit(point.weight);
         }
     }
+    EngineState engine;
+    std::vector<NodeInputs> nodeInputs;
     std::unordered_map<Id,PaletteBindings> palettes;
     std::vector<Id> menuCommands;
     std::vector<MaterialRule> materials;

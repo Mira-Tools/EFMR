@@ -81,7 +81,7 @@ add_library(efrules STATIC
   src/script/program.h src/script/symbols.h src/script/functions.h
   src/script/material_fields.h
   src/script/scripts.cpp src/script/scripts.h src/script/animation.cpp
-  src/script/animation_driver.cpp src/script/animation_driver.h
+  src/script/animation_driver.cpp src/script/animation_driver.h src/script/engine.h
   src/motion/vmd.cpp src/motion/vmd.h
   src/motion/skeleton.cpp src/motion/skeleton.h src/motion/retarget.cpp src/motion/retarget.h
   src/motion/stage.h src/motion/music.cpp src/motion/music.h
@@ -107,7 +107,7 @@ add_library(efrules STATIC
   src/script/compiler/weighted.cpp
   src/script/compiler/shape.cpp
   src/script/compiler/proportions.cpp
-  src/script/compiler/follow.cpp
+  src/script/compiler/follow.cpp src/script/compiler/engine_sections.cpp
   src/script/compiler/menu.cpp
   src/script/compiler/menu_palette.cpp
   src/script/compiler/menu_actions.cpp
@@ -158,7 +158,7 @@ add_library(efrules STATIC
   src/script/vm/quantized_shape.cpp
   src/script/vm/proportions.cpp
   src/script/vm/frame_streams.cpp src/script/vm/frame_streams.h
-  src/script/vm/follow.cpp
+  src/script/vm/follow.cpp src/script/vm/engine.cpp
   src/script/redirect.h src/script/vm/redirect.cpp
   src/script/vm/menu.cpp
   src/script/vm/menu_palette.cpp
@@ -193,6 +193,8 @@ add_library(efruntime STATIC
   src/game/close_view.h src/game/close_view_runtime.cpp src/game/close_view_runtime.h
   src/game/squad_fx.cpp src/game/squad_fx.h
   src/game/world_tick.cpp
+  src/game/engine_link.cpp src/game/engine_link.h src/game/model_events.cpp src/game/model_events.h
+  src/game/model_nodes.cpp src/game/model_nodes.h src/game/node_pose.h
   src/game/crash_upload.cpp src/game/crash_upload.h
 
   src/shader/cutout.cpp
@@ -386,7 +388,7 @@ foreach(lib IN ITEMS efrules efruntime efvulkan efmr_loader)
 endforeach()
 
 enable_testing()
-foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera motion_vmd motion_skeleton motion_retarget motion_library motion_music dance_settings squad_slots world_tick hdr_math key_latch unprovided)
+foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes motion_vmd motion_skeleton motion_retarget motion_library motion_music dance_settings squad_slots world_tick hdr_math key_latch unprovided)
   add_executable(${test}_tests tests/${test}.cpp)
   target_link_libraries(${test}_tests PRIVATE efrules)
   add_test(NAME ${test} COMMAND ${test}_tests)
@@ -394,6 +396,10 @@ endforeach()
 add_executable(uid_unity_tests tests/uid_unity.cpp)
 target_link_libraries(uid_unity_tests PRIVATE efruntime)
 add_test(NAME uid_unity COMMAND uid_unity_tests)
+# Compiles the module itself, to run it against fake objects.
+add_executable(model_nodes_tests tests/model_nodes.cpp tests/fake_engine.h)
+target_link_libraries(model_nodes_tests PRIVATE efruntime user32)
+add_test(NAME model_nodes COMMAND model_nodes_tests)
 add_executable(hook_probe_tests tests/hook_probe.cpp)
 target_link_libraries(hook_probe_tests PRIVATE efruntime user32)
 add_test(NAME hook_probe COMMAND hook_probe_tests)

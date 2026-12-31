@@ -3,6 +3,7 @@
 #include "efmi/shader_rule.h"
 #include "efmi/crossib.h"
 #include "options.h"
+#include "engine.h"
 #include <bitset>
 
 namespace ef {
@@ -130,6 +131,7 @@ struct MaterialFeatures {
     bool sparseShape{},bindCorrection{},poseDependencies{},posePass{},menuPalette{},translucentDraws{},proportionControls{};
     bool identityComponents{},menuState{},wideIdentity{},quantizedShape{},identityQuery{},identityConfirmed{},weightedBones{};
     bool followScale{},animation{},animationDrivers{};
+    bool engineNodes{};
 };
 struct Statistics {
     size_t files{}, sections{}, actions{}, overrides{}, selectors{}, callbacks{}, shaders{}, keys{}, invalid{};
@@ -252,6 +254,9 @@ public:
     bool stop_animation(u32 index);
     bool pause_animation(u32 index,bool paused);
     bool speed_animation(u32 index,float speed);
+    // Rules and current values for live objects of the game (engine.h).
+    // Frame thread only.
+    const EngineState &engine() const;
     const std::vector<OverlayItem> &overlay() const;
     bool gamepad_menu() const;
     const std::vector<ShaderRule> &shader_rules() const;

@@ -7,6 +7,7 @@
 #include "game/camera.h"
 #include "game/dance.h"
 #include "game/squad_fx.h"
+#include "game/model_nodes.h"
 #include "game/crash_upload.h"
 #include "hdr_output.h"
 #include "vulkan/draw/hdr_twin.h"
@@ -71,6 +72,7 @@ void reload_scripts(bool pressed,bool requested) {
     squad::configure(rt->base,rt->scripts,rt->log);
     dance::configure(rt->base,rt->scripts,rt->log);
     configure_binds();
+    nodes::configure(rt->scripts,rt->log);
     crash_upload::configure(rt->scripts.options().blockLogUpload,rt->log);
     if (stats.uidLegacy || stats.uidConflicts) rt->log<<"UID scripts verified="<<stats.uidLegacy
         <<" unrecognised="<<stats.uidConflicts<<'\n';

@@ -1,6 +1,7 @@
 #include "lod_lock.h"
 #include "actor_lod.h"
 #include "il2cpp.h"
+#include "model_events.h"
 #include <MinHook.h>
 #include <windows.h>
 #include <algorithm>
@@ -61,7 +62,7 @@ struct Lock {
     } m;
     // Originals, each stored before its hook is enabled.
     Void0 modelLoaded{},partRecover{},weaponLoaded{},npcSetup{},registerBias{};
-    Void0 uiAwake{},helperInit{},helperResume{};
+    Void0 helperResume{};
     SetVisible uiVisible{};
     SceneLoaded sceneLoaded{};
     Sync setMesh{};
@@ -331,10 +332,9 @@ void display_groups(Lock &s,Object self) {
         }
     } catch (...) {++s.failures;}
 }
-void ui_awake(Object self,const void *method) {
+void ui_awake(Object self) {
     auto &s=lod();
     s.probes.uiAwake.hit();
-    s.uiAwake(self,method);
     display_groups(s,self);
 }
 void ui_visible(Object self,bool visible,const void *method) {
@@ -365,10 +365,9 @@ void helper_group(Lock &s,Object self) {
         if (pin_group(s,group)) ++s.actorGroups;
     } catch (...) {++s.failures;}
 }
-void helper_init(Object self,const void *method) {
+void helper_init(Object self) {
     auto &s=lod();
     s.probes.helperInit.hit();
-    s.helperInit(self,method);
     helper_group(s,self);
 }
 void helper_resume(Object self,const void *method) {
@@ -640,6 +639,14 @@ unsigned install(Lock &s,HMODULE game) {
         created.push_back({target,next,&probe});
         if (const auto with=sharers(s.api,method,game);!with.empty()) share(probe,with);
     };
+    // Entries that other modules follow too.
+    unsigned enabled=0;
+    auto follow=[&](Object method,models::Event event,models::Listener listener,Probe &probe) {
+        if (!models::attach(entry(method,game),event,models::After,models::Lod,listener)) return;
+        ++enabled;
+        probe.hooked.store(true,std::memory_order_release);
+        if (const auto with=sharers(s.api,method,game);!with.empty()) share(probe,with);
+    };
     auto &m=s.m;
     auto &p=s.probes;
     hook(m.modelSet,&model_set,s.modelSet,p.modelSet);
@@ -667,7 +674,7 @@ unsigned install(Lock &s,HMODULE game) {
         s.classType=reinterpret_cast<decltype(s.classType)>(GetProcAddress(game,"il2cpp_class_get_type"));
         s.typeObject=reinterpret_cast<decltype(s.typeObject)>(GetProcAddress(game,"il2cpp_type_get_object"));
         if (s.classType && s.typeObject && m.children && m.length && m.valueAt) {
-            hook(m.uiAwake,&ui_awake,s.uiAwake,p.uiAwake);
+            follow(m.uiAwake,models::UiAwake,&ui_awake,p.uiAwake);
             hook(m.uiVisible,&ui_visible,s.uiVisible,p.uiVisible);
         }
         s.helperGroup=reinterpret_cast<ObjectGetter>(entry(m.helperGroup,game));
@@ -675,7 +682,7 @@ unsigned install(Lock &s,HMODULE game) {
         s.artTag=reinterpret_cast<GetInt>(entry(m.artTag,game));
         s.name=reinterpret_cast<ObjectGetter>(entry(m.name,game));
         if (s.helperGroup && s.gameObject && (s.artTag || s.name)) {
-            hook(m.helperInit,&helper_init,s.helperInit,p.helperInit);
+            follow(m.helperInit,models::HelperInit,&helper_init,p.helperInit);
             hook(m.helperResume,&helper_resume,s.helperResume,p.helperResume);
             hook(m.helperLock,&helper_lock,s.helperLock,p.helperLock);
         }
@@ -697,7 +704,6 @@ unsigned install(Lock &s,HMODULE game) {
     }
     // The per-frame entry that applies switches comes last.
     hook(m.check,&check_setting,s.check,p.check);
-    unsigned enabled=0;
     for (const auto &c:created) {
         if (MH_EnableHook(c.target)!=MH_OK) continue;
         ++enabled;

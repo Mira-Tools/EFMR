@@ -1,0 +1,46 @@
+#include "machine.h"
+#include <cmath>
+
+namespace ef::script {
+// Runs once all commands, keys, menus and curves of the frame settled the
+// variables. A value that cannot be used switches its rule off, which hands
+// the object back to the game.
+void Machine::update_engine() {
+    auto &state=program.engine;
+    auto guarded=[&](auto evaluate) {
+        try {return evaluate();} catch (const Fault &e) {record_fault(e.what);}
+        return false;
+    };
+    bool changed=false;
+    for (size_t i=0;i<state.nodes.size();++i) {
+        const auto &in=program.nodeInputs[i];
+        EngineNodeValue next;
+        const bool usable=guarded([&] {
+            if (in.active && eval(in.active)==0) return false;
+            float length=0,norm=1;
+            if (in.offset[0]) for (size_t k=0;k<3;++k) {
+                next.offset[k]=eval(in.offset[k]);
+                length+=next.offset[k]*next.offset[k];
+            }
+            if (in.rotation[0]) {
+                norm=0;
+                for (size_t k=0;k<4;++k) {
+                    next.rotation[k]=eval(in.rotation[k]);
+                    norm+=next.rotation[k]*next.rotation[k];
+                }
+            }
+            if (!std::isfinite(length) || !std::isfinite(norm) || norm<1e-6f) return false;
+            length=std::sqrt(length);
+            if (const auto limit=state.nodes[i].limit();length>limit) for (auto &v:next.offset) v*=limit/length;
+            norm=std::sqrt(norm);
+            for (auto &v:next.rotation) v/=norm;
+            return next.active=true;
+        });
+        if (!usable) next={};
+        if (next==state.nodeValues[i]) continue;
+        state.nodeValues[i]=next;
+        changed=true;
+    }
+    if (changed) ++state.nodeRevision;
+}
+} // namespace ef::script

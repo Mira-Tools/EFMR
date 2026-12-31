@@ -244,6 +244,10 @@ void Compiler::load_file(const File &f) {
             if (mod || modsFolder.empty()) load_animation(f,s);
             continue;
         }
+        if (native && s.name.starts_with("nativenode")) {
+            if (mod || modsFolder.empty()) load_engine_node(f,s);
+            continue;
+        }
         if (s.name.starts_with("resource")) { load_resource(s,f.dir); continue; }
         if (s.name.starts_with("pool")) { load_pool(s); continue; }
         if (s.name.starts_with("filter")) {load_filter(program,s,resolve(s.name));continue;}

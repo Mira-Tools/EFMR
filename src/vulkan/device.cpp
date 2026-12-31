@@ -7,6 +7,7 @@
 #include "game/camera.h"
 #include "game/dance.h"
 #include "game/squad_fx.h"
+#include "game/model_nodes.h"
 #include "game/crash_upload.h"
 #include "game/controllers.h"
 #include "frame/hdr_output.h"
@@ -133,6 +134,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         squad::configure(rt->base,rt->scripts,rt->log);
         dance::configure(rt->base,rt->scripts,rt->log);
         configure_binds();
+        nodes::configure(rt->scripts,rt->log);
         crash_upload::configure(rt->scripts.options().blockLogUpload,rt->log);
         if (stats.uidLegacy || stats.uidConflicts) rt->log<<"UID scripts verified="<<stats.uidLegacy
             <<" unrecognised="<<stats.uidConflicts<<'\n';
