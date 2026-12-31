@@ -68,7 +68,7 @@ Clients should ignore unknown fields, which future versions may add.
 
 ### Animation tracks
 
-When the scripts provide [animation tracks](animation.md), `list` includes an `animations` array. Each entry has an `index`, a relative `source` path, a display `name`, a `group` (empty for an independent track), `active`, `paused` and `speed`. Duration and frequency tracks additionally publish `driven`, `stopped` and `finished`. A stopped or finished driver reports `paused` for older clients, and `play` restarts it from zero. Send the entry's index with the generation from the same reply. After switching groups, read the list again to see which tracks are active. An old generation returns `stale`, hidden Mods return `mods_hidden` and an inactive track cannot be paused.
+When the scripts provide [animation tracks](animation.md), `list` includes an `animations` array. Each entry has an `index`, a relative `source` path, a display `name`, a `group` (empty for an independent track), `active`, `paused` and `speed`. From 1.1.0.367, a track that a `[NativeAnimation…]` section declares has the `section` name in lower case. Duration and frequency tracks additionally publish `driven`, `stopped` and `finished`. A stopped or finished driver reports `paused` for older clients, and `play` restarts it from zero. Send the entry's index with the generation from the same reply. After switching groups, read the list again to see which tracks are active. An old generation returns `stale`, hidden Mods return `mods_hidden` and an inactive track cannot be paused.
 
 ### motion
 
@@ -148,6 +148,8 @@ Each binding has `event`, `chords` and `enabled`. The events are `toggle`, `open
 `active` reports the menu input state at its last update, including focus and viewport checks. `enabled` applies the binding's active, character or open condition and the global hide switch. A press can still require a fresh edge, menu focus or a hit on a particular control. A closed or inactive menu can reserve a key for the entire generation.
 
 Each shortcut gives its `id`, selected `key` (`"off"` when unbound) and `disabledBy`. The original framework ids are `framework:hud_key`, `framework:mods_key` and `framework:outline_key`. From 1.1.0.260, `framework:reload`, `framework:capture` and `framework:skip` report the [selected keyboard shortcuts](visibility.md#keyboard-shortcuts). The top-level boolean `hunting` reports whether capture is enabled, even for temporary captures. Both hunting rows remain present while disabled. Skip also requires a specific draw filter.
+
+From 1.1.0.367, ids `bind:0`, `bind:1` and so on are the [user shortcuts](#user-shortcuts) in the order of their file. `key` is then a chord such as `ctrl 1`, and the row also has the `source`, `section` and `action` of the line and `found`, which is `false` while the loaded scripts have no such target. A user shortcut works when `found` is `true` and `disabledBy` is `null`.
 
 Camera ids use `camera:` followed by the action name from `efmr-camera.ini`. A non-null `disabledBy` means configuration cleared that binding after a conflict. For example, these rows show a script, a menu and a framework shortcut taking priority.
 
@@ -264,6 +266,31 @@ The menu does not need to be open, the control does not need to be on the curren
 {"protocol":1,"id":"b1","ok":true}
 ```
 
+## User shortcuts
+
+From version 1.1.0.367, players can give their own keys to the animations, buttons and sliders of any loaded Mod without changing the Mod. The runtime reads the optional `efmr-binds.ini` beside the runtime DLL at startup and on F10. Without the file nothing is sampled.
+
+```ini
+[binds]
+ctrl 1 = Mods\Role\Coat\main.efvk, NativeAnimationWave, toggle
+f6 = Mods\Role\Coat\menu.efpart, NativeMenuMain, button 3
+shift f6 = Mods\Role\Coat\menu.efpart, NativeMenuMain, button 3 secondary
+ctrl right = Mods\Role\Coat\menu.efpart, NativeMenuMain, slider 5 +0.05
+ctrl left = Mods\Role\Coat\menu.efpart, NativeMenuMain, slider 5 -0.05
+```
+
+Each line is `keys = source file, section, action`.
+
+* The keys are any of `ctrl`, `shift` and `alt` and then one key, separated by spaces. The key names are those of the [keyboard shortcuts](visibility.md#keyboard-shortcuts), without F10. Modifiers that the line does not name must be up, and the named ones have to be down before the key. Each combination can appear once.
+* The source file is the path relative to the runtime folder, as in the `source` of an animation in [`list`](#list) or the `file` of a menu in [`hotkeys`](#hotkeys). For a joined entry both the entry and the part work. Case and the kind of slash do not matter, and the path may contain commas.
+* The section is the `[NativeAnimation…]` or `[NativeMenu…]` section of that file.
+* For an animation the action is `play`, `stop` or `toggle`. `toggle` stops a running track that has a duration or frequency and pauses any other running track; the next press plays it again. `stop` works only on tracks with a duration or frequency.
+* For a menu the action is `button <id>`, optionally with `secondary`, or `slider <id> <step>` with a step such as `+0.05` or `-0.1`. The ids are those of the controls in `list`. A slider key moves the value by one step within the slider's range. Held, it repeats after 0.4 seconds, 20 times a second.
+
+The actions are those of the pipe and follow the same rules: the menu need not be open, but it must be active and the control enabled, and hidden Mods do not change. Use UTF-8, at most 65536 bytes and 128 shortcuts. If any line is wrong the runtime logs its number and keeps the previous shortcuts. A target that is not loaded, such as a disabled Mod, only leaves its own line without effect.
+
+User shortcuts come last. A line loses its keys when the same press already works the reload key, a script key, an enabled menu, `hud_key`, `mods_key`, `outline_key`, the capture keys while capture is on, or a key of the free camera. Script keys and menus count with their exact chords: a script that listens for `1` alone also answers to Ctrl+1, one that listens for `no_modifiers 1` does not. The game keeps receiving the keys as well.
+
 ## Generations
 
 `generation` changes whenever another script set takes over, after a reload or when the game recreates its device. Indices of keys and menus are valid only within the generation that `list` reported. A `key`, `button` or `slider` request with any other generation returns `stale`. List again before retrying.
@@ -335,6 +362,8 @@ Reload settled request=<ids> ok=0 reason=<reason> generation=<n>
 ```
 
 `<ids>` joins the identifiers of the `reload` requests that this reload answers with commas. It is empty after F10 alone. A tool that only reads `efmr.log` can wait for the line that contains its own identifier.
+
+Each load writes one line for each [user shortcut](#user-shortcuts), for example `User shortcut ready key=ctrl 1 action=toggle section=nativeanimationwave source=mods\role\coat\main.efvk`. `conflict` in place of `ready` ends with `with=` and the winner: `script key <index>`, `menu <index>` or the id of a runtime shortcut. `target not found` means that the loaded scripts do not have the section or the control. With the `controls` log category on, each use writes `User shortcut key=ctrl 1 stop result=<ok or error>`.
 
 The log also records `Control reload request=<id>` when a reload request arrives, and `Control <command> request=<id> result=<ok or error>` for `mods`, `key`, `button` and `slider`.
 

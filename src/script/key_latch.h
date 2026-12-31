@@ -95,6 +95,10 @@ public:
     void consume(KeyFrame &frame);
 };
 
+// Whether a binding also answers when the last key of press goes down while
+// exactly the keys before it are held. Both are chords as in a [Key] section.
+bool answers(std::string_view binding,std::string_view press);
+
 // Button bits of a DirectInput controller with its hat as d-pad bits.
 uint32_t pad_buttons(uint32_t buttons,uint32_t pov);
 

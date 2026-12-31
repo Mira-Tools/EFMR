@@ -169,12 +169,19 @@ struct ControlAction {
     float value{};
     Outcome outcome=Pending;
 };
+// Who has a key: a script key or, with binding, a native menu.
+struct KeyClaim {
+    u32 index{};
+    std::optional<u32> binding;
+};
 struct Animation {
     std::string scope,source,name,group;
     bool active=true,paused=false;
     float speed=1;
     double seconds{},frame{};
     bool driven{},stopped{},finished{};
+    // The declaring section in lower case, empty for a script's own clock.
+    std::string section;
 };
 struct Frame {
     float time{}, cursorX{}, cursorY{};
@@ -223,6 +230,16 @@ public:
     void set_dispatch(Dispatch run);
     const NativeOptions &options() const;
     bool uses_single_key(std::string_view name) const;
+    // The first script key or enabled menu that this press also works, such
+    // as "ctrl 1" with no other modifier held.
+    std::optional<KeyClaim> chord_owner(std::string_view chord) const;
+    // Index of the native menu or animation of a section, by the entry or
+    // the part that declares it, both in lower case. The menu must have the
+    // control, as a slider or as a button.
+    std::optional<u32> menu_at(std::string_view source,std::string_view section,u32 control,bool slider) const;
+    std::optional<u32> animation_at(std::string_view source,std::string_view section) const;
+    struct SliderState {float value,low,high;};
+    std::optional<SliderState> slider(u32 menu,u32 control);
     // Present only for the single verified legacy UI script.
     std::optional<bool> legacy_hud_hidden() const;
     std::vector<std::filesystem::path> compute_files() const;

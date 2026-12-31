@@ -48,7 +48,9 @@ void Compiler::load_animation(const File &file,const Section &section) {
     };
     if (section.name.starts_with("nativecurve")) return load_curve(program,section,sourceLine,variable);
     Animation row{file.ns,file.path};
+    row.section=section.name;
     Program::AnimationClock clock;
+    clock.source={sourceFile,section.header};
     AnimationDriver driver;
     std::unordered_set<string> keys;
     for (const auto &line:section.lines) {

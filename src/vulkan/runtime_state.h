@@ -49,6 +49,7 @@ struct Runtime {
     ef::FrameworkKeys shortcuts;
     ef::Activity activity;
     ControlState control;
+    control::Binds binds;
     UiProbe uiProbe;
     Hunting hunting;
     ef::Kernels kernels;

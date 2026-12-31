@@ -30,6 +30,10 @@ void start_control(const char *version) {
     else rt->log<<"Control pipe EFMR.Control."<<GetCurrentProcessId()<<std::endl;
 }
 
+void configure_binds() {
+    rt->binds.configure(rt->base,rt->scripts,camera::published_settings(),rt->hunting.enabled(),rt->log);
+}
+
 bool take_control() {
     auto &c=rt->control;
     bool reload=false;
@@ -48,7 +52,11 @@ bool take_control() {
             break;
         case control::Command::Diagnostics: {
             bool ok=false;
-            try {ok=configure_diagnostics(request.diagnostics);} catch (...) {}
+            try {
+                ok=configure_diagnostics(request.diagnostics);
+                // The capture keys come and go with the capture.
+                if (!rt->binds.empty()) configure_binds();
+            } catch (...) {}
             reply(*exchange,ok?control::done_reply(request.id):control::error_reply(request.id,Error::Failed));
             break;
         }
@@ -74,7 +82,7 @@ bool take_control() {
                 control::Hotkeys snapshot;
                 rt->scripts.hotkeys(snapshot,{uid::hud_shortcut_enabled(),rt->mods.enabled(),squad::shortcut_enabled(),
                                               camera::published_settings(),rt->hunting.enabled(),
-                                              rt->shortcuts.capture.code!=0,rt->shortcuts.skip.code!=0});
+                                              rt->shortcuts.capture.code!=0,rt->shortcuts.skip.code!=0,&rt->binds});
                 snapshot.outline=squad::outline_shown();
                 reply(*exchange,control::hotkeys_reply(request.id,c.generation,rt->mods.hidden(),snapshot));
             } catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
@@ -132,7 +140,8 @@ bool take_control() {
 std::span<ControlAction> control_actions(bool hidden) {
     auto &c=rt->control;
     c.applied.clear();
-    if (c.actions.empty()) return {};
+    const auto own=rt->binds.actions();
+    if (c.actions.empty() && own.empty()) return {};
     // A reload or the mods shortcut since admission also rejects them.
     std::erase_if(c.actions,[&](const auto &exchange) {
         const auto &request=exchange->request;
@@ -143,11 +152,14 @@ std::span<ControlAction> control_actions(bool hidden) {
         return true;
     });
     for (const auto &exchange:c.actions) c.applied.push_back(control::action(exchange->request));
+    c.applied.insert(c.applied.end(),own.begin(),own.end());
     return c.applied;
 }
 
 void finish_control() {
     auto &c=rt->control;
+    rt->binds.finish(std::span(c.applied).subspan(std::min(c.actions.size(),c.applied.size())),
+                     rt->diagnostics.controls?&rt->log:nullptr);
     size_t kept=0;
     for (size_t i=0;i<c.actions.size();++i) {
         const auto outcome=i<c.applied.size()?c.applied[i].outcome:ControlAction::Pending;

@@ -56,6 +56,9 @@ struct NativeOptions {
     float squadRain=-1,squadWet=-1,squadWetGlobal=-1,squadSnow=-1;
     bool valid=true;
 };
+// Whether the runtime's own shortcuts take a key name. Only the reload key can
+// be F10, and only the capture keys accept Ctrl in front.
+bool shortcut_key(std::string_view name,bool reload=false,bool hunting=false);
 NativeOptions read_options(const std::filesystem::path &base,const NativeOptions &previous);
 // Changes one option in efmr-options.ini and keeps every other byte: comments,
 // order, spacing and line endings. False leaves the file as it was, also when

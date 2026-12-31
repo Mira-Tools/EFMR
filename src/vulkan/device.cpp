@@ -132,6 +132,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         camera::configure(rt->base,rt->scripts,rt->log);
         squad::configure(rt->base,rt->scripts,rt->log);
         dance::configure(rt->base,rt->scripts,rt->log);
+        configure_binds();
         crash_upload::configure(rt->scripts.options().blockLogUpload,rt->log);
         if (stats.uidLegacy || stats.uidConflicts) rt->log<<"UID scripts verified="<<stats.uidLegacy
             <<" unrecognised="<<stats.uidConflicts<<'\n';

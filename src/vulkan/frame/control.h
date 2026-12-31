@@ -1,4 +1,5 @@
 #pragma once
+#include "control/binds.h"
 #include "control/pipe.h"
 #include <span>
 
@@ -18,7 +19,10 @@ struct ControlState {
 void start_control(const char *version);
 // Takes new requests. Returns true if one asks for a reload.
 bool take_control();
-// Actions for this frame's scripts, empty unless some are waiting.
+// The user's own shortcuts, from the file and against every key in use.
+void configure_binds();
+// Actions for this frame's scripts, from the pipe and then from the user's
+// shortcuts. Empty unless some are waiting.
 std::span<ControlAction> control_actions(bool hidden);
 // Replies to the actions that ran. Others wait for a later frame.
 void finish_control();

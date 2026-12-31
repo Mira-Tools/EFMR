@@ -296,6 +296,7 @@ struct Program {
         bool original{}; // Unmodified time/frame_number of an existing script.
         Id driver{}; // One-based for tracks with an explicit playback duration.
         std::optional<float> previous;
+        SectionSource source;
     };
     std::vector<Animation> animations;
     std::vector<AnimationClock> animationClocks;

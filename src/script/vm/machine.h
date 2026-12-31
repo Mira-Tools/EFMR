@@ -32,10 +32,20 @@ struct Machine {
     void release_key(Key &key);
     void press_key(Key &key,bool back);
     void update_keys();
-    // A menu binding has both a menu index and a binding index. A script
-    // key has just its index in program.keys.
-    struct KeyClaim {u32 index; std::optional<u32> binding;};
     std::optional<KeyClaim> single_key_owner(std::string_view key) const;
+    // The first script key, then the first menu binding, that matches.
+    template<class F> std::optional<KeyClaim> first_claim(F matches) const {
+        // Script keys do not respond while menus have sole control.
+        if (!options.menuOnly) for (u32 i=0;i<program.keys.size();++i) {
+            const auto &action=program.keys[i];
+            if (matches(action.forward) || matches(action.back)) return KeyClaim{i,{}};
+        }
+        if (options.menu) for (u32 i=0;i<program.menus.size();++i) {
+            const auto &bindings=program.menus[i].controller.bindings();
+            for (u32 j=0;j<bindings.size();++j) if (matches(bindings[j])) return KeyClaim{i,j};
+        }
+        return {};
+    }
     void update_presets();
     u32 frameNo=1,serial{},nextResource{};
     bool aborted{};

@@ -13,6 +13,7 @@ namespace ef::camera {struct Settings;}
 namespace ef::menu {struct Binding;}
 namespace ef::dance {struct Listed;struct Status;}
 namespace ef::control {
+class Binds;
 constexpr unsigned Protocol=1;
 constexpr size_t MaxRequest=1024;
 constexpr size_t MaxReply=size_t(1)<<20;
@@ -110,6 +111,7 @@ struct RuntimeKeys {
     bool hud,mods,outline;
     const camera::Settings &camera;
     bool hunting{},capture{},skip{};
+    const Binds *binds{};
 };
 struct Hotkey {
     std::string_view scope,section,type;
@@ -131,6 +133,9 @@ struct Shortcut {
     std::string_view key;
     std::optional<uint32_t> index,binding; // script index, or menu index and binding
     std::string_view row; // a higher-priority runtime shortcut
+    // Only for a shortcut of the user's own, which has an action.
+    std::string_view source,section,action;
+    bool found{};
 };
 struct Hotkeys {
     bool menuOnly{},menu{},outline{},hunting{};

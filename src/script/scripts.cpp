@@ -1,5 +1,6 @@
 #include "vm/machine.h"
 #include "setup.h"
+#include "key_latch.h"
 #include "compiler/compiler.h"
 #include <algorithm>
 #include <set>
@@ -43,8 +44,13 @@ std::optional<bool> Scripts::legacy_hud_hidden() const {
 bool Scripts::uses_single_key(std::string_view key) const {
     return impl->single_key_owner(key).has_value();
 }
-std::optional<script::Machine::KeyClaim> script::Machine::single_key_owner(std::string_view key) const {
-    auto matches=[&](const auto &binding) {
+std::optional<KeyClaim> Scripts::chord_owner(std::string_view chord) const {
+    return impl->first_claim([&](const auto &binding) {
+        return std::any_of(binding.chords.begin(),binding.chords.end(),[&](const auto &c) {return answers(c,chord);});
+    });
+}
+std::optional<KeyClaim> script::Machine::single_key_owner(std::string_view key) const {
+    return first_claim([&](const auto &binding) {
         for (std::string_view chord:binding.chords) {
             bool found=false,other=false;
             while (!chord.empty()) {
@@ -59,17 +65,7 @@ std::optional<script::Machine::KeyClaim> script::Machine::single_key_owner(std::
             if (found && !other) return true;
         }
         return false;
-    };
-    // Script keys do not respond while menus have sole control.
-    if (!options.menuOnly) for (u32 i=0;i<program.keys.size();++i) {
-        const auto &action=program.keys[i];
-        if (matches(action.forward) || matches(action.back)) return KeyClaim{i,{}};
-    }
-    if (options.menu) for (u32 i=0;i<program.menus.size();++i) {
-        const auto &bindings=program.menus[i].controller.bindings();
-        for (u32 j=0;j<bindings.size();++j) if (matches(bindings[j])) return KeyClaim{i,j};
-    }
-    return {};
+    });
 }
 bool Scripts::reads_game_texture(u32 width,u32 height) const {
     return impl->program.computeExtents.contains((uint64_t(width)<<32)|height);

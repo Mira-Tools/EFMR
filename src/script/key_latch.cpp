@@ -140,6 +140,24 @@ void KeyLatches::consume(KeyFrame &frame) {
     }
 }
 
+bool answers(std::string_view binding,std::string_view press) {
+    std::vector<int> held;
+    each_token(press,[&](std::string_view name) {
+        held.push_back(input_code(name));
+        return true;
+    });
+    bool used=false;
+    const bool met=each_token(binding,[&](std::string_view name) {
+        if (name=="no_modifiers") return std::none_of(held.begin(),held.end(),is_modifier);
+        const bool inverse=name.starts_with("no_");
+        if (inverse) name.remove_prefix(3);
+        const int code=input_code(name);
+        used|=!inverse && code && code==held.back();
+        return (std::find(held.begin(),held.end(),code)!=held.end())!=inverse;
+    });
+    return met && used;
+}
+
 bool presses_pad(std::string_view chord) {
     return !each_token(chord,[](std::string_view name) {
         return !pad_family(input_code(name));

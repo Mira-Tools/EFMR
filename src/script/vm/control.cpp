@@ -1,8 +1,10 @@
 #include "machine.h"
+#include "control/binds.h"
 #include "control/protocol.h"
 #include "game/camera_settings.h"
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <variant>
 
 namespace ef {
@@ -11,6 +13,12 @@ constexpr std::array<std::string_view,5> types{"activate","hold","toggle","cycle
 
 bool listed(const menu::Control &c) {
     return c.slider || (!c.pad && (c.primary!=menu::none || c.secondary!=menu::none));
+}
+
+// The values that a slider can produce.
+std::pair<float,float> ends(const menu::Slider &s) {
+    const float a=s.origin+s.inset*s.length,b=s.origin+(1-s.inset)*s.length;
+    return {std::min(a,b),std::max(a,b)};
 }
 
 // Mandatory JSON fields give a lower bound even before escaping and
@@ -45,6 +53,57 @@ std::string_view relative_name(std::string_view name) {
     }
     return name;
 }
+
+// The entry, or the part of a joined entry, that a section stands in.
+std::string_view declared_in(const script::Program &p,script::SectionSource site) {
+    const auto &source=p.sources.at(site.file);
+    std::string_view path=source.path;
+    for (const auto &[line,part]:source.parts) {
+        if (line>site.line) break;
+        path=part;
+    }
+    return path;
+}
+bool stands_in(const script::Program &p,script::SectionSource site,std::string_view source) {
+    return script::lower(p.sources.at(site.file).path)==source || script::lower(std::string(declared_in(p,site)))==source;
+}
+}
+
+std::optional<u32> Scripts::menu_at(std::string_view source,std::string_view section,u32 control,bool slider) const {
+    const auto &p=impl->program;
+    for (u32 i=0;i<p.menus.size();++i) {
+        const auto &panel=p.menus[i];
+        if (panel.section!=section || !stands_in(p,panel.source,source)) continue;
+        const auto &controls=panel.controller.definition().controls;
+        if (std::any_of(controls.begin(),controls.end(),[&](const menu::Control &c) {
+            return c.id==control && listed(c) && c.slider.has_value()==slider;
+        })) return i;
+    }
+    return {};
+}
+
+std::optional<u32> Scripts::animation_at(std::string_view source,std::string_view section) const {
+    const auto &p=impl->program;
+    for (u32 i=0;i<p.animations.size();++i)
+        if (p.animations[i].section==section && stands_in(p,p.animationClocks[i].source,source)) return i;
+    return {};
+}
+
+std::optional<Scripts::SliderState> Scripts::slider(u32 menu,u32 control) {
+    auto &vm=*impl;
+    if (menu>=vm.program.menus.size()) return {};
+    const auto &panel=vm.program.menus[menu];
+    for (const auto &c:panel.controller.definition().controls) {
+        if (c.id!=control || !c.slider) continue;
+        const auto [low,high]=ends(*c.slider);
+        vm.budget=500000;
+        try {
+            const float value=vm.read(panel.variables.at(c.slider->field));
+            if (std::isfinite(value)) return SliderState{value,low,high};
+        } catch (const script::Fault &) {}
+        break;
+    }
+    return {};
 }
 
 std::span<const std::string_view> Scripts::loaded_files() const {
@@ -76,12 +135,7 @@ void Scripts::hotkeys(control::Hotkeys &out,const control::RuntimeKeys &runtime)
     out.hunting=runtime.hunting;
     std::unordered_map<std::string_view,u32> files;
     auto file=[&](script::SectionSource site) -> std::optional<u32> {
-        const auto &source=p.sources.at(site.file);
-        std::string_view path=source.path;
-        for (const auto &[line,part]:source.parts) {
-            if (line>site.line) break;
-            path=part;
-        }
+        const auto path=declared_in(p,site);
         if (relative_name(path).empty()) return {};
         auto [it,added]=files.try_emplace(path,u32(out.files.size()));
         if (added) out.files.push_back(path);
@@ -128,9 +182,23 @@ void Scripts::hotkeys(control::Hotkeys &out,const control::RuntimeKeys &runtime)
     bindings.emplace_back("pad_move",pad::sticks[size_t(c.pad.move)]);
     bindings.emplace_back("pad_turn",pad::sticks[size_t(c.pad.turn)]);
     for (unsigned i=0;i<pad::Count;++i) bindings.emplace_back(pad::fields[i],pad::names[c.pad.buttons[i]]);
-    if (!c.present) return;
-    for (unsigned i=0;i<camera::KeyCount;++i)
+    if (c.present) for (unsigned i=0;i<camera::KeyCount;++i)
         shortcut("camera:"+std::string(camera::actionNames[i]),c.names[i],!c.keys[i]);
+    if (!runtime.binds) return;
+    for (const auto &b:runtime.binds->list()) {
+        auto &s=out.shortcuts.emplace_back();
+        s.id="bind:"+std::to_string(&b-runtime.binds->list().data());
+        s.key=b.chord;
+        if (b.claim) {
+            s.index=b.claim->index;
+            s.binding=b.claim->binding;
+        }
+        s.row=b.row;
+        s.source=b.source;
+        s.section=b.section;
+        s.action=b.action;
+        s.found=b.target.has_value();
+    }
 }
 
 void Scripts::describe(control::Snapshot &out) {
@@ -236,9 +304,7 @@ void Scripts::describe(control::Snapshot &out) {
                 const auto field=panel.variables.at(s.field);
                 control.variable=p.symbols[field].name;
                 control.value=value(field);
-                const float a=s.origin+s.inset*s.length,b=s.origin+(1-s.inset)*s.length;
-                control.min=std::min(a,b);
-                control.max=std::max(a,b);
+                std::tie(control.min,control.max)=ends(s);
             } else {
                 control.primary=action(c.primary);
                 control.secondary=action(c.secondary);

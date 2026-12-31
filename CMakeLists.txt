@@ -97,6 +97,7 @@ add_library(efrules STATIC
   src/script/syntax.h src/script/text_lines.h src/script/setup.h
   src/control/protocol.cpp src/control/protocol.h
   src/control/pipe.cpp src/control/pipe.h
+  src/control/binds.cpp src/control/binds.h
 
   src/script/compiler/compile_commands.cpp
   src/script/compiler/constant_extract.cpp
@@ -578,6 +579,9 @@ add_test(NAME menu_palette COMMAND menu_palette_tests)
 add_executable(control_tests tests/control.cpp)
 target_link_libraries(control_tests PRIVATE efrules)
 add_test(NAME control COMMAND control_tests)
+add_executable(binds_tests tests/binds.cpp)
+target_link_libraries(binds_tests PRIVATE efrules)
+add_test(NAME binds COMMAND binds_tests)
 set_tests_properties(control PROPERTIES TIMEOUT 30)
 add_executable(native_options_tests tests/native_options.cpp)
 target_link_libraries(native_options_tests PRIVATE efrules)

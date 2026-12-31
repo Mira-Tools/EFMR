@@ -434,6 +434,8 @@ std::string hotkeys_reply(std::string_view id,uint32_t generation,bool hidden,co
         else if (item.index) w.open('{').field("key",*item.index).close('}');
         else if (!item.row.empty()) w.open('{').field("row",item.row).close('}');
         else w.null();
+        if (!item.action.empty()) w.field("source",item.source).field("section",item.section)
+            .field("action",item.action).field("found",item.found);
         w.close('}');
     }
     w.close(']').close('}');
@@ -466,6 +468,7 @@ bool write_list(Writer &w,const Snapshot &snapshot,bool compact) {
              .field("name",std::string_view(track.name)).field("group",std::string_view(track.group))
              .field("active",track.active).field("paused",track.paused).field("speed",track.speed);
             if (track.driven) w.field("driven",true).field("stopped",track.stopped).field("finished",track.finished);
+            if (!track.section.empty()) w.field("section",std::string_view(track.section));
             w.close('}');
             if (w.size()>(compact?MaxReply/4:MaxReply)) {
                 if (!compact) return false;

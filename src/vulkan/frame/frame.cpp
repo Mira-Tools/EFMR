@@ -106,6 +106,10 @@ static void present_scripts() {
     // Hidden mods keep running and saving, but their keys and menus see no
     // input, so nothing changes out of sight. Held keys release as on focus loss.
     const bool hidden=rt->mods.hidden();
+    if (!rt->binds.empty() && generation==rt->control.generation) {
+        static const Frame released{};
+        rt->binds.sample(hidden || keys.interrupted?released:f,rt->scripts,rt->diagnostics.controls?&rt->log:nullptr);
+    }
     if (hidden) f.pressed=[](std::string_view) {return false;};
     f.actions=control_actions(hidden);
     const auto before=rt->scripts.stats().keyActivations;

@@ -12,7 +12,6 @@
 #include <windows.h>
 
 namespace ef {
-namespace {
 // Canonical names only. The options, script claims and the control pipe
 // compare names, so aliases for a physical key would defeat arbitration.
 bool shortcut_key(std::string_view name,bool reload,bool hunting) {
@@ -26,7 +25,6 @@ bool shortcut_key(std::string_view name,bool reload,bool hunting) {
     constexpr std::string_view other[]={"left","right","up","down","home","end","insert","delete","prior","next",
                                         "add","subtract","multiply","divide","decimal","numpad_enter"};
     return std::find(std::begin(other),std::end(other),name)!=std::end(other);
-}
 }
 
 NativeOptions read_options(const std::filesystem::path &base,const NativeOptions &previous) {
