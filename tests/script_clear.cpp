@@ -15,7 +15,16 @@ template<class T> T at(const View &v,u32 i) {
 int main() {
     const auto dir=std::filesystem::path("script-clear-case/Mods");
     std::filesystem::create_directories(dir);
-    std::ofstream(dir/"test.ini")<<R"ini(
+    {
+        // The smallest DDS: one uncompressed RGBA texel.
+        uint32_t head[33]{0x20534444,124,0x100f,1,1,4};
+        head[19]=32;head[20]=0x41;head[22]=32;
+        head[23]=0xff;head[24]=0xff00;head[25]=0xff0000;head[26]=0xff000000;
+        head[27]=0x1000;
+        head[32]=0xffffffff;
+        std::ofstream(dir/"icon.dds",std::ios::binary).write(reinterpret_cast<const char *>(head),sizeof head);
+    }
+    std::ofstream(dir/"test.ini")<<R"ini(namespace=ClearCase
 [ResourceWords]
 type=RWBuffer
 format=R32G32B32A32_UINT
@@ -80,7 +89,15 @@ type=Texture2D
 width=4
 height=4
 format=R16G16B16A16_FLOAT
+[ResourceIcon]
+filename=icon.dds
+[Constants]
+global $after=0
 [Present]
+ps-t100=ResourceIcon
+clear=ps-t100
+clear=ResourceIcon 1 0 0 1
+$after=1
 clear=ResourceLayer 1.25 0.5
 )ini";
     Scripts vm;
@@ -108,6 +125,8 @@ clear=ResourceLayer 1.25 0.5
     CHECK(at<u32>(check.draws.at(0).slots.get(DrawSlots::VertexViews,1),0)==19);
     vm.present();
     CHECK(vm.overlay().size()==1 && !vm.overlay()[0].count);
+    // Clearing a picture from a file does nothing and does not end the list.
+    CHECK(vm.value("$\\clearcase\\after")==1);
     const auto &clear=vm.overlay()[0].clearColor;
     CHECK(clear[0]==1.25f && clear[1]==.5f && clear[3]==.5f);
     std::cout<<"Clear patterns: exact words, packed and half values, snapshots and range preflight passed\n";

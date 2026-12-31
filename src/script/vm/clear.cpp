@@ -105,6 +105,9 @@ void Machine::clear_resource(const ClearCommand &c) {
         auto &dest=view(a.name,a.index);
         if (&dest==program.symbols[none].binding.get()) return;
         if (dest.data && dest.data->image) {
+            // An image read from a file has no view that D3D11 could clear. Older
+            // menus clear their slot after drawing and count on nothing happening.
+            if (!dest.data->file.empty()) return;
             if (a.offset || c.integer || c.stencil || c.depth) throw Fault{"unsupported image clear"};
             if (!out) {
                 if (!clear_overlay(dest,c.values)) throw Fault{"unsupported overlay clear"};
