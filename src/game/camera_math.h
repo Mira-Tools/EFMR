@@ -273,6 +273,23 @@ template<class T> struct Override {
     }
 };
 
+// The game's time scale, stopped for a picture. Only a scale of 0 set here is
+// taken back, and once the game sets a scale of its own the picture is over.
+struct Still {
+    Override<float> scale;
+    bool on() const {return scale.valid;}
+    // keep: the picture may last. press: its key went down. start: the key
+    // may also stop the time. Returns whether next must be written.
+    bool step(float current,bool keep,bool press,bool start,float &next) {
+        if (on()) return (!keep || press || current!=0) && scale.restore(current,next);
+        // A game that already stands still has nothing to hand back.
+        if (!keep || !press || !start || !(current>0)) return false;
+        scale.game(current);
+        next=0;
+        return scale.want(current,0);
+    }
+};
+
 inline float distance(Vec3 a,Vec3 b) {const auto d=a-b;return std::sqrt(dot(d,d));}
 
 // Depth of field of the free camera: focus distance in metres, blur in the

@@ -2,7 +2,7 @@
 
 Version 0.1.0.225 added a free camera. From version 0.1.0.228 it uses the game's ordinary controls. Version 0.1.0.231 keeps nearby characters visible. Version 1.1.0.235 reads the mouse from Unity. When the free camera is on, the keyboard, mouse, wheel and gamepad fly the game's own main camera instead of moving the character. The game then culls and renders from the new view, and computes the previous-frame matrices and DLSS motion vectors itself.
 
-From version 1.1.0.241 the free camera gives way to loading screens, cutscenes and videos, lowers the near plane for close views, keeps moving while the game is paused, and can follow the main character. The same file can also set the field of view of the game camera. From version 1.1.0.254 the free camera can blur the scene in front of and behind a focus distance, see [Depth of field](#depth-of-field). From version 1.1.0.255 it can record keyframes and fly through them, see [Keyframes](#keyframes). From version 1.1.0.367 its movement can be [smoothed](#smoothing), it can [circle the character](#shots) and keyframes can be [saved to a file](#keyframe-file).
+From version 1.1.0.241 the free camera gives way to loading screens, cutscenes and videos, lowers the near plane for close views, keeps moving while the game is paused, and can follow the main character. The same file can also set the field of view of the game camera. From version 1.1.0.254 the free camera can blur the scene in front of and behind a focus distance, see [Depth of field](#depth-of-field). From version 1.1.0.255 it can record keyframes and fly through them, see [Keyframes](#keyframes). From version 1.1.0.367 its movement can be [smoothed](#smoothing), it can [circle the character](#shots) and keyframes can be [saved to a file](#keyframe-file). It can also [stop the game's time](#freeze) for a picture.
 
 The runtime reads the optional `efmr-camera.ini` file beside the runtime DLL at startup and on F10. Leave the file absent to keep the feature off. The runtime then neither connects to the game code nor installs hooks. Use UTF-8 and at most 4096 bytes, including any BOM. An invalid file retains the previous selection.
 
@@ -241,6 +241,14 @@ A shot takes 0.6 seconds to reach its speed and 0.6 seconds to lose it. In the f
 
 `orbit` and `crane` need a main character and do not start without one. Reset, starting a keyframe playback, switching the free camera off and reloading stop a shot. A shot can be recorded: `path_add` works while it runs.
 
+## Freeze
+
+`freeze` names a key that stops the game's time for a picture, for example `freeze=p`. It is unbound by default. One press while the free camera flies sets Unity's `Time.timeScale` to 0, and the next press, also while the camera is held, sets it back to what it was. The camera keeps flying, and keyframes, shots and smoothing run on. Characters, effects and everything else that follows the game's time stand still, so this is a function for taking pictures and exists only together with the free camera.
+
+The time starts again by itself when the free camera switches off for any reason (`toggle`, a loading screen, a cutscene or video, the game's photo mode), when the game window loses the focus and on reload. The runtime writes the old value back only while the time scale is still the 0 it set. If the game has set a value of its own since, that value stays and the picture is over. A game that already stands still, for example in a menu that pauses it, is not taken over.
+
+The freeze needs the hook on `HGRenderPipeline.Render`, which drives the frames that the game no longer ticks. Without it, or if `Time.get_timeScale` or `Time.set_timeScale` is missing, the key does nothing and the report ends the line with `(freeze unavailable)`. The key follows the key rules of the [keyframe](#keyframes) keys.
+
 ## Report
 
 The runtime log contains a `Free camera` line when the state or a counter changes, at most once per statistics interval.
@@ -264,6 +272,7 @@ The runtime log contains a `Free camera` line when the state or a counter change
 * With `path=on` the line goes on with the keyframes: `keyframes` is the number recorded, `playing` is 1 during playback, `plays` counts the playbacks started and `jumps` counts the jumps to the first keyframe, at each start and each new pass of a loop.
 * With `path_save` or `path_load` bound the line goes on with `pathFile`, the outcome of the last use of the keyframe file: `none`, `saved`, `loaded`, `missing`, `invalid` or `unwritable`. `fileUses` counts the uses.
 * With a shot selected, `shot` is 1 while it runs and `shots` counts the shots started.
+* With `freeze` bound, `frozen` is 1 while the time stands still and `freezes` counts how often it was stopped.
 * An `unavailable` line lists the missing game methods. Notes in parentheses list optional inputs that are not available.
 * A note such as `TailLateTick entry shared with Foo` means that another method of the same game class starts at the same code, so the hook also receives its calls.
 

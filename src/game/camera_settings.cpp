@@ -16,7 +16,7 @@ std::string_view trim(std::string_view s) {
     return start==s.npos?std::string_view{}:s.substr(start,s.find_last_not_of(" \t\r")-start+1);
 }
 constexpr const char *defaults[KeyCount]={"w","s","a","d","space","control","q","e","shift","home","f6","",
-    "prior","next","subtract","add","insert","end","delete","","multiply","",""};
+    "prior","next","subtract","add","insert","end","delete","","multiply","","",""};
 constexpr std::string_view shots[]={"off","orbit","crane","truck"};
 
 struct Range {std::string_view name;float low,high;float Speeds::*field;};

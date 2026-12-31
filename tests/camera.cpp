@@ -285,6 +285,38 @@ int more_settings() {
     return 0;
 }
 
+int still() {
+    Still still;
+    float scale=1,next{};
+    unsigned writes{};
+    auto step=[&](bool keep,bool press,bool start) {
+        if (still.step(scale,keep,press,start,next)) {scale=next;++writes;}
+        return still.on();
+    };
+    // The key stops the time only while flying, and only once.
+    if (step(true,false,true) || step(true,true,false) || step(false,true,true) || writes) return 240;
+    scale=0.5f;
+    if (!step(true,true,true) || scale!=0 || !step(true,false,true) || !step(true,false,false) || writes!=1) return 241;
+    // The key hands the game's own scale back, held as well.
+    if (step(true,true,false) || scale!=0.5f || writes!=2) return 242;
+    // So does the end of the free camera, a lost focus or a reload.
+    step(true,true,true);
+    if (step(false,false,false) || scale!=0.5f || writes!=4) return 243;
+    // The game set a scale since: it stays, and the picture is over.
+    step(true,true,true);
+    scale=2;
+    if (step(true,false,true) || scale!=2 || writes!=5) return 244;
+    step(true,true,true);
+    scale=0.25f;
+    if (step(true,true,true) || scale!=0.25f || step(false,false,false) || scale!=0.25f) return 245;
+    // A game that stands still by itself is not taken over.
+    scale=0;
+    if (step(true,true,true) || step(false,false,false) || scale!=0) return 246;
+    if (Settings{}.keys[Freeze] || parse_settings("[camera]\nfreeze=p\n").keys[Freeze]!='P' ||
+        parse_settings("[camera]\nfreeze=w\n").valid) return 247;
+    return 0;
+}
+
 int mode() {
     Mode m;
     if (m.step(ToggleKey,false)!=TurnedOn || !m.driving()) return 30;
@@ -722,5 +754,6 @@ int main() {
     if (const int r=shots()) return r;
     if (const int r=path_file()) return r;
     if (const int r=more_settings()) return r;
+    if (const int r=still()) return r;
     return settings();
 }

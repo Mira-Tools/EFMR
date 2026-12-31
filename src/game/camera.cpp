@@ -62,6 +62,8 @@ using SetDither=void (*)(Object,float,int32_t,const void *);
 using Render=void (*)(Object,uint64_t,Object,const void *);
 using CalcDof=Object (*)(float,float,float,float,const void *);
 using TryCamera=Object (*)(Object,int32_t,const void *);
+using GetScale=float (*)(const void *);
+using SetScale=void (*)(float,const void *);
 
 // HGDepthOfFieldFocusMode.ManualRanges.
 constexpr int32_t manualRanges=1;
@@ -94,6 +96,7 @@ struct Cam {
         Object instance{},loading{},loadingCg{},fmv{},timeline{},before{},after{};
         Object mainChar{},entityPos{},setDither{};
         Object dofCalc{},dofActive{},dofManual{},hgCamera{},dofGate{};
+        Object getScale{},setScale{};
     } m;
     GetObject transform{},mainCamera{};
     GetPose getPose{};
@@ -134,6 +137,9 @@ struct Cam {
     CalcDof dofCalc{};
     GetBool dofActive{},dofManual{},dofGate{};
     TryCamera hgCamera{};
+    // Time.timeScale, both or neither.
+    GetScale getScale{};
+    SetScale setScale{};
     // CinemachineBrain.m_OutputDOF, the written fields of HGDepthOfField
     // (enable, focusMode, then the ranges) and the ranges of
     // HGDepthOfFieldData.
@@ -195,6 +201,8 @@ struct Cam {
     unsigned pathHeld{},pathRevision{};
     Shot shot;
     Smooth smooth;
+    Still still;
+    bool freezeHeld{};
     Weak camera{},blockedBy{};
     Object cameraSeen{},blockedSeen{};
     // The camera dither evaluator whose fades were cleared this session.
@@ -225,6 +233,8 @@ struct Cam {
     std::atomic<uint64_t> pathPlays{},pathJumps{},dollyStops{};
     std::atomic<bool> shotPlaying{};
     std::atomic<uint64_t> shots{};
+    std::atomic<bool> frozen{};
+    std::atomic<uint64_t> freezes{};
     // The keyframe file. A thread of its own reads and writes it, so neither
     // the game nor the render thread waits for the disk.
     struct {
@@ -260,6 +270,8 @@ struct Cam {
         bool shotPlaying{};
         uint64_t shots{},fileUses{};
         PathFile file{};
+        bool frozen{};
+        uint64_t freezes{};
         bool operator==(const Snapshot &) const=default;
     } reported;
     unsigned attempts{};
@@ -512,6 +524,18 @@ Object shot_target(const Cam &s,Vec3 &at) {
     return character;
 }
 
+// Without the render hook no frame would come while the time stands still,
+// and nothing could start it again.
+void freeze(Cam &s,bool keep,bool press,bool start) {
+    if (!s.getScale || !s.render || (!s.still.on() && !press)) return;
+    float next{};
+    if (s.still.step(s.getScale(s.m.getScale),keep,press,start,next)) {
+        s.setScale(next,s.m.setScale);
+        if (s.still.on()) s.freezes.fetch_add(1,std::memory_order_relaxed);
+    }
+    s.frozen.store(s.still.on(),std::memory_order_relaxed);
+}
+
 // Saves the keyframes, or replaces them once the file is read. A request
 // while the file is in use is dropped.
 void use_path_file(Cam &s,bool save) {
@@ -631,6 +655,7 @@ void frame(Cam &s,Object manager) {
         s.swallow=false;
         s.fovLive=false;
         s.cleared=nullptr;
+        freeze(s,false,false,false);
         release(s);
         return;
     }
@@ -698,6 +723,11 @@ void frame(Cam &s,Object manager) {
     const unsigned pathPressed=driving?pressed&pathMask:0;
     const unsigned pathEdges=changed?0:pathPressed&~s.pathHeld;
     s.pathHeld=s.active.dollyZoom && !focus?pathMask:pathPressed;
+    // Held included, the picture ends with the free camera, whatever ended
+    // that, and with the focus. Time only stops while flying.
+    const bool freezeKey=pressed&1u<<Freeze;
+    freeze(s,s.mode.on && camera && focus && !changed,freezeKey && !s.freezeHeld && !changed,driving);
+    s.freezeHeld=freezeKey;
     // Dolly cancellation restores the free view, including its zoom.
     // The game camera itself still uses the ordinary hand-back above.
     if (s.path.playing && (!s.mode.on || changed || (s.path.dolly && (!focus || !camera))))
@@ -880,7 +910,7 @@ void push_state(Object self,void *state,const void *method) {
 void render(Object self,uint64_t context,Object cameras,const void *method) {
     auto &s=cam();
     s.probes.render.hit();
-    if (self && on_main(s) && !s.busy && s.camera && (s.mode.on || s.wanted.load(std::memory_order_relaxed))) {
+    if (self && on_main(s) && !s.busy && s.camera && (s.mode.on || s.still.on() || s.wanted.load(std::memory_order_relaxed))) {
         s.busy=true;
         try {
             if (const int32_t now=s.frameCount(s.m.frameCount);now!=s.driven && now-s.ticked>1) {
@@ -1113,6 +1143,9 @@ bool discover(Cam &s,Object domain) {
     // Frames the game does not tick are driven from the render pipeline.
     want(m.frameCount,unityTime,"Time","get_frameCount",Int32,{},true);
     if (m.frameCount) want(m.render,pipeline,"HGRenderPipeline","Render",Void,{{ValueType},{GenericInst}});
+    want(m.getScale,unityTime,"Time","get_timeScale",Float,{},true);
+    want(m.setScale,unityTime,"Time","set_timeScale",Void,{{Float}},true);
+    if (!m.getScale || !m.setScale) m.getScale=m.setScale=nullptr;
     // What the game shows instead of its world.
     want(m.instance,game,"GameInstance","get_instance",Class,{},true);
     if (game)
@@ -1182,6 +1215,9 @@ bool link(Cam &s,HMODULE game) {
     bind(m.setPhysical,s.setPhysical,"set_usePhysicalProperties",false);
     if (!s.getPhysical || !s.setPhysical) s.getPhysical=nullptr;
     bind(m.frameCount,s.frameCount,"get_frameCount",false);
+    bind(m.getScale,s.getScale,"get_timeScale",false);
+    bind(m.setScale,s.setScale,"set_timeScale",false);
+    if (!s.setScale) s.getScale=nullptr;
     bind(m.instance,s.instance,"get_instance",false);
     bind(m.fmv,s.fmv,"get_isPlayingFMV",false);
     bind(m.loading,s.loading,"get_isLoading",false);
@@ -1315,6 +1351,7 @@ void configure(const std::filesystem::path &base,const Scripts &scripts,std::ost
         static_assert(std::size(pathLabels)==std::size(pathKeys));
         for (size_t i=0;i<std::size(pathKeys);++i) claim(next,pathKeys[i],next.names[pathKeys[i]],scripts,log,pathLabels[i]);
         claim(next,ShotKey,next.names[ShotKey],scripts,log,"shot_key");
+        claim(next,Freeze,next.names[Freeze],scripts,log,"freeze");
         if (next.path && next.dollyZoom)
             log<<"Free camera dolly zoom subjectDistance="<<next.pathSubjectDistance<<" targetFov="<<next.pathTargetFov<<'\n';
     }
@@ -1396,7 +1433,8 @@ void report(std::ostream &log) {
         s.dofRewrites.load(),s.dofIsActive.load(),s.dofIsManual.load(),s.dofQuality.load(),
         s.pathKeys.load(),s.pathPlaying.load(),s.pathPlays.load(),s.pathJumps.load(),s.dollyStops.load(),
         s.nearWrites.load()!=0,s.gameClears.load()!=0,
-        s.shotPlaying.load(),s.shots.load(),s.file.uses.load(),s.file.state.load()};
+        s.shotPlaying.load(),s.shots.load(),s.file.uses.load(),s.file.state.load(),
+        s.frozen.load(),s.freezes.load()};
     if (now==s.reported) return;
     s.reported=now;
     log<<"Free camera "<<labels[unsigned(now.state)]<<(s.wanted.load()?"":" (switched off)")<<" hooks="<<now.hooks
@@ -1417,6 +1455,8 @@ void report(std::ostream &log) {
     if (s.chosen.path && s.chosen.dollyZoom) log<<" dollyStops="<<now.dollyStops;
     if (s.chosen.keys[PathSave] || s.chosen.keys[PathLoad]) log<<" pathFile="<<pathFiles[size_t(now.file)]<<" fileUses="<<now.fileUses;
     if (s.chosen.shot!=ShotKind::Off) log<<" shot="<<now.shotPlaying<<" shots="<<now.shots;
+    if (s.chosen.keys[Freeze])
+        log<<" frozen="<<now.frozen<<" freezes="<<now.freezes<<(now.state==State::Ready && !(s.getScale && s.render)?" (freeze unavailable)":"");
     // Written by the connecting thread before it publishes the state.
     if (now.state==State::Unavailable && !s.missing.empty()) log<<" missing="<<s.missing;
     if ((now.state==State::Ready || now.state==State::Unavailable) && !s.note.empty()) log<<" ("<<s.note<<')';
