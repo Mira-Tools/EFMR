@@ -118,6 +118,8 @@ private:
     Id literal(float value);
     Id reference(Id id,bool proportion);
     void find_iterations();
+    void drop_missing_references();
     void link_phases();
+    void find_broken_triggers();
 };
 } // namespace ef::script

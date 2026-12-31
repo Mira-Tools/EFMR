@@ -124,6 +124,7 @@ void Compiler::load_override(const Section &s,Id key,const fs::path &dir) {
     DrawTest bytes,stride;
     Trigger t{key};
     t.native=native;
+    t.file=sourceFile;
     auto invalid=[&](const string &k) {
         ++program.stats.invalid;
         ++program.failures["invalid "+k+" in "+s.name];

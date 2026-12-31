@@ -93,7 +93,8 @@ void reload_scripts(bool pressed,bool requested) {
         <<" unrecognised="<<stats.uidConflicts<<'\n';
     rt->log<<"F10 reloaded "<<stats.files<<" scripts nativeEntries="<<stats.nativeEntries
            <<" fallbackPacks="<<stats.fallbackPacks<<" shaderOverrides="<<stats.shaderOverrides
-           <<" shaderConflicts="<<stats.shaderConflicts<<" unprovided="<<stats.unprovided<<std::endl;
+           <<" shaderConflicts="<<stats.shaderConflicts<<" unprovided="<<stats.unprovided
+           <<" missingReferences="<<stats.missingReferences<<std::endl;
     rt->log<<rt->scripts.unprovided();
     if (const auto &packs=rt->control.packs;!packs.disabled.empty() || !packs.keys.empty()) {
         rt->log<<"Packs switched for this session disabled="<<packs.disabled.size()<<" keys="<<packs.keys.size()<<'\n';

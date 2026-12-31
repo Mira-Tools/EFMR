@@ -77,7 +77,7 @@ hash=11110003
 match_index_count=3
 pre checktextureoverride=PoolRing[-1:0]
 if first_index==1
-    run=CommandListMissing
+    x100=unknown_operand
 endif
 [TextureOverrideInspect]
 hash=11110004

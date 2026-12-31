@@ -156,7 +156,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
                <<" nativeEntries="<<stats.nativeEntries<<" fallbackPacks="<<stats.fallbackPacks
                <<" shaderPredicates="<<stats.shaderPredicates<<" unsupportedRegex="<<stats.unsupportedRegex
                <<" shaderOverrides="<<stats.shaderOverrides<<" shaderConflicts="<<stats.shaderConflicts
-               <<" unprovided="<<stats.unprovided<<std::endl;
+               <<" unprovided="<<stats.unprovided<<" missingReferences="<<stats.missingReferences<<std::endl;
         rt->log<<rt->scripts.unprovided();
         if (stats.nativeTranslucency) rt->log<<"TTL: validated depth-copy replay enabled with opaque fallback\n";
         else if (stats.opaqueTranslucency) rt->log<<"TTL: opaque fallback from first draw (capture inactive)\n";

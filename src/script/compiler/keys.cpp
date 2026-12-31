@@ -64,6 +64,7 @@ void Compiler::load_key(const Section &section,Id key,const fs::path &dir) {
         for (size_t i=0;i<count;++i) {
             auto &step=binding.steps.emplace_back();
             Section down{"key"},up{"key"};
+            down.header=up.header=section.header;
             for (auto &[field,cells]:columns) {
                 const auto &cell=cells[std::min(i,cells.size()-1)];
                 if (cell.empty()) continue;

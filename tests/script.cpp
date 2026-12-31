@@ -70,6 +70,149 @@ dispatch=1,1,1
     return 0;
 }
 
+// A faulty line in one section leaves the others on the same mesh alone.
+static int isolation() {
+    const fs::path mods="isolation-case/Mods";
+    fs::create_directories(mods/"a");
+    fs::create_directories(mods/"b");
+    fs::create_directories(mods/"c");
+    std::ofstream(mods/"a/a.buf",std::ios::binary).write("ABCDEFGH",8);
+    std::ofstream(mods/"a/good.ini")<<R"(namespace=good
+[Constants]
+global $draws=0
+[ResourceA]
+filename=a.buf
+stride=8
+[ResourceOut]
+[CustomShaderOnce]
+max_executions_per_frame=1
+cs=once.hlsl
+ResourceOut=copy ResourceA
+cs-u0=ref ResourceOut
+dispatch=1,1,1
+[TextureOverrideGood]
+hash=10000001
+match_index_count=3
+$draws=$draws+1
+run=CustomShaderOnce
+handling=skip
+vb0=ref ResourceA
+vb1=ref ResourceOut
+drawindexed=3,0,0
+[TextureOverrideMissing]
+hash=10000002
+match_index_count=3
+run=CommandListNowhere
+preset=Nowhere
+handling=skip
+vb0=ref ResourceA
+vb1=ref ResourceNowhere
+drawindexed=3,0,0
+[TextureOverrideHidden]
+hash=10000003
+match_index_count=3
+handling=skip
+run=CommandListNowhere
+[TextureOverrideHide]
+hash=10000004
+match_index_count=3
+handling=skip
+[TextureOverrideReplace]
+hash=10000004
+match_index_count=3
+unknown=1
+drawindexed=3,0,0
+[TextureOverrideReplacePart]
+hash=10000005
+match_index_count=3
+handling=skip
+drawindexed=3,0,0
+)";
+    std::ofstream(mods/"b/bad.ini")<<R"(namespace=bad
+[Constants]
+global $a=1
+bogus=3
+global $b=2
+$c=unknown_operand
+global $d=4
+[Present]
+bogus=4
+if unknown_operand
+$wrong=1
+else
+$wrong=2
+endif
+run=CommandListTick
+[CommandListTick]
+x100=unknown_operand
+$ticks=$ticks+1
+[KeyStep]
+key=k
+type=cycle
+$step=1,2
+run=CommandListKey
+[CommandListKey]
+bogus=5
+$pressed=$pressed+1
+[TextureOverrideBad]
+hash=10000001
+match_index_count=3
+$touched=1
+if first_index==0
+unknown=1
+endif
+[TextureOverrideFirst]
+hash=10000001
+match_index_count=3
+match_priority=-1
+$first=1
+unknown=1
+[TextureOverrideAfter]
+hash=10000005
+match_index_count=3
+$touched=2
+post x100=unknown_operand
+)";
+    ef::Scripts vm;
+    unsigned calls=0;
+    vm.set_dispatch([&](const auto &,ef::Compute &cs) {
+        cs.uav[0].write()[0]='Z';
+        ++calls;
+        return true;
+    });
+    vm.load(mods);
+    const auto value=[&](const char *name){return vm.value(std::string("$\\bad\\")+name);};
+    CHECK(vm.stats().missingReferences==4 && value("a")==1 && value("b")==2 && value("c")==0 && value("d")==4);
+    ef::Frame frame;
+    frame.pressed=[&](std::string_view key){return key=="k" && frame.time==2;};
+    for (frame.time=1;frame.time<4;++frame.time) vm.present(frame);
+    CHECK(value("wrong")==2 && value("ticks")==3 && value("step")==1 && value("pressed")==1);
+
+    for (unsigned pass=0;pass<2;++pass) {
+        // The repeated run may take the frame limit again, and nothing that
+        // the failed sections did remains.
+        const auto out=vm.execute({0x10000001,3});
+        CHECK(!out.failed && out.skip && out.draws.size()==1 && value("touched")==0 && value("first")==0);
+        const auto &vb=out.draws.front().slots.vb;
+        CHECK(vb[0].read()[0]=='A' && vb[1].read()[0]=='Z' && vm.value("$\\good\\draws")==pass+1);
+        vm.present({});
+    }
+    CHECK(calls==4 && vm.execute({0x10000001,3,1}).draws.size()==1 && value("touched")==1);
+    auto out=vm.execute({0x10000002,3});
+    CHECK(!out.failed && out.skip && out.draws.size()==1 && out.draws[0].slots.vb[0].read()[0]=='A' &&
+          !out.draws[0].slots.vb[1].data);
+    // An undeclared replacement must not leave a hole in the model, nor
+    // must a replacement that failed next to the section hiding the mesh.
+    out=vm.execute({0x10000003,3});
+    CHECK(out.failed && !out.skip && out.reason=="missing commandlist\\good\\nowhere");
+    out=vm.execute({0x10000004,3});
+    CHECK(out.failed && !out.skip && out.draws.empty());
+    // Commands after the draw belong to their section too.
+    out=vm.execute({0x10000005,3});
+    CHECK(!out.failed && out.skip && out.draws.size()==1 && value("touched")==1);
+    return 0;
+}
+
 static int label_guard() {
     const fs::path mods="text-signature-case/Mods";
     fs::create_directories(mods);
@@ -124,7 +267,7 @@ if $mode==-1 && $slot && (vs-cb2->Size==64 || vs-cb1->Size==64 || vs-cb3->Size==
     ResourceSaved=ref vs-cb2
 elif !$mode || $mode<-1 || ($mode>1 && vs-cb3->Size==64)
     ResourceSaved=ref vs-cb4
-    vb1=ref ResourceUndeclared
+    store=$slot,ResourceSaved,9999
 else
     ResourceSaved=unless_null ref vs-cb5
 endif
@@ -215,6 +358,7 @@ $api=stereo_active+stereo_available+sli+dx12
 
 int main() {
     CHECK(legacy_commands()==0);
+    CHECK(isolation()==0);
     CHECK(live_conditions()==0);
     CHECK(frame_operands()==0);
     CHECK(label_guard()==0);
@@ -465,7 +609,7 @@ if first_instance == 0
     ResourceAlias=ref ResourceSeed
 elif first_instance == 1
     ResourceAlias=null
-    run=CommandListMissing
+    x100=unknown_operand
 elif first_instance == 2
     ResourceAlias=unless_null null
 else

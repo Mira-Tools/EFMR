@@ -165,6 +165,8 @@ struct Statistics {
     size_t uidLegacy{},uidConflicts{};
     // Variables read in an expression that nothing provides (see unprovided()).
     size_t unprovided{};
+    // Commands left out because they name a section that no file declares.
+    size_t missingReferences{};
     MaterialFeatures features;
     uint64_t instructions{}, dispatches{}, matches{}, errors{}, keyActivations{},coreNs{},missingTextures{};
 };

@@ -172,7 +172,7 @@ void Machine::assign(const Transfer &transfer,View value,std::optional<int> elem
     // Clearing a binding or skipping a missing source never consumes a copy.
     if (value && !program.copyLimits.empty()) {
         auto limit=program.copyLimits.find(target(to.name));
-        if (limit!=program.copyLimits.end() && !limit->second.acquire(frameNo)) return;
+        if (limit!=program.copyLimits.end() && !acquire(limit->second)) return;
     }
     if (transfer.description && value.data) {
         auto d=std::make_shared<Data>();

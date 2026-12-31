@@ -63,7 +63,7 @@ void script::Machine::initialize(const fs::path &root,const LegacyValues *legacy
                 std::erase(key.forward.chords,"no_modifiers vk_f11");
     for (auto id:program.constants) {
         budget=500000;
-        try { run(id); } catch (const Fault &e) {record_fault(e.what);}
+        try {run_tolerant(id);} catch (const Fault &e) {record_fault(e.what);}
     }
     // Every selected expression has its own ID. Freeze these reads once,
     // before either save layer is read. The underlying variables and other
@@ -93,7 +93,7 @@ void script::Machine::initialize(const fs::path &root,const LegacyValues *legacy
     }
     for (auto id:program.afterConstants) {
         budget=500000;
-        try {run(id);} catch (const Fault &e) {record_fault(e.what);}
+        try {run_tolerant(id);} catch (const Fault &e) {record_fault(e.what);}
     }
     loadedValues=true;
 }

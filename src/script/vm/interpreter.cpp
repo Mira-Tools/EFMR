@@ -131,7 +131,7 @@ void Machine::run(Id id,unsigned depth) {
         // A nested custom pass cannot inherit an unverified attachment change.
         if (out && drawing && drawing->graphics && drawing->graphics->redirected) throw KeepOriginal{};
         auto &shader=*list;
-        if (!shader.executions.acquire(frameNo)) return;
+        if (!acquire(shader.executions)) return;
         if (const auto &g=shader.graphics;g && (g->redirected || g->target.secondaryMask)) {
             if (g->redirected) {
                 if (!out && g->target.route!=TargetRoute::BackBuffer &&
@@ -144,26 +144,44 @@ void Machine::run(Id id,unsigned depth) {
         }
         drawing=&shader;
     }
-    auto &commands=list->code;
+    if (!tolerant || list->native) return run_commands<false>(*list,depth,0,nullptr);
+    for (size_t at=0,next=0;;) try {
+        return run_commands<true>(*list,depth,next,&at);
+    } catch (const Fault &e) {
+        if (!budget) throw;
+        record_fault(e.what);
+        // The body of a condition that cannot be tested does not run.
+        const auto &failed=list->code[at];
+        next=failed.op==Op::Branch?failed.b:at+1;
+    }
+}
+
+template<bool Tolerant> void Machine::run_commands(List &list,unsigned depth,size_t pc,size_t *at) {
+    auto &commands=list.code;
     auto charge=[&](size_t count) {
         const auto skipped=std::min(count,budget);
         budget-=skipped;
         program.stats.instructions+=skipped;
         if (skipped!=count) throw Fault{"command limit"};
     };
-    for (size_t pc=0;!aborted && pc<commands.size();) {
+    while (!aborted && pc<commands.size()) {
         if (!budget) throw Fault{"command limit"};
         --budget;
         ++program.stats.instructions;
+        if constexpr (Tolerant) *at=pc;
         auto &i=commands[pc++];
         switch(i.op) {
         case Op::Abort: aborted=true;return;
         case Op::ResetLimit: {
             const auto resolved=target(i.a);
+            const auto reset=[&](FrameLimit &limit) {
+                if (out) savedLimits.emplace_back(&limit,limit);
+                limit.used=0;
+            };
             if (auto it=program.lists.find(resolved);it!=program.lists.end() && it->second.custom)
-                it->second.executions.used=0;
+                reset(it->second.executions);
             else if (auto copy=program.copyLimits.find(resolved);copy!=program.copyLimits.end())
-                copy->second.used=0;
+                reset(copy->second);
             else if (!program.declarations.contains(resolved)) throw Fault{"unknown reset target"};
             break;
         }
@@ -339,7 +357,7 @@ void Machine::run(Id id,unsigned depth) {
         case Op::NativeTranslucent: case Op::Translucent: case Op::Draw: case Op::Instanced: case Op::Caller:
         case Op::AutoVertices: case Op::AutoIndexed: case Op::AutoInstanced: case Op::DrawIndirect:
             emit(i);break;
-        case Op::Dispatch: case Op::DispatchIndirect: dispatch_shader(*list,i);break;
+        case Op::Dispatch: case Op::DispatchIndirect: dispatch_shader(list,i);break;
         case Op::CheckPixels: {
             // No descriptor or buffer rules apply here. A span with no
             // bound resources and no matching game hashes has no callbacks.
@@ -379,7 +397,10 @@ void Machine::run(Id id,unsigned depth) {
             if (out) emit(i);
             else draw_overlay(i);
             break;
-        case Op::Invalid: throw Fault{program.symbols[i.a].name};
+        case Op::Missing: omitted=i.a;break;
+        case Op::Invalid:
+            if constexpr (Tolerant) {record_fault(program.symbols[i.a].name);break;}
+            throw Fault{program.symbols[i.a].name};
         }
     }
 }

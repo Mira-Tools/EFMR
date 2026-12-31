@@ -88,7 +88,7 @@ elif vs==206
     run=CustomShaderSource1
 endif
 if first_instance==1 || @ps-u7
-    run=CommandListMissing
+    x100=unknown_operand
 endif
 vs-t0=ref ResourceDumpedCB1_SRV
 vs-t1=ref ResourceDumpedCB1_UAV

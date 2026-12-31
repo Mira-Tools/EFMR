@@ -47,10 +47,10 @@ void Machine::release_key(Key &key) {
         }
         if (step.down) {
             auto after=program.lists.at(step.down).post;
-            if (after) run(after);
+            if (after) run_tolerant(after);
         }
     }
-    if (step.up) run(step.up);
+    if (step.up) run_tolerant(step.up);
 }
 
 void Machine::press_key(Key &key,bool back) {
@@ -93,7 +93,7 @@ void Machine::press_key(Key &key,bool back) {
     // The activation callback sees values before the transition. Cycle and
     // activate callbacks finish after the first update, even for zero duration.
     if (step.down) {
-        run(step.down);
+        run_tolerant(step.down);
         auto after=program.lists.at(step.down).post;
         if (after && !held) keyPosts.push_back(after);
     }
@@ -182,7 +182,7 @@ void Machine::update_keys() {
     }
     for (auto post:keyPosts) {
         budget=500000;
-        try {run(post);} catch (const Fault &e) {record_fault(e.what);}
+        try {run_tolerant(post);} catch (const Fault &e) {record_fault(e.what);}
     }
     keyPosts.clear();
 }

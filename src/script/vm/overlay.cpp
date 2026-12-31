@@ -141,7 +141,10 @@ void Machine::present_frame(const Frame &f) {
     targets={};
     auto invoke=[&](Id id) {
         budget=500000;
-        try {enter(id);} catch(const Fault &e){record_fault(e.what);}
+        try {
+            const Tolerance scope(tolerant);
+            enter(id);
+        } catch(const Fault &e){record_fault(e.what);}
     };
     for (auto id:program.present) invoke(id);
     update_keys();

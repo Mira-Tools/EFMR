@@ -260,6 +260,90 @@ void Compiler::check_reads() {
     program.stats.unprovided=program.unprovided.size();
 }
 
+// A command that names a section nobody declares does nothing, as in the
+// DX11 loader, instead of taking the draw back to the original. See
+// Machine::omitted for the one exception.
+// Native entries keep the fault. References may precede declarations and
+// aliases, so this runs after the last file.
+void Compiler::drop_missing_references() {
+    std::vector<bool> aliased(program.symbols.size()),written(program.symbols.size());
+    for (const auto &[_,list]:program.lists) for (const auto &op:list.code) {
+        if (op.op==Op::Alias) aliased[op.a]=true;
+        else if (op.op==Op::ExtractConstants) written[op.b]=written[op.c]=true;
+    }
+    for (const auto &t:program.transfers) written[t.to.name]=true;
+    for (const auto &shape:program.shapes) written[shape.destination]=true;
+    const auto listed=[&](Id id) {return !id || aliased[id] || program.lists.contains(id);};
+    const auto missing=[&](const Instruction &op)->Id {
+        switch (op.op) {
+        case Op::Call: {
+            const auto kind=program.symbols[op.a].kind;
+            const bool builtin=kind==Name::SaveTextures || kind==Name::RestoreTextures || kind==Name::UnbindTargets;
+            return builtin || listed(op.a)?none:op.a;
+        }
+        case Op::Alias: return program.symbols[op.a].kind!=Name::CommandList || listed(op.b)?none:op.b;
+        case Op::Preset: return program.presets.contains(op.a)?none:op.a;
+        case Op::ResetLimit:
+            return program.lists.contains(op.a) || program.declarations.contains(op.a) ||
+                   program.copyLimits.contains(op.a)?none:op.a;
+        case Op::Bind: {
+            // Other slots fall back to an empty binding. Geometry that is
+            // half replaced would draw the caller's vertices by new indices.
+            const auto &t=program.transfers[op.a];
+            if (!t.from.name || written[t.from.name]) return none;
+            const auto &dst=program.symbols[t.to.name];
+            if (dst.kind!=Name::Indices && !dst.name.starts_with("vb")) return none;
+            return program.symbols[t.from.name].kind!=Name::Resource || program.declarations.contains(t.from.name)?
+                none:t.from.name;
+        }
+        default: return none;
+        }
+    };
+    for (auto &[_,list]:program.lists) {
+        if (list.native) continue;
+        for (size_t pc=0;pc<list.code.size();++pc) {
+            const auto id=missing(list.code[pc]);
+            if (!id) continue;
+            list.code[pc]={Op::Missing,id};
+            ++program.stats.missingReferences;
+            const auto [path,line]=program.locate(list.source);
+            ++program.failures["missing "+program.symbols[id].name+", left out of "+path+":"+std::to_string(line)];
+        }
+    }
+}
+
+// A section whose first unconditional commands contain one that could not
+// be compiled fails on every draw. Knowing this up front saves a draw with
+// several sections from running them all twice.
+void Compiler::find_broken_triggers() {
+    std::unordered_set<Id> aliased;
+    for (const auto &[_,list]:program.lists)
+        for (const auto &op:list.code) if (op.op==Op::Alias) aliased.insert(op.a);
+    const auto reason=[&](auto &&self,Id id,unsigned depth)->Id {
+        const auto found=program.lists.find(id);
+        if (depth>8 || aliased.contains(id) || found==program.lists.end()) return none;
+        const auto &code=found->second.code;
+        for (size_t pc=0;pc<code.size();++pc) {
+            const auto &op=code[pc];
+            if (op.op==Op::Invalid) return op.a;
+            if (op.op==Op::Branch && op.c) return op.c;
+            if (op.op==Op::Branch || op.op==Op::BranchInstances || op.op==Op::Jump || op.op==Op::Abort ||
+                op.op==Op::Check || op.op==Op::CheckRange || op.op==Op::CheckPixels) return none;
+            if (op.op!=Op::Call) continue;
+            if (op.c==PostOnly) return none;
+            // A callee may abort, or not run at all once its limit is used up.
+            const auto callee=program.lists.find(op.a);
+            if (callee==program.lists.end()) continue;
+            if (callee->second.executions.maximum) return none;
+            if (const auto fault=self(self,op.a,depth+1)) return fault;
+            for (const auto &inner:callee->second.code)
+                if (inner.op==Op::Abort || inner.op==Op::Call) return none;
+        }
+        return none;
+    };
+    for (auto &[_,rules]:program.triggers) for (auto &t:rules) t.broken=reason(reason,t.command,0);
+}
+
 // Only specialize after resolving pass IDs and projecting the post lists.
 // Keep variable IDs live so writes and per-expression proportion defaults
 // are visible without classifying each operand by name on every read.
@@ -367,7 +451,9 @@ void Compiler::load(const fs::path &mods,std::stop_token stop) {
     program.stats.fallbackPacks=entries.warnings.size();
     for (auto &warning:entries.warnings) ++program.failures["native fallback "+warning];
     for (auto &file:search.invalidConditions) ++program.failures["invalid include condition in "+file];
+    drop_missing_references();
     link_phases();
+    find_broken_triggers();
     find_compute_inputs();
     find_iterations();
     check_reads();

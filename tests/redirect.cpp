@@ -128,7 +128,7 @@ match_index_count=3
 handling=skip
 $written=99
 run=CustomShaderMesh
-run=CommandListNotDefined
+x100=unknown_operand
 [TextureOverrideWindow]
 hash=11223348
 match_index_count=3

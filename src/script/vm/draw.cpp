@@ -40,6 +40,7 @@ void Machine::run_measured(Id id) {
             cost.ns+=uint64_t((std::chrono::steady_clock::now()-start).count());
             if (!vm.out || vm.out->draws.size()<=draws) return;
             cost.draws+=vm.out->draws.size()-draws;
+            vm.packDraws.emplace_back(pack,vm.out->draws.size()-draws);
             vm.out->pack=pack;
         }
     } charge{*this,pack,out?out->draws.size():0};
@@ -105,6 +106,7 @@ void Machine::finish_draw(bool failed) {
     poseLayout=none;
     materialStack.clear();
     savedBindings.clear();
+    savedLimits.clear();
     input=nullptr;out=nullptr;
 }
 
@@ -203,8 +205,6 @@ Output Machine::execute(const Input &draw) {
             !draw.resolve || draw.vertices!=3 || draw.count || draw.first || draw.base || draw.start || draw.instances!=1 ||
             draw.outputs!=1 || draw.depth) return result;
     } else if (triggers.empty() && overrides.empty() && draw.shaderCommands.empty()) return result;
-    RedirectBatch::Scope redirects(draw.redirect);
-    if (!redirects.owns(draw.redirect)) return result;
     auto enabled=program.names.find("$\\efmiv1\\enable_mods");
     if (enabled!=program.names.end() && !program.symbols[enabled->second].val) return result;
     if (!draw.redirectAfterCopy && !draw.vertices && draw.instances && draw.instances<=32 && !draw.start && draw.width) {
@@ -213,6 +213,35 @@ Output Machine::execute(const Input &draw) {
                 prepare_wardrobe(*this,*t.wardrobe);
         }
     }
+    if (!draw.redirectAfterCopy) {
+        if (draw.number) serial=draw.number; else ++serial;
+    }
+    excluded.clear();
+    while (!execute(draw,triggers,overrides,result)) result={};
+    return result;
+}
+
+// Hooks and sections go by their first list, also after the draw.
+static Id name_of(const ShaderCommands &hook) {return hook.before?hook.before:hook.after;}
+
+// Leaves the failed section out if the draw has another one to run. The
+// sections of one native entry only work together.
+bool Machine::exclude(const Input &draw,std::span<const Trigger> triggers,std::span<const ShaderCommands> overrides,bool scaled) {
+    const auto failed=participant;
+    if (!failed || draw.redirectAfterCopy) return false;
+    excluded.push_back(failed);
+    for (const auto &t:triggers) if (t.command==failed && t.native)
+        for (const auto &other:triggers)
+            if (other.native && other.file==t.file && other.command!=failed) excluded.push_back(other.command);
+    for (const auto &t:triggers) if (t.accepts(draw.arguments(),scaled) && !left_out(t.command)) return true;
+    for (const auto &hook:overrides) if ((scaled || !hook.scaled) && !left_out(name_of(hook))) return true;
+    for (const auto &hook:draw.shaderCommands) if (!left_out(name_of(hook))) return true;
+    return false;
+}
+
+bool Machine::execute(const Input &draw,std::span<const Trigger> triggers,std::span<const ShaderCommands> overrides,Output &result) {
+    RedirectBatch::Scope redirects(draw.redirect);
+    if (!redirects.owns(draw.redirect)) return true;
     // Clear the registers materialized by the last draw. Avoid building
     // temporary arrays of empty views for every unused shader slot.
     auto unbind=[](auto &range) {
@@ -240,9 +269,9 @@ Output Machine::execute(const Input &draw) {
         }
     } scope{*this};
     budget=500000;
-    if (!draw.redirectAfterCopy) {
-        if (draw.number) serial=draw.number; else ++serial;
-    }
+    packDraws.clear();
+    participant=omitted=none;
+    const bool scaled=follow_active();
     try {
         material=nullptr;
         if (draw.redirectAfterCopy) {
@@ -255,16 +284,22 @@ Output Machine::execute(const Input &draw) {
                 !redirects.pending() || !redirects.finish(draw,result,frameNo)) throw KeepOriginal{};
             result.matched=true;
             scope.failed=false;
-            return result;
+            return true;
         }
         // The same shader can serve native and legacy characters. Keep the
         // legacy material callbacks only for draws with a legacy participant.
-        const bool scaled=follow_active();
         result.nativeOnly=program.stats.nativeEntries && !triggers.empty() && std::none_of(triggers.begin(),triggers.end(),
-            [&](const Trigger &t){return !t.native && t.accepts(draw.arguments(),scaled);});
+            [&](const Trigger &t){return !t.native && t.accepts(draw.arguments(),scaled) && !left_out(t.command);});
         result.matched=!overrides.empty() || !draw.shaderCommands.empty();
-        for (auto hook:overrides) if (scaled || !hook.scaled) enter(hook.before);
-        for (auto hook:draw.shaderCommands) if (hook.before) enter(hook.before);
+        // Every one below can fail without stopping the others.
+        const auto part=[&](Id name,Id command) {
+            if (left_out(name)) return;
+            participant=name;
+            enter(command);
+            participant=none;
+        };
+        for (auto hook:overrides) if (scaled || !hook.scaled) part(name_of(hook),hook.before);
+        for (auto hook:draw.shaderCommands) if (hook.before) part(name_of(hook),hook.before);
         if (!draw.single) for (const auto &rule:program.materials) if (draw.pixelFilter==rule.filter) {
             material=&rule;
             if (!result.nativeOnly) run(rule.before);
@@ -272,11 +307,14 @@ Output Machine::execute(const Input &draw) {
         }
         collectingRoutes=true;
         for (const auto &t:triggers) {
-            if (!t.accepts(draw.arguments(),scaled)) continue;
+            if (!t.accepts(draw.arguments(),scaled) || left_out(t.command)) continue;
             result.matched=true;
             ++program.stats.matches;
+            participant=t.command;
+            if (t.broken) throw Fault{program.symbols[t.broken].name};
             enter(t.command);
         }
+        participant=none;
         collectingRoutes=false;
         if (!routes.empty()) resolve_routes();
         if (result.matched && result.draws.empty() && !result.skip &&
@@ -289,29 +327,47 @@ Output Machine::execute(const Input &draw) {
                 result.skip=true;
             }
         }
-        for (const auto &t:triggers) if (t.post && t.accepts(draw.arguments(),scaled)) enter(t.post);
+        for (const auto &t:triggers) if (t.post && t.accepts(draw.arguments(),scaled)) part(t.command,t.post);
         if (material && !result.nativeOnly) run(material->after);
-        for (auto hook:draw.shaderCommands) if (hook.after) enter(hook.after);
-        for (auto hook:overrides) if (hook.after && (scaled || !hook.scaled)) enter(hook.after);
+        for (auto hook:draw.shaderCommands) if (hook.after) part(name_of(hook),hook.after);
+        for (auto hook:overrides) if (hook.after && (scaled || !hook.scaled)) part(name_of(hook),hook.after);
         if (!materialStack.empty()) throw Fault{"unpaired material save"};
         if (draw.sharedPoseConfigs && !rollingDraws.bind(result,draw.sharedPoseConfigs)) throw KeepOriginal{};
         if ((aborted && redirects.pending()) || !redirects.finish(draw,result,frameNo)) throw KeepOriginal{};
+        // One section of a file often hides the mesh that another replaces.
+        // Do not leave a hole when only the replacement failed.
+        if (!excluded.empty() && result.skip && result.draws.empty() &&
+            std::any_of(triggers.begin(),triggers.end(),[&](const Trigger &failed) {
+                return left_out(failed.command) && std::any_of(triggers.begin(),triggers.end(),[&](const Trigger &t) {
+                    return t.file==failed.file && t.accepts(draw.arguments(),scaled) && !left_out(t.command);
+                });
+            })) {
+            result.failed=true;
+            throw KeepOriginal{};
+        }
+        if (omitted && result.skip && result.draws.empty())
+            throw Fault{"missing "+program.symbols[omitted].name};
     } catch (const KeepOriginal &) {
         result.poses.reset();
         // Keep the identity observations across frames. Roll back all
         // ordinary script changes and discard the entire partial batch.
         result.draws.clear();
         result.skip=false;
-        return result;
+        return true;
     } catch (const Fault &e) {
         result.poses.reset();
         record_fault(e.what);
+        if (exclude(draw,triggers,overrides,scaled)) {
+            for (auto it=savedLimits.rbegin();it!=savedLimits.rend();++it) *it->first=it->second;
+            for (const auto &[pack,draws]:packDraws) packCosts[pack].draws-=draws;
+            return false;
+        }
         result.draws.clear();
         result.skip=false;
     }
     scope.failed=result.failed || result.missingTexture;
     if (!scope.failed && result.matched) hiddenUidThisFrame|=draw.uidControlled&draw.uidHidden;
-    return result;
+    return true;
 }
 } // namespace ef::script
 

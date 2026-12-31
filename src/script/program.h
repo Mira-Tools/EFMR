@@ -35,7 +35,7 @@ enum class Op : unsigned char {
     Abort, ResetLimit, CheckRange, FillPool, CaptureOrOpaque, BindBackBuffer, IdentityQuery,
     DrawIndirect, RenderIndirect, DispatchIndirect, Palette, NativeTranslucent, FollowAnchor, Follow,
     BranchInstances, FilterAssign, FilterSlots, ExtractConstants,
-    CheckPixels, SetLiteral, ClearBinding, BindGeometry, Sound
+    CheckPixels, SetLiteral, ClearBinding, BindGeometry, Sound, Missing
 };
 struct Instruction {
     Op op;
@@ -110,6 +110,9 @@ struct TextureFilter {
     Metadata values,previous;
 };
 struct Iteration {u32 count{},input{},output{},instructions{};};
+// The section header identifies the declaring part even when its first
+// directive is in the next part of a joined entry.
+struct SectionSource {u32 file{},line{};};
 struct FrameLimit {
     u32 maximum{},frame{},used{};
     bool acquire(u32 now) {
@@ -129,6 +132,8 @@ struct List {
     Id post{};
     CoreKernel kernel{};
     bool custom{},core{},textLayout{},textDraw{},nativeCommand{},inlinePost{},linearText{};
+    bool native{}; // from an .efvk entry
+    SectionSource source;
     // A ShaderOverride that only acts while some follow anchor is scaled.
     bool scaledOnly{};
     // The Mod folder that declares it, for the cost of each pack.
@@ -176,6 +181,9 @@ struct Trigger {
     }
     std::optional<float> filter;
     std::shared_ptr<WardrobeStart> wardrobe;
+    // The reason that every run of this section fails, if one is known.
+    Id broken{};
+    u32 file{};
 };
 struct BufferRule {
     Id command{},post{};
@@ -208,9 +216,6 @@ struct KeyButton {
     float since{};
     bool sampled{},pressed{};
 };
-// The section header identifies the declaring part even when its first
-// directive is in the next part of a joined entry.
-struct SectionSource {u32 file{},line{};};
 struct Key {
     enum Type { Activate, Hold, Toggle, Cycle, Triggered } type=Activate;
     KeyButton forward,back;

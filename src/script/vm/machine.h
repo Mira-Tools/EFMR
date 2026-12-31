@@ -9,6 +9,7 @@
 #include "efmi/core_kernels.h"
 #include "rolling_draw.h"
 #include "frame_streams.h"
+#include <algorithm>
 #include <chrono>
 
 namespace ef::script {
@@ -234,6 +235,37 @@ struct Machine {
         View resource;
     };
     std::vector<SavedElement> savedElements;
+    // The section whose commands are running at the top level of a draw. A
+    // section that fails is left out and the draw runs again without it, so
+    // that other Mods on the same mesh keep working.
+    Id participant{};
+    std::vector<Id> excluded;
+    bool left_out(Id id) const {
+        return !excluded.empty() && std::find(excluded.begin(),excluded.end(),id)!=excluded.end();
+    }
+    bool exclude(const Input &draw,std::span<const Trigger> triggers,std::span<const ShaderCommands> overrides,bool scaled);
+    // The last undeclared section that this draw's commands left out.
+    // Without its replacement a hidden mesh would leave a hole.
+    Id omitted{};
+    // Frame limits taken by a run that is repeated.
+    std::vector<std::pair<FrameLimit *,FrameLimit>> savedLimits;
+    bool acquire(FrameLimit &limit) {
+        if (!limit.maximum) return true;
+        if (out) savedLimits.emplace_back(&limit,limit);
+        return limit.acquire(frameNo);
+    }
+    // Outside a draw nothing falls back to the game. A faulty command in a
+    // legacy list is skipped there and the rest of the list still runs.
+    bool tolerant{};
+    struct Tolerance {
+        bool &flag;
+        explicit Tolerance(bool &tolerant):flag(tolerant) {flag=true;}
+        ~Tolerance() {flag=false;}
+    };
+    void run_tolerant(Id id) {
+        const Tolerance scope(tolerant);
+        run(id);
+    }
     int write_element(Id id,int index,bool scalar);
     void finish_ranges(bool failed);
     struct ImageCopy {
@@ -265,16 +297,22 @@ struct Machine {
         return id;
     }
     Output execute(const Input &draw);
+    // False if the draw must run again without an excluded section.
+    bool execute(const Input &draw,std::span<const Trigger> triggers,std::span<const ShaderCommands> overrides,Output &result);
     void run(Id id, unsigned depth=0);
     // A list that the game calls, by a draw or a frame. While something
     // measures, its time and draws go to the pack that declares it.
     bool measured{};
     std::vector<PackCost> packCosts;
+    // Draws that this run of a draw's sections added to each pack.
+    std::vector<std::pair<u32,uint64_t>> packDraws;
     void enter(Id id) {
         if (measured) run_measured(id);
         else run(id);
     }
     void run_measured(Id id);
+    // Only a tolerant run stores the position of each command.
+    template<bool Tolerant> void run_commands(List &list,unsigned depth,size_t pc,size_t *at);
     void set_material(const Instruction &instruction);
     void bind(const Transfer &transfer);
     void assign(const Transfer &transfer,View value,std::optional<int> element={});

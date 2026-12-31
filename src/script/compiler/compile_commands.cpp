@@ -87,6 +87,8 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
     const auto first=code.size();
     list.custom=section.name.starts_with("customshader");
     list.pack=links.pack;
+    list.native|=native;
+    if (first==0) list.source={sourceFile,section.header};
     if (!after) locals.clear();
     if (!after && list.custom) graphics_pass(list,section,dir);
     struct Block { size_t test; std::vector<size_t> ends; };
