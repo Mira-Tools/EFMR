@@ -29,7 +29,8 @@ inline int load_report(const std::filesystem::path &mods) {
     std::cout<<"Scripts files="<<s.files<<" native="<<s.nativeEntries<<" commands="<<s.actions
              <<" selectors="<<s.selectors<<" projections="<<s.projectionPasses
              <<" legacyVertexFilters="<<s.legacyVertexFilters<<" invalid="<<s.invalid<<" fallback="<<s.fallbackPacks
-             <<" unprovided="<<s.unprovided<<" compileMs="<<ms(ready-start)
+             <<" unprovided="<<s.unprovided<<" missingReferences="<<s.missingReferences
+             <<" repeatedSections="<<s.repeatedSections<<" reorderedOverrides="<<s.reorderedOverrides<<" compileMs="<<ms(ready-start)
              <<" activateMs="<<ms(finish-ready)<<" totalMs="<<ms(finish-start)<<'\n';
     if (loaded.cb && loaded.PeakPagefileUsage)
         std::cout<<"Process startPrivateBytes="<<initial.PrivateUsage<<" privateBytes="<<loaded.PrivateUsage

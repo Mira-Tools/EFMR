@@ -184,6 +184,28 @@ size_t Scripts::failure_count() const {
     for (const auto &[_,n]:impl->program.failures) total+=n;
     return total;
 }
+string Scripts::order_notes(size_t limit) const {
+    const auto &p=impl->program;
+    std::ostringstream s;
+    const auto place=[&](script::SectionSource at) {
+        const auto [path,line]=p.locate(at);
+        return path+":"+std::to_string(line);
+    };
+    size_t left=limit;
+    for (const auto &r:p.repeated) {
+        if (!left) break;
+        --left;
+        s<<"Repeated section "<<r.name<<" "<<place(r.again)<<" first "<<place(r.first)<<'\n';
+    }
+    for (const auto &r:p.reordered) {
+        if (!left) break;
+        --left;
+        s<<"Override order hash="<<std::hex<<r.hash<<std::dec<<" "<<r.first<<" "<<place(r.firstSource)
+         <<" runs before "<<r.second<<" "<<place(r.secondSource)<<'\n';
+    }
+    if (const auto total=p.repeated.size()+p.reordered.size();total>limit) s<<"More of these: "<<total-limit<<'\n';
+    return s.str();
+}
 string Scripts::unprovided() const {
     std::ostringstream s;
     for (const auto &u:impl->program.unprovided)

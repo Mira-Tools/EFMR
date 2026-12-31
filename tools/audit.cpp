@@ -264,6 +264,9 @@ int wmain(int argc, wchar_t **argv) {
               << " IB selectors, " << s.callbacks << " callbacks, " << s.invalid << " uncompiled, "
               << s.dispatches<<" dispatches, "<< s.errors << " execution failures, "<<s.unprovided
               << " unprovided variables\n" << vm.diagnostics(32) << vm.unprovided();
+    std::cout<<"Section order: "<<s.repeatedSections<<" repeated sections, "<<s.reorderedOverrides
+             <<" override pairs in another order than DX11, "<<s.missingReferences<<" missing references, "
+             <<s.ignoredSettings<<" ignored settings\n"<<vm.order_notes();
     size_t hide = 0, mesh = 0;
     for (const auto &[_, rules] : p.by_hash) {
         for (auto &rule : rules) {

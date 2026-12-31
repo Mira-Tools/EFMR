@@ -387,6 +387,10 @@ struct Program {
     std::vector<UnprovidedRead> unprovided;
     std::vector<Pack> packs;
     std::vector<PackNeed> packNeeds;
+    struct Repeated {string name;SectionSource first,again;};
+    std::vector<Repeated> repeated;
+    struct Reordered {u32 hash{};string first,second;SectionSource firstSource,secondSource;};
+    std::vector<Reordered> reordered;
     std::array<Id,2> cursorImages{}; // mask and colour
 
     Id intern(string n) {

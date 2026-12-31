@@ -247,8 +247,25 @@ void Compiler::load_override(const Section &s,Id key,const fs::path &dir) {
         if (t.post || !program.lists.at(key).code.empty()) program.bufferCommands=true;
     } else {
         if (native && hash && t.indexRule && t.count && !t.range.scaledOnly) wardrobe_selector(t);
+        if (!native && hash) overrideNames.emplace(key,space+"\\"+s.name.substr(SV("textureoverride").size()));
         program.triggers[hash].push_back(t);
     }
+}
+
+// Both loaders read a repeated global section as a continuation. The DX11
+// one ignores any other section whose name its namespace already used. This
+// runtime runs or merges them, which existing packs may rely on.
+void Compiler::note_section(const Section &s) {
+    constexpr SV kinds[]={"textureoverride","commandlist","customshader","shaderoverride","shaderregex",
+                          "resource","pool","filter","key","preset"};
+    if (std::none_of(std::begin(kinds),std::end(kinds),[&](SV kind){return s.name.starts_with(kind);})) return;
+    const std::hash<SV> hash;
+    const auto key=uint64_t(hash(s.name))^(uint64_t(hash(space))*0x9e3779b97f4a7c15ull);
+    const SectionSource here{sourceFile,s.header};
+    const auto [it,added]=seenSections.try_emplace(key,here);
+    if (added) return;
+    program.repeated.push_back({space.empty()?s.name:space+"\\"+s.name,it->second,here});
+    ++program.stats.repeatedSections;
 }
 
 void Compiler::load_file(const File &f) {
@@ -280,6 +297,7 @@ void Compiler::load_file(const File &f) {
     load_shader_rules(f);
     for (const auto &s:f.sections) {
         ++program.stats.sections;
+        if (!native) note_section(s);
         sourceLine=s.numbers.empty()?0:s.numbers.front();
         locals.clear();
         proportionScope=nullptr;

@@ -71,6 +71,13 @@ EFF 和 BEM 作者包可用[离线导入工具](author-import.md)生成单独的
 
 `cursor_mask` 和 `cursor_color` 是当前系统光标的两张位图，可以赋给资源或着色器槽，也可以和 `null` 比较，用来自己画鼠标指针。行的顺序从下到上。换了光标形状才重新读取，动画光标只取第一帧。黑白光标没有 `cursor_color`，着色器同时要求两张图时这一笔不画。
 
+### 与 DX11 的顺序差异
+
+以下两种情况的执行结果与 XXMI 不同。EFMR 保持原来的行为，只在日志和 `ef_audit` 里列出段名、文件和行号，数量是日志里的 `repeatedSections` 和 `reorderedOverrides`。
+
+* 同一命名空间里同名的段（`[Constants]`、`[Present]` 除外）：XXMI 只认第一个，EFMR 全部生效。
+* 同一哈希、同一优先级的 `[TextureOverride]`：XXMI 按命名空间和段名排序，EFMR 按文件和书写顺序。写 `match_priority` 可以让两边一致。
+
 ### 不会触发命令的部分
 
 游戏自身的计算派发不触发命令。只写了 `cs_5_0`、`gs_5_0` 等阶段的 `[ShaderRegex]` 计入日志的 `unsupportedRegex`。`[ClearRenderTargetView]` 等四个段没有对应的 Vulkan 调用，不会执行。

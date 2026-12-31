@@ -605,6 +605,49 @@ $dispatched=1
     return 0;
 }
 
+// Repeated sections and equal priorities run as before. They are listed
+// because the DX11 loader reads them differently.
+static int order() {
+    const fs::path mods="order-case/Mods";
+    fs::create_directories(mods/"b");
+    std::ofstream(mods/"a.ini")<<R"(namespace=one
+[Constants]
+global $n=0
+[Constants]
+global $m=2
+[CommandListStep]
+$n=$n+1
+[TextureOverrideZulu]
+hash=70000001
+match_index_count=3
+$last=1
+run=CommandListStep
+[TextureOverrideAlpha]
+hash=70000001
+match_index_count=3
+$last=2
+[TextureOverrideOther]
+hash=70000001
+match_index_count=6
+[TextureOverrideFirst]
+hash=70000001
+match_index_count=3
+match_priority=-1
+)";
+    std::ofstream(mods/"b/b.ini")<<"namespace=one\n[CommandListStep]\n$n=$n+10\n[TextureOverrideZulu]\nhash=70000002\n";
+    std::ofstream(mods/"b/c.ini")<<"namespace=two\n[CommandListStep]\n$n=1\n";
+    ef::Scripts vm;
+    vm.load(mods);
+    CHECK(!vm.execute({0x70000001,3}).failed && vm.value("$\\one\\n")==11 && vm.value("$\\one\\last")==2);
+    CHECK(vm.stats().repeatedSections==2 && vm.stats().reorderedOverrides==1);
+    const auto notes=vm.order_notes();
+    CHECK(notes=="Repeated section one\\commandliststep Mods\\b\\b.ini:2 first Mods\\a.ini:6\n"
+                 "Repeated section one\\textureoverridezulu Mods\\b\\b.ini:4 first Mods\\a.ini:8\n"
+                 "Override order hash=70000001 one\\zulu Mods\\a.ini:8 runs before one\\alpha Mods\\a.ini:13\n");
+    CHECK(vm.order_notes(1).ends_with("first Mods\\a.ini:6\nMore of these: 2\n"));
+    return 0;
+}
+
 static int label_guard() {
     const fs::path mods="text-signature-case/Mods";
     fs::create_directories(mods);
@@ -756,6 +799,7 @@ int main() {
     CHECK(custom_states()==0);
     CHECK(operands()==0);
     CHECK(cursor()==0);
+    CHECK(order()==0);
     CHECK(live_conditions()==0);
     CHECK(frame_operands()==0);
     CHECK(label_guard()==0);

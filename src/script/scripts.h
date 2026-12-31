@@ -176,6 +176,9 @@ struct Statistics {
     size_t missingReferences{};
     // Settings that only concern D3D11 resources.
     size_t ignoredSettings{};
+    // Sections and orders that the DX11 loader treats differently, see
+    // Scripts::order_notes().
+    size_t repeatedSections{},reorderedOverrides{};
     MaterialFeatures features;
     uint64_t instructions{}, dispatches{}, matches{}, errors{}, keyActivations{},coreNs{},missingTextures{};
 };
@@ -312,6 +315,10 @@ public:
     std::string diagnostics(size_t limit = 6) const;
     // One line per variable that an expression reads and nothing provides.
     std::string unprovided() const;
+    // One line per section that the DX11 loader would ignore because its
+    // name was used before, and per pair of equal-priority overrides that it
+    // would run the other way round. Nothing here changes what runs.
+    std::string order_notes(size_t limit=SIZE_MAX) const;
     // Total count of recorded loading and execution faults.
     size_t failure_count() const;
     // Key bindings and native menu controls in the order that control

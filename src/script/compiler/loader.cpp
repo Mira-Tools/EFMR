@@ -400,6 +400,33 @@ void Compiler::drop_missing_references() {
     }
 }
 
+// DX11 runs overrides of one hash and priority by name, this runtime by
+// file and position. List the pairs that swap places and can both match a
+// draw. Only those that share a variable or a slot really notice.
+void Compiler::note_override_order() {
+    for (const auto &[hash,rules]:program.triggers) {
+        if (!hash || rules.size()<2) continue;
+        for (size_t i=0;i<rules.size();++i) for (size_t j=i+1;j<rules.size();++j) {
+            const auto &a=rules[i],&b=rules[j];
+            if (a.priority!=b.priority) break;
+            const auto first=overrideNames.find(a.command),second=overrideNames.find(b.command);
+            if (first==overrideNames.end() || second==overrideNames.end() || first->second<=second->second) continue;
+            const auto apart=[](const DrawTest &x,const DrawTest &y) {
+                return x.op==DrawTest::Equal && y.op==DrawTest::Equal && x.value!=y.value;
+            };
+            const auto &x=a.range,&y=b.range;
+            if (apart(x.indices,y.indices) || apart(x.first,y.first) || apart(x.base,y.base) || apart(x.instances,y.instances) ||
+                apart(x.start,y.start) || apart(x.vertices,y.vertices)) continue;
+            program.reordered.push_back({hash,first->second,second->second,program.lists.at(a.command).source,
+                                         program.lists.at(b.command).source});
+        }
+    }
+    std::sort(program.reordered.begin(),program.reordered.end(),[](const auto &a,const auto &b) {
+        return std::tie(a.hash,a.first,a.second)<std::tie(b.hash,b.first,b.second);
+    });
+    program.stats.reorderedOverrides=program.reordered.size();
+}
+
 // A section whose first unconditional commands contain one that could not
 // be compiled fails on every draw. Knowing this up front saves a draw with
 // several sections from running them all twice.
@@ -564,6 +591,7 @@ void Compiler::load(const fs::path &mods,std::stop_token stop) {
         [](const auto &a,const auto &b){return a.priority<b.priority;});
     for (auto &[hash,v]:program.triggers)
         std::stable_sort(v.begin(),v.end(),[](auto &a,auto &b){return a.priority<b.priority;});
+    note_override_order();
     program.imageCommands.clear();
     if (auto it=program.triggers.find(0);it!=program.triggers.end())
         for (const auto &t:it->second)

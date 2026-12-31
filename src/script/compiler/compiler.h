@@ -134,6 +134,11 @@ private:
     Id literal(float value);
     Id reference(Id id,bool proportion);
     void find_iterations();
+    std::unordered_map<uint64_t,SectionSource> seenSections;
+    // Full names of the overrides, for the order in which DX11 runs them.
+    std::unordered_map<Id,string> overrideNames;
+    void note_section(const Section &section);
+    void note_override_order();
     void drop_missing_references();
     void link_phases();
     void find_broken_triggers();
