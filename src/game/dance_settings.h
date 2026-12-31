@@ -1,4 +1,5 @@
 #pragma once
+#include "motion/chain.h"
 #include <array>
 #include <filesystem>
 #include <string>
@@ -19,6 +20,9 @@ struct Settings {
     bool stopOnMove=true,stopInFight=true;
     float volume=.6f,fade=.4f;
     float cameraDistance=1,cameraHeight=0,cameraFov=0; // factor, metres, degrees
+    bool skirt=true;                      // swing what no cloth moves
+    std::vector<std::string> skirtBones;  // parts of bone names, empty for a ring of strands
+    motion::SkirtSettings skirtShape;
     bool operator==(const Settings &) const=default;
 };
 Settings parse_settings(std::string_view text);

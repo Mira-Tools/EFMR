@@ -15,6 +15,9 @@ struct GameBone {
 // What to write into one bone of the game, relative to its parent.
 struct Placement {int bone{};Vec3 position{};Quat rotation{0,0,0,1};bool move{};};
 
+// A bone name without blanks, underscores and case. Exporters differ in them.
+std::string plain(std::string_view name);
+
 // Both spaces are left-handed. MMD models face the other way.
 inline Vec3 to_game(Vec3 v) {return {-v.x,v.y,-v.z};}
 inline Quat to_game(Quat q) {return {-q.x,q.y,-q.z,q.w};}
@@ -54,6 +57,10 @@ public:
     Retarget(const Skeleton &source,std::vector<GameBone> game);
     // Metres of the game per MMD unit, from the length of the legs.
     float scale() const {return ratio;}
+    // Every bone as the last apply left it, in root space. Bones without a
+    // drive rest on their parents.
+    std::span<const Vec3> positions() const {return position;}
+    std::span<const Quat> rotations() const {return rotation;}
     // The bones to write, parents first. `stage` places the performance in
     // root space, so it can stand still while the character's root moves,
     // and so several characters can share one formation.

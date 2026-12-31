@@ -83,6 +83,17 @@ struct Binder {
         if (!out) lack(name);
         return out!=nullptr;
     }
+    // System.Type of a class. It serves for the rest of the process.
+    Object type_object(Object klass) {
+        Object (*type)(Object){};
+        Object (*object)(Object){};
+        Weak (*keep)(Object,bool){};
+        if (!klass || !exported(type,"il2cpp_class_get_type") || !exported(object,"il2cpp_type_get_object") ||
+            !exported(keep,"il2cpp_gchandle_new")) return nullptr;
+        const auto out=object(type(klass));
+        if (out) keep(out,false);
+        return out;
+    }
 };
 
 inline Object field(Object o,size_t offset) {
@@ -107,12 +118,14 @@ struct Live {
     il2cpp::Fields fields;
     // A strong handle for any thread that is attached to the domain.
     Weak (*keep)(Object,bool){};
+    Object (*object_class)(Object){};
     // Object.m_CachedPtr, null once Unity destroyed the native side.
     size_t cachedPtr=SIZE_MAX;
     HMODULE module{};
     void bind(Binder &b) {
         module=b.game;
         b.exported(keep,"il2cpp_gchandle_new");
+        b.exported(object_class,"il2cpp_object_get_class");
         cachedPtr=b.offset(b.type("UnityEngine","Object"),"m_CachedPtr");
     }
     bool alive(Object o) const {return o && field(o,cachedPtr)!=nullptr;}
@@ -123,6 +136,18 @@ struct Live {
         const auto chars=n>0?api.string_chars(string):nullptr;
         for (int i=0;i<n;++i) out+=chars[i]<0x80?char(chars[i]):'?';
         return out;
+    }
+    // Adds the references of a System.Collections.Generic.List.
+    void append(Object list,std::vector<Object> &out) const {
+        if (!list) return;
+        const auto klass=object_class(list);
+        const auto items=fields.class_get_field_from_name(klass,"_items"),size=fields.class_get_field_from_name(klass,"_size");
+        if (!items || !size) return;
+        const auto array=field(list,fields.field_get_offset(items));
+        int32_t count{};
+        std::memcpy(&count,static_cast<char *>(list)+fields.field_get_offset(size),sizeof(count));
+        for (int32_t i=0;i<count && size_t(i)<length(array);++i)
+            if (const auto o=elements<Object>(array)[i]) out.push_back(o);
     }
     Object read_static(Object slot) const {
         Object value{};

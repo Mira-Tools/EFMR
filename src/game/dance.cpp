@@ -2,6 +2,7 @@
 #include "actor_rig.h"
 #include "camera.h"
 #include "camera_settings.h"
+#include "cloth.h"
 #include "dance_settings.h"
 #include "face.h"
 #include "game_state.h"
@@ -44,6 +45,7 @@ struct Dancer {
     actor::Rig rig;
     face::Rig face;
     std::unique_ptr<motion::Retarget> map;
+    std::unique_ptr<motion::Skirt> skirt; // null when cloth or nothing hangs there
     size_t part{};
     motion::Place place;
     std::vector<motion::Placement> placed;
@@ -62,6 +64,7 @@ struct Module {
     engine::Link link;
     actor::Engine actors;
     face::Engine faces;
+    cloth::Reader cloths;
     state::Reader scenes;
     Call<int32_t()> frameCount;
     Call<bool(Object)> idling;
@@ -232,6 +235,28 @@ void take_face(Module &s,Dancer &d,const motion::Performance::Dancer &part) {
     note(s,std::move(text));
 }
 
+// The skirt of a character, except for what the game's cloth moves.
+void take_skirt(Module &s,Dancer &d) {
+    auto strands=motion::Skirt::find(d.rig.bind,s.active.skirtBones);
+    if (strands.empty()) return;
+    const auto first=d.rig.bind[size_t(strands[0][0])].name;
+    if (const auto &lacks=s.cloths.lacks();!lacks.empty()) return note(s,"skirt unavailable: missing "+lacks);
+    std::vector<Object> roots,spared;
+    s.cloths.moved(s.game,s.actors.model(d.rig),roots,spared);
+    const auto has=[](const std::vector<Object> &list,Object o) {return std::find(list.begin(),list.end(),o)!=list.end();};
+    const auto taken=[&](int bone) {
+        for (;bone>0;bone=d.rig.bind[size_t(bone)].parent) {
+            if (has(spared,d.rig.bones[size_t(bone)])) return false;
+            if (has(roots,d.rig.bones[size_t(bone)])) return true;
+        }
+        return false;
+    };
+    const auto all=strands.size();
+    std::erase_if(strands,[&](const auto &strand) {return std::any_of(strand.begin(),strand.end(),taken);});
+    if (!strands.empty()) d.skirt=std::make_unique<motion::Skirt>(d.rig.bind,strands);
+    note(s,"skirt strands="+std::to_string(strands.size())+" cloth="+std::to_string(all-strands.size())+" first="+first);
+}
+
 bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t index) {
     finish(s,"replaced");
     std::string why;
@@ -248,7 +273,7 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
     float head=0;
     for (size_t i=0;i<cast.size();++i) {
         Dancer d;
-        if (!s.actors.capture(s.game,cast[i],d.rig,why)) {
+        if (!s.actors.capture(s.game,cast[i],d.rig,why,s.active.skirt)) {
             if (!i) {problem(s,why);return false;}
             continue;
         }
@@ -278,6 +303,8 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
         if (s.idling && s.stopIdling && s.idling(d.rig.animation)) s.stopIdling(d.rig.animation,true);
         s.actors.grow(s.game,d.rig,true);
         take_face(s,d,show->dancers[d.part]);
+        // A dance goes on without it.
+        if (s.active.skirt) try {take_skirt(s,d);} catch (...) {note(s,"skirt unavailable: failed");}
         s.dancers.push_back(std::move(d));
     }
     s.headScale=head>0?std::clamp(head/(headUnits*unit),.5f,2.f):1.f;
@@ -397,6 +424,8 @@ void advance(Module &s) {
         const camera::Quat back{-root.rotation.x,-root.rotation.y,-root.rotation.z,root.rotation.w};
         const Transform stage{camera::rotate(back,d.place.position-root.position)*(1/d.rig.size),camera::normalize(back*d.place.rotation)};
         d.map->apply(s.poses[d.part],d.placed,stage);
+        if (d.skirt) d.skirt->solve(d.map->positions(),d.map->rotations(),camera::rotate(back,{0,-1,0}),hold?0:step,
+                                    s.active.skirtShape,d.placed);
         d.bones.resize(d.placed.size());
         for (size_t i=0;i<d.placed.size();++i) {
             auto &bone=d.bones[i];
@@ -586,6 +615,7 @@ bool discover(Binder &b) {
     s.actors.bind(b);
     s.scenes.bind(b);
     s.faces.bind(b);
+    s.cloths.bind(b);
     Call<void(Object,float)> late;
     b.call(late,b.type("Beyond.Gameplay.View","CameraManager"),"TailLateTick",Void,{{Float}});
     {

@@ -68,6 +68,21 @@ Settings parse_settings(std::string_view text) {
         else if (key=="camera_distance") ok=number(value,.25f,4,s.cameraDistance);
         else if (key=="camera_height") ok=number(value,-2,2,s.cameraHeight);
         else if (key=="camera_fov") ok=number(value,-60,60,s.cameraFov);
+        else if (key=="skirt") ok=flag(value,s.skirt);
+        else if (key=="skirt_bones") {
+            for (auto rest=value;value!="auto" && !rest.empty();) {
+                const auto comma=rest.find(',');
+                const auto name=trim(rest.substr(0,comma));
+                if (motion::plain(name).empty()) return invalid;
+                s.skirtBones.emplace_back(name);
+                rest.remove_prefix(comma==rest.npos?rest.size():comma+1);
+            }
+            ok=!value.empty();
+        }
+        else if (key=="skirt_gravity") ok=number(value,0,1,s.skirtShape.gravity);
+        else if (key=="skirt_follow") ok=number(value,0,2,s.skirtShape.follow);
+        else if (key=="skirt_smoothing") ok=number(value,0,.95f,s.skirtShape.smoothing);
+        else if (key=="skirt_radius") ok=number(value,0,2,s.skirtShape.radius);
         else {
             const auto it=std::find(std::begin(keyNames),std::end(keyNames),key);
             if (it==std::end(keyNames)) return invalid;

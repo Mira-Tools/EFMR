@@ -1,4 +1,5 @@
 #include "actor_rig.h"
+#include "motion/chain.h"
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -105,19 +106,8 @@ void Engine::bind(engine::Binder &b) {
     b.call(bindposes,mesh,"get_bindposes",29,{});
     b.want(getBounds,renderer,"get_localBounds_Injected",Void,{{ValueType}});
     b.want(setBounds,renderer,"set_localBounds_Injected",Void,{{ValueType}});
-    Object (*class_type)(Object){};
-    Object (*type_object)(Object){};
-    Weak (*keep)(Object,bool){};
-    if (!b.exported(class_type,"il2cpp_class_get_type") || !b.exported(type_object,"il2cpp_type_get_object") ||
-        !b.exported(keep,"il2cpp_gchandle_new")) return;
-    // The type objects serve for the rest of the process.
-    const auto type=[&](Object klass) -> Object {
-        const auto object=klass?type_object(class_type(klass)):nullptr;
-        if (object) keep(object,false);
-        return object;
-    };
-    solverType=type(solver);
-    skinType=type(skin);
+    solverType=b.type_object(solver);
+    skinType=b.type_object(skin);
 }
 bool Engine::members(const engine::Live &,std::array<Object,4> &out) const {
     out={};
@@ -128,7 +118,7 @@ bool Engine::members(const engine::Live &,std::array<Object,4> &out) const {
     for (int32_t i=0;i<count;++i) out[size_t(i)]=member(manager,i);
     return true;
 }
-bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string &problem) const {
+bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string &problem,bool hanging) const {
     const auto refuse=[&](const char *why) {
         problem=why;
         release(live,out);
@@ -160,6 +150,14 @@ bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string
     }
     for (size_t i=1;i<nodes.size();++i) if (body_bone(nodes[i].name))
         for (int n=int(i);n>=0 && !nodes[size_t(n)].used;n=nodes[size_t(n)].parent) nodes[size_t(n)].used=true;
+    if (hanging) {
+        std::vector<char> below(nodes.size());
+        for (size_t i=1;i<nodes.size();++i) {
+            const auto name=motion::plain(nodes[i].name);
+            below[i]=motion::body_part(name)?name=="bip001pelvis" || name=="bip001spine":below[size_t(nodes[i].parent)];
+            nodes[i].used|=below[i]!=0;
+        }
+    }
     // Parents come first already. Number what remains.
     std::vector<int> index(nodes.size(),-1);
     for (size_t i=0;i<nodes.size();++i) if (nodes[i].used) {

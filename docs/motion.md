@@ -72,6 +72,12 @@ fade=0.4
 camera_distance=1
 camera_height=0
 camera_fov=0
+skirt=on
+skirt_bones=auto
+skirt_gravity=0.2
+skirt_follow=1.12
+skirt_smoothing=0.2
+skirt_radius=0.95
 ```
 
 - `play` starts the current performance and stops it when pressed again. `next` and `previous` start the neighbouring one. Key names are those of the [free camera](camera.md). A key already used by a script, the camera or the runtime is refused and named in the log.
@@ -120,6 +126,20 @@ Motion face controls=74/132 matched=あ,い,まばたき unmatched=照れ availa
 - Foot placement on slopes, hand targets and looking at things are switched off for the dancer, because they would bend the pose.
 - A motion made for a model with other proportions keeps its directions. Hands that touch each other or the face in the original can miss by a few centimetres.
 
+## Skirts
+
+The game's cloth goes on during a dance and moves the skirts, sleeves and hair it always moves. Some skirts have bones but no cloth. A motion says nothing about them either, so they would stay stiff while a leg goes through them. With `skirt=on` EFMR swings these bones itself for as long as a performance plays.
+
+- A strand of bones counts as part of a skirt when it hangs from the hips, reaches below them and is one of at least four around the body. Tails, hair, wings, weapons and props are left out by name. A strand with one bone that the game's cloth moves stays with the cloth.
+- `skirt_bones` replaces this rule with parts of bone names, separated by commas, such as `skirt_bones=ribbon,coat`. Blanks, underscores and case do not matter. Strands of cloth are still left alone.
+- `skirt_follow` is how far a strand swings out when the thigh below it rises, in degrees per degree. `skirt_gravity` from 0 to 1 is how far the strands of a leaning body turn to the vertical. Upside down they keep their shape. `skirt_smoothing` is the part of the last pose that is left after 1/60 second.
+- `skirt_radius` scales the thickness of the legs that the strands keep out of. Raise it when skin still shows, lower it when the skirt looks inflated. What the clothes already overlap when the character stands straight is allowed.
+- `skirt` and `skirt_bones` count from the next performance on. The other values take effect with F10.
+
+Only bones of the game's own skeleton can move. A Mod that brings a skeleton of its own keeps its strands as they are.
+
 ## Diagnostics
 
 The interval log has one `Motion` line when something changed: the state, the number of sets, how often performances started and stopped, why the last one stopped, and the counters of the places where the pose is written. `solversSkipped` counts foot placement left out for a dancer and `clothWrites` counts poses renewed right before cloth and `faceWrites` faces written after the game's own. A folder that cannot be used is named once with the reason.
+
+`Motion skirt strands=` is written for each dancer that has any: how many strands EFMR swings, how many the game's cloth keeps (`cloth`) and the name of the first bone. `Motion skirt unavailable: missing` names what this version of the game lacks. The dance then goes on without it.

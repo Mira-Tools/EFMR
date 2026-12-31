@@ -8,18 +8,18 @@ using namespace camera;
 namespace {
 Quat inverse(Quat q) {return {-q.x,-q.y,-q.z,q.w};}
 float length(Vec3 v) {return std::sqrt(dot(v,v));}
-// Exporters differ in blanks, underscores and case.
-std::string plain(std::string_view name) {
-    std::string out;
-    for (const char c:name) if (c!=' ' && c!='_') out+=c>='A' && c<='Z'?char(c+32):c;
-    return out;
-}
 // The turn of q about a unit axis, in radians.
 float twist_angle(Quat q,Vec3 axis) {
     if (q.w<0) q={-q.x,-q.y,-q.z,-q.w};
     return 2*std::atan2(dot({q.x,q.y,q.z},axis),q.w);
 }
 Quat about(Vec3 axis,float radians) {return axis_angle(axis,radians*180/pi);}
+}
+
+std::string plain(std::string_view name) {
+    std::string out;
+    for (const char c:name) if (c!=' ' && c!='_') out+=c>='A' && c<='Z'?char(c+32):c;
+    return out;
 }
 
 Retarget::Retarget(const Skeleton &source,std::vector<GameBone> game):bones(std::move(game)),

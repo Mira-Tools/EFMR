@@ -42,8 +42,10 @@ public:
     Object main() const {return mainCharacter();}
     // The squad by slot, null for an empty one. False while it loads.
     bool members(const engine::Live &live,std::array<Object,4> &out) const;
-    // Null for an entity without a usable model, with the reason.
-    bool capture(const engine::Live &live,Object entity,Rig &out,std::string &problem) const;
+    // False for an entity without a usable model, with the reason. `hanging`
+    // adds what hangs from the hips to the bones of the body.
+    bool capture(const engine::Live &live,Object entity,Rig &out,std::string &problem,bool hanging=false) const;
+    Object model(const Rig &rig) const {return gameObject(rig.animator);}
     void release(const engine::Live &live,Rig &rig) const;
     // The model still is this character's. Shown is asked separately, as a
     // hidden one can still be handed back.
