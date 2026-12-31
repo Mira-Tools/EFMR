@@ -2,6 +2,7 @@
 #include "vulkan/hooks.h"
 #include "frame.h"
 #include "menu_input.h"
+#include "uid/damage_text.h"
 #include "uid/service.h"
 #include "game/lod_lock.h"
 #include "game/camera.h"
@@ -52,6 +53,7 @@ static void present_scripts() {
     rt->metrics.windowThread=focused?windowThread:0;
     if (focused) {
         uid::on_frame();
+        damage_text::on_frame();
         lod::on_frame();
         camera::on_frame();
         squad::on_frame();

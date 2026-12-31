@@ -123,6 +123,7 @@ NativeOptions read_options(const std::filesystem::path &base,const NativeOptions
         else if (key=="steam_controller") selected.steamController=enabled;
         else if (key=="steam_input") selected.steamInput=enabled;
         else if (key=="block_log_upload") selected.blockLogUpload=enabled;
+        else if (key=="damage_text") selected.damageText=enabled;
         else if (key=="menu_only") selected.menuOnly=enabled;
         else if (key=="outline") selected.outline=enabled;
         else return invalid();

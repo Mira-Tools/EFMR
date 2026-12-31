@@ -99,6 +99,13 @@ material=textures
     CHECK(vm.options().valid && !vm.options().dualSenseEdge && vm.options().steamController && !vm.options().steamInput);
     load("[native]\nblock_log_upload=on\n");
     CHECK(vm.options().valid && vm.options().blockLogUpload);
+    CHECK(vm.options().damageText);
+    load("[native]\ndamage_text=off\n");
+    CHECK(vm.options().valid && !vm.options().damageText && vm.options().hudKey.empty());
+    load("[native]\ndamage_text=hide\n");
+    CHECK(!vm.options().valid && !vm.options().damageText);
+    load("[native]\ndamage_text=on\n");
+    CHECK(vm.options().valid && vm.options().damageText);
     CHECK(!vm.options().textureMaxSize);
     load("[native]\ntexture_max_size=2048\n");
     CHECK(vm.options().valid && vm.options().textureMaxSize==2048 && vm.options().glow);

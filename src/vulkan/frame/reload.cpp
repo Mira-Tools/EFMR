@@ -1,6 +1,7 @@
 #include "frame.h"
 #include "vulkan/runtime_state.h"
 #include "vulkan/draw/variants.h"
+#include "uid/damage_text.h"
 #include "uid/service.h"
 #include "game/lod_lock.h"
 #include "game/camera.h"
@@ -63,6 +64,7 @@ void reload_scripts(bool pressed,bool requested) {
     rt->history={};
     const auto &stats=rt->scripts.stats();
     uid::configure(rt->base,rt->scripts,rt->log);
+    damage_text::configure(rt->scripts.options().damageText,rt->log);
     rt->mods.configure(rt->scripts,rt->log);
     lod::configure(rt->scripts.options().lod0,rt->log);
     camera::configure(rt->base,rt->scripts,rt->log);

@@ -1,6 +1,7 @@
 #include "vulkan/runtime_state.h"
 #include "vulkan/hooks.h"
 #include "script/setup.h"
+#include "uid/damage_text.h"
 #include "uid/service.h"
 #include "game/lod_lock.h"
 #include "game/camera.h"
@@ -125,6 +126,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         rt->watchViewport.store(stats.graphicsPasses!=0,std::memory_order_relaxed);
         rt->watchVertices.store(stats.vertexSelectors!=0,std::memory_order_relaxed);
         uid::configure(rt->base,rt->scripts,rt->log);
+        damage_text::configure(rt->scripts.options().damageText,rt->log);
         rt->mods.configure(rt->scripts,rt->log);
         lod::configure(rt->scripts.options().lod0,rt->log);
         camera::configure(rt->base,rt->scripts,rt->log);

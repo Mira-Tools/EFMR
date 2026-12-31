@@ -176,6 +176,7 @@ add_library(efruntime STATIC
   src/uid/service.cpp src/uid/service.h
   src/uid/hud.cpp src/uid/hud.h
   src/uid/panels.cpp src/uid/panels.h
+  src/uid/damage_text.cpp src/uid/damage_text.h
   src/uid/unity.h src/uid/unity_api.cpp src/uid/unity_scene.cpp
   src/game/il2cpp.cpp src/game/il2cpp.h
   src/game/dualsense.cpp src/game/dualsense.h

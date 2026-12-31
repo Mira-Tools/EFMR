@@ -28,6 +28,9 @@ struct NativeOptions {
     // Longest edge of a Mod material texture in pixels, zero for no limit.
     // Only DDS files with enough stored levels start at a smaller level.
     unsigned textureMaxSize=0;
+    // Numbers over characters and enemies when their health changes
+    // (uid/damage_text.h).
+    bool damageText=true;
     // Script [Key] sections ignore input. Native menus, the control
     // channel and the runtime's own shortcuts still act.
     bool menuOnly{};
