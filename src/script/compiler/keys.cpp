@@ -15,10 +15,17 @@ u32 milliseconds(SV value) {
 void Compiler::load_key(const Section &section,Id key,const fs::path &dir) {
     Key binding;
     u32 required=1;
+    // A cleared binding (key=) is dropped, and so is one that names a key
+    // nobody can press. An empty chord would count as held for good.
+    const auto bind=[&](std::vector<string> &chords,SV value) {
+        if (auto chord=canonical_chord(value);!chord.empty()) chords.push_back(std::move(chord));
+        else ++program.failures["unknown key "+string(parse_chord(value).unknown)+" in "+section_site(section)];
+    };
     for (const auto &line:section.lines) {
         auto [field,value]=pair_of(lower(line));
-        if (field=="key") binding.forward.chords.push_back(value);
-        else if (field=="back") binding.back.chords.push_back(value);
+        if (value.empty()) continue;
+        if (field=="key") bind(binding.forward.chords,value);
+        else if (field=="back") bind(binding.back.chords,value);
         else if (field=="wrap") binding.wrap=enabled(value);
         else if (field=="smart") binding.smart=enabled(value);
         else if (field=="delay") binding.delay=milliseconds(value);

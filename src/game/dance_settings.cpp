@@ -88,8 +88,10 @@ Settings parse_settings(std::string_view text) {
             if (it==std::end(keyNames)) return invalid;
             const auto i=size_t(it-std::begin(keyNames));
             if (value!="off") {
-                s.keys[i]=virtual_key(value);
-                s.names[i]=value;
+                s.keys[i]=layout_key(value);
+                // Other shortcuts are compared by their preferred names.
+                const auto preferred=key_name(s.keys[i]);
+                s.names[i]=preferred.size()>1?preferred:std::string(value);
                 ok=s.keys[i]!=0 && std::count(s.keys.begin(),s.keys.end(),s.keys[i])==1;
             }
         }

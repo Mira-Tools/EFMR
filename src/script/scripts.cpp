@@ -50,18 +50,16 @@ std::optional<KeyClaim> Scripts::chord_owner(std::string_view chord) const {
     });
 }
 std::optional<KeyClaim> script::Machine::single_key_owner(std::string_view key) const {
+    // Compare codes. A binding may use any alias of the key.
+    const int code=input_code(key);
+    if (!code) return {};
     return first_claim([&](const auto &binding) {
         for (std::string_view chord:binding.chords) {
+            const auto parsed=parse_chord(chord);
+            if (!parsed) continue;
             bool found=false,other=false;
-            while (!chord.empty()) {
-                const auto end=chord.find_first_of(" \t");
-                auto token=chord.substr(0,end);
-                if (token.starts_with("vk_")) token.remove_prefix(3);
-                if (token==key) found=true;
-                else if (!token.empty() && !token.starts_with("no_")) other=true;
-                if (end==chord.npos) break;
-                chord.remove_prefix(end+1);
-            }
+            for (const auto [held,inverse]:parsed.keys)
+                if (!inverse) (held==code?found:other)=true;
             if (found && !other) return true;
         }
         return false;

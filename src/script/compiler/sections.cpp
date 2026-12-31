@@ -19,6 +19,10 @@ static bool has_post(const Section &s) {
     });
 }
 
+string Compiler::section_site(const Section &s) const {
+    return s.name+" ("+program.locate({sourceFile,s.header}).first+")";
+}
+
 void Compiler::load_resource(const Section &s,const fs::path &dir) {
     const auto id=resolve(s.name);
     auto &d=program.declarations[id];

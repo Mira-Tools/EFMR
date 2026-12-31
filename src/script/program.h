@@ -365,6 +365,16 @@ struct Program {
     // First expression read of each $ variable: source file index and line.
     struct Source { string path; std::vector<std::pair<u32,string>> parts; u32 pack=Pack::none; };
     std::vector<Source> sources;
+    // The file or entry part that holds a line, and the line within it.
+    std::pair<string,u32> locate(SectionSource at) const {
+        std::pair<string,u32> found{{},at.line};
+        if (at.file>=sources.size()) return found;
+        const auto &source=sources[at.file];
+        found.first=source.path;
+        for (const auto &[start,part]:source.parts)
+            if (at.line>=start) found={part,at.line-start+1};
+        return found;
+    }
     std::vector<UnprovidedRead> unprovided;
     std::vector<Pack> packs;
     std::vector<PackNeed> packNeeds;

@@ -17,8 +17,78 @@ template<class F> bool each_token(std::string_view chord,F &&f) {
     }
     return true;
 }
-bool is_modifier(int code) {return code==VK_SHIFT || code==VK_CONTROL || code==VK_MENU;}
-uint8_t modifier_bit(int code) {return code==VK_SHIFT?ModShift:code==VK_CONTROL?ModControl:ModAlt;}
+bool strip_inverse(std::string_view &name) {
+    if (!name.starts_with("no_")) return false;
+    name.remove_prefix(3);
+    return true;
+}
+constexpr std::string_view noModifiers="no_modifiers";
+}
+
+uint16_t modifier_bit(int code) {
+    switch (code) {
+    case VK_SHIFT: return ModShift;
+    case VK_CONTROL: return ModControl;
+    case VK_MENU: return ModAlt;
+    case VK_LSHIFT: return ModLeftShift;
+    case VK_RSHIFT: return ModRightShift;
+    case VK_LCONTROL: return ModLeftControl;
+    case VK_RCONTROL: return ModRightControl;
+    case VK_LMENU: return ModLeftAlt;
+    case VK_RMENU: return ModRightAlt;
+    case VK_LWIN: return ModLeftWin;
+    case VK_RWIN: return ModRightWin;
+    default: return 0;
+    }
+}
+
+ParsedChord parse_chord(std::string_view text) {
+    ParsedChord result;
+    while (text.starts_with(' ') || text.starts_with('\t')) text.remove_prefix(1);
+    while (text.ends_with(' ') || text.ends_with('\t')) text.remove_suffix(1);
+    auto name=text;
+    const bool inverse=strip_inverse(name);
+    if (const int code=input_code(name)) {
+        result.keys.push_back({code,inverse});
+        return result;
+    }
+    each_token(text,[&](std::string_view token) {
+        if (token==noModifiers) {
+            for (int key:{VK_SHIFT,VK_CONTROL,VK_MENU,VK_LWIN,VK_RWIN}) result.keys.push_back({key,true});
+            return true;
+        }
+        auto name=token;
+        const bool inverse=strip_inverse(name);
+        const int code=input_code(name);
+        if (code) result.keys.push_back({code,inverse});
+        else result.unknown=token;
+        return code!=0;
+    });
+    return result;
+}
+
+std::string canonical_chord(std::string_view text) {
+    if (!parse_chord(text)) return {};
+    while (text.starts_with(' ') || text.starts_with('\t')) text.remove_prefix(1);
+    while (text.ends_with(' ') || text.ends_with('\t')) text.remove_suffix(1);
+    std::string result;
+    const auto add=[&](std::string_view token) {
+        if (!result.empty()) result+=' ';
+        auto name=token;
+        if (strip_inverse(name)) result+="no_";
+        const int code=token==noModifiers?0:input_code(name);
+        auto preferred=code?key_name(code):std::string();
+        // Both names of Ctrl and Alt are common. Keep the author's.
+        const auto plain=name.starts_with("vk_")?name.substr(3):name;
+        if (preferred.empty() || preferred==plain || modifier_bit(code)&ModAny) preferred=name;
+        for (char c:preferred) if (c!=' ') result+=c;
+        return true;
+    };
+    auto name=text;
+    strip_inverse(name);
+    if (input_code(name)) add(text);
+    else each_token(text,add);
+    return result;
 }
 
 void KeyFrame::request(int code) {
@@ -29,33 +99,27 @@ void KeyFrame::request(int code) {
 
 bool KeyFrame::chord(std::string_view chord) {
     if (!focused) return false;
+    auto entry=parsed.find(chord);
+    if (entry==parsed.end()) {
+        // Reloads may replace the bindings for as long as the game runs.
+        if (parsed.size()>=4096) parsed.clear();
+        auto result=parse_chord(chord);
+        if (!result) result.keys.clear();
+        entry=parsed.emplace(std::string(chord),std::move(result.keys)).first;
+    }
+    const auto &keys=entry->second;
     int trigger=0;
-    const bool known=each_token(chord,[&](std::string_view name) {
-        if (name=="no_modifiers") {
-            for (int key:{VK_SHIFT,VK_CONTROL,VK_MENU}) request(key);
-            return true;
-        }
-        const bool inverse=name.starts_with("no_");
-        if (inverse) name.remove_prefix(3);
-        const int code=input_code(name);
-        if (!code) return false;
+    for (const auto [code,inverse]:keys) {
         request(code);
-        if (!inverse && !is_modifier(code) && fresh[code] && (!trigger || order[code]>order[trigger])) trigger=code;
-        return true;
-    });
-    if (!known) return false;
+        if (!inverse && !modifier_bit(code) && fresh[code] && (!trigger || order[code]>order[trigger])) trigger=code;
+    }
     // A modifier released just before the frame still counts for a key it
     // was held with, and one pressed after that key does not.
-    const auto held=[&](int code) {
-        if (trigger && is_modifier(code)) return (mods[trigger]&modifier_bit(code))!=0;
-        return bool(down[code]);
-    };
-    return each_token(chord,[&](std::string_view name) {
-        if (name=="no_modifiers") return !held(VK_SHIFT) && !held(VK_CONTROL) && !held(VK_MENU);
-        const bool inverse=name.starts_with("no_");
-        if (inverse) name.remove_prefix(3);
-        return held(input_code(name))!=inverse;
-    });
+    for (const auto [code,inverse]:keys) {
+        const auto bit=trigger?modifier_bit(code):0;
+        if ((bit?(mods[trigger]&bit)!=0:bool(down[code]))==inverse) return false;
+    }
+    return !keys.empty();
 }
 
 void FrameworkKeys::configure(const Scripts &scripts,bool hunting,std::ostream &log) {
@@ -95,7 +159,7 @@ bool FrameworkKeys::Binding::down(const KeyFrame &frame) {
     // Preserve F10 with any modifiers and the existing Ctrl chords. A
     // custom bare key must not fire when Ctrl is released before the key.
     if (code==VK_F10) return true;
-    const auto mods=frame.fresh[code]?frame.mods[code]:
+    const auto mods=frame.fresh[code]?frame.mods[code]&ModAny:
         (frame.down[VK_CONTROL]?ModControl:0)|(frame.down[VK_MENU]?ModAlt:0)|(frame.down[VK_SHIFT]?ModShift:0);
     if (ctrl) return (mods&ModControl)!=0;
     if (mods) blocked=true;
@@ -141,27 +205,30 @@ void KeyLatches::consume(KeyFrame &frame) {
 }
 
 bool answers(std::string_view binding,std::string_view press) {
-    std::vector<int> held;
-    each_token(press,[&](std::string_view name) {
-        held.push_back(input_code(name));
-        return true;
-    });
+    const auto held=parse_chord(press),wanted=parse_chord(binding);
+    if (!held || !wanted) return false;
+    // A plain modifier may be held on either side. A named side is also the
+    // plain one.
+    constexpr int sides[][2]={{VK_LSHIFT,VK_SHIFT},{VK_RSHIFT,VK_SHIFT},{VK_LCONTROL,VK_CONTROL},
+                              {VK_RCONTROL,VK_CONTROL},{VK_LMENU,VK_MENU},{VK_RMENU,VK_MENU}};
+    const auto either=[&](int side,int plain) {
+        return std::any_of(std::begin(sides),std::end(sides),[&](const auto &s) {return s[0]==side && s[1]==plain;});
+    };
     bool used=false;
-    const bool met=each_token(binding,[&](std::string_view name) {
-        if (name=="no_modifiers") return std::none_of(held.begin(),held.end(),is_modifier);
-        const bool inverse=name.starts_with("no_");
-        if (inverse) name.remove_prefix(3);
-        const int code=input_code(name);
-        used|=!inverse && code && code==held.back();
-        return (std::find(held.begin(),held.end(),code)!=held.end())!=inverse;
-    });
-    return met && used;
+    for (const auto [code,inverse]:wanted.keys) {
+        bool met=false;
+        for (const auto &key:held.keys)
+            met|=!key.inverse && (key.code==code || either(key.code,code) || (!inverse && either(code,key.code)));
+        if (met==inverse) return false;
+        used|=!inverse && code==held.keys.back().code;
+    }
+    return used;
 }
 
 bool presses_pad(std::string_view chord) {
-    return !each_token(chord,[](std::string_view name) {
-        return !pad_family(input_code(name));
-    });
+    for (const auto [code,inverse]:parse_chord(chord).keys)
+        if (!inverse && pad_family(code)) return true;
+    return false;
 }
 
 void follow_pad_layout(std::vector<std::string> &chords) {

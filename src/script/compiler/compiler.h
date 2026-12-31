@@ -105,6 +105,8 @@ private:
     void load_resource(const Section &section,const fs::path &dir);
     void load_pool(const Section &section);
     void load_key(const Section &section,Id key,const fs::path &dir);
+    // Name and file of a section, for diagnostics.
+    string section_site(const Section &section) const;
     void load_override(const Section &section,Id key,const fs::path &dir);
     void find_compute_inputs();
     void check_reads();

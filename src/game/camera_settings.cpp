@@ -63,7 +63,7 @@ bool from_zero(std::string_view value,float high,float &out) {
 
 Settings::Settings() {
     for (unsigned k=0;k<KeyCount;++k) {
-        keys[k]=virtual_key(defaults[k]);
+        keys[k]=layout_key(defaults[k]);
         names[k]=defaults[k];
     }
     hold=defaults[Hold];
@@ -167,13 +167,15 @@ Settings parse_settings(std::string_view text) {
             bit=1ull<<k;
             if (value=="off") s.keys[k]=0;
             else {
-                // F10 reloads the runtime. 255 is a character with no key on this layout.
-                const int code=virtual_key(value);
-                ok=code && code!=255 && code!=VK_F10;
+                // F10 reloads the runtime. A character may have no key on this layout.
+                const int code=layout_key(value);
+                ok=code && code!=VK_F10;
                 s.keys[k]=code;
             }
-            const auto name=value.starts_with("vk_")?value.substr(3):value;
-            s.names[k]=s.keys[k]?name:"";
+            // Other shortcuts are compared by their preferred names.
+            std::string name(value.starts_with("vk_")?value.substr(3):value);
+            if (auto preferred=key_name(s.keys[k]);preferred.size()>1) name=std::move(preferred);
+            s.names[k]=s.keys[k]?name:std::string();
             if (k==Toggle) s.toggle=s.names[k];
             if (k==Hold) {s.hold=s.names[k];s.holdExplicit=true;}
         }

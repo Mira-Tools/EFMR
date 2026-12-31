@@ -111,6 +111,12 @@ From version 1.1.0.247, key lists in menus and script keys accept these names in
 * `wheel_up`, `wheel_down`, `wheel_left` and `wheel_right` press once for each frame in which the wheel turns that way.
 * `numpad_enter` is only the numpad Enter. `return` still matches both Enter keys.
 
+Every key name of XXMI's INI files works, such as `enter`, `pgup`, `capslock`, `oem_1`, `comma`, `media_stop` and the old `Num 5`, with or without `vk_`. A number such as `0x31` is a virtual-key code. A punctuation mark stands for its place on a US keyboard on every layout, and the bare signs `-`, `+` and `*` are the numpad keys. `lshift`, `rctrl`, `lalt` and the other sided names read one side only. `no_modifiers` rejects Shift, Ctrl, Alt and both Win keys.
+
+`xb_a` reads any Xbox controller and `xb1_a` to `xb4_a` a single one. `xb_left_trigger > 128` presses when the trigger reads above that value, from 0 to 255.
+
+A `key` or `back` line without a value is ignored, which clears a binding. A line that names an unknown key is ignored too and listed in the log diagnostics. A section without any usable line has no shortcut. A `;` after the first character of such a line is the semicolon key if the whole line reads as a chord, and starts a comment otherwise.
+
 Controller buttons are written with the PlayStation layout as the reference. Each row names the same physical place on a DualShock 4 or DualSense (`ps_`), an Xbox controller (`xb_`) and a Switch Pro Controller (`ns_`). Face buttons match by place, not by letter.
 
 | PlayStation | Xbox | Switch |

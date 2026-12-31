@@ -3,6 +3,7 @@
 #include "recursive.h"
 #include "script/text_lines.h"
 #include "script/functions.h"
+#include "script/key_latch.h"
 #include "script/vm/machine.h"
 #include <algorithm>
 #include <bit>
@@ -32,6 +33,12 @@ std::optional<bool> Compiler::include_condition(SV text) {
     return {};
 }
 
+static bool chord_line(SV line) {
+    if (trimmed(line).starts_with(';')) return false;
+    const auto [key,value]=pair_of(line);
+    return (key=="key" || key=="back") && parse_chord(lower(value));
+}
+
 File read_file(const fs::path &path,const fs::path &base,const JoinedEntries &joined) {
     auto logical=path.lexically_relative(base);
     const bool native=lower(utf(path.extension()))==".efvk";
@@ -50,6 +57,10 @@ File read_file(const fs::path &path,const fs::path &base,const JoinedEntries &jo
             const auto end=line.find('"',line.find('"')+1);
             if (end!=line.npos && end>comment) comment=line.find(';',end+1);
         }
+        // A semicolon is also a key. Only a binding that cannot be read
+        // with it had a comment at the end.
+        if (comment!=line.npos && !f.sections.empty() && f.sections.back().name.starts_with("key") &&
+            chord_line(line)) comment=line.npos;
         line=trimmed(line.substr(0,comment));
         if (line.empty()) continue;
         if (line.front()=='[' && line.back()==']') {
@@ -240,13 +251,8 @@ void Compiler::check_reads() {
     for (Id id=0;id<scalarReads.size();++id) {
         auto [file,line]=scalarReads[id].first;
         if (file==UINT32_MAX || provided[id]) continue;
-        UnprovidedRead read{program.symbols[id].name,{},line};
-        if (file<program.sources.size()) {
-            const auto &source=program.sources[file];
-            read.file=source.path;
-            for (const auto &[start,part]:source.parts) if (line>=start) {read.file=part;read.line=line-start+1;}
-        }
-        program.unprovided.push_back(std::move(read));
+        auto [path,at]=program.locate({file,line});
+        program.unprovided.push_back({program.symbols[id].name,std::move(path),at});
     }
     std::sort(program.unprovided.begin(),program.unprovided.end(),[](const auto &a,const auto &b) {
         return std::tie(a.file,a.line,a.name)<std::tie(b.file,b.line,b.name);

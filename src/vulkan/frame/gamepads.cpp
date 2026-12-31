@@ -27,20 +27,21 @@ XInputRead xinput() {
     return read;
 }
 
-uint32_t xbox_buttons(ULONGLONG (&retry)[XUSER_MAX_COUNT],ULONGLONG now) {
+void xbox_buttons(ULONGLONG (&retry)[XUSER_MAX_COUNT],ULONGLONG now,PadButtons &out) {
     const auto read=xinput();
-    if (!read) return 0;
-    uint32_t buttons=0;
+    if (!read) return;
     for (DWORD i=0;i<XUSER_MAX_COUNT;++i) {
         if (now<retry[i]) continue;
         XINPUT_STATE pad{};
         if (read(i,&pad)!=ERROR_SUCCESS) {retry[i]=now+2000;continue;}
         const auto &g=pad.Gamepad;
-        buttons|=g.wButtons;
+        auto &buttons=out.pads[i];
+        buttons=g.wButtons;
         if (g.bLeftTrigger>XINPUT_GAMEPAD_TRIGGER_THRESHOLD) buttons|=1u<<XboxLeftTrigger;
         if (g.bRightTrigger>XINPUT_GAMEPAD_TRIGGER_THRESHOLD) buttons|=1u<<XboxRightTrigger;
+        out.triggers[i]={g.bLeftTrigger,g.bRightTrigger};
+        out.xbox|=buttons;
     }
-    return buttons;
 }
 
 // Keep non-exclusive devices open by instance. The legacy WinMM joystick
@@ -121,7 +122,7 @@ PadReading read_gamepads(HWND window,PadWatch watch) {
     PadReading out;
     const auto now=GetTickCount64();
     reader.joysticks(watch.direct?window:nullptr,now,out);
-    if (window && watch.xbox) out.buttons.xbox=xbox_buttons(reader.retry,now);
+    if (window && watch.xbox) xbox_buttons(reader.retry,now,out.buttons);
     return out;
 }
 }

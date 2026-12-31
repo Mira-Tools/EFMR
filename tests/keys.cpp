@@ -105,7 +105,26 @@ exclude_preset=Costume
 hash=00123459
 match_index_count=3
 preset=Costume
-run=CommandListMissing
+unknown_command=1
+[KeyBlank]
+key=
+back=
+type=cycle
+$n=1000,1001
+[KeySemicolon]
+key = ;
+type=cycle
+$n=2000,2001
+[KeyComment]
+key = no_modifiers vk_pgup ; next outfit
+type=cycle
+$n=3000,3001
+[KeyPlainComment]
+key = ; nothing here
+$n=4000
+[KeyWrong]
+key = ctrl vk_bogus
+$n=5000
 )";
     ef::Scripts vm;
     vm.load(mods);
@@ -175,4 +194,10 @@ run=CommandListMissing
     frame(14,{});
     CHECK(value("costume")==6 && value("loads")==2 && vm.stats().errors==1);
     CHECK(vm.stats().keyActivations==activations);
+    // Blank and unreadable bindings never press. A semicolon is a key too.
+    CHECK(value("n")<1000);
+    tap(";");CHECK(value("n")==2000);
+    tap("no_modifiers prior");CHECK(value("n")==3000);
+    CHECK(vm.diagnostics(32).find("unknown key vk_bogus in keywrong (Mods\\keys.ini)")!=std::string::npos);
+    CHECK(vm.uses_single_key(";") && vm.uses_single_key("prior") && vm.uses_single_key("pgup") && !vm.uses_single_key("ctrl"));
 }

@@ -28,6 +28,8 @@ struct State {
     bool active{};
     PadCache pads;
     PadStatus controllers;
+    // Watched keys that name one side of a modifier or a Win key.
+    std::vector<int> sides;
     // Shared without the lock.
     std::atomic<bool> enterDown{},rawWheel{},rawEnter{};
     std::array<std::atomic<uint32_t>,PulseCount> pulses{};
@@ -52,7 +54,8 @@ void sample(State &s,ULONGLONG now) {
     const auto &codes=latches.watched();
     if (codes.empty()) return;
     const auto down=[](int key) {return (GetAsyncKeyState(key)&0x8000)!=0;};
-    const auto mods=uint8_t((down(VK_SHIFT)?ModShift:0)|(down(VK_CONTROL)?ModControl:0)|(down(VK_MENU)?ModAlt:0));
+    auto mods=uint16_t((down(VK_SHIFT)?ModShift:0)|(down(VK_CONTROL)?ModControl:0)|(down(VK_MENU)?ModAlt:0));
+    for (int code:s.sides) if (down(code)) mods|=modifier_bit(code);
     const auto pads=s.pads.current(now);
     latches.next();
     for (int code:codes) {
@@ -220,9 +223,11 @@ KeyFrame &sample_keys(HWND window,bool focused,const FrameworkKeys &shortcuts,st
         if (latches.watch(frame,now)) {
             PadWatch watch;
             s.messages=false;
+            s.sides.clear();
             for (int code:latches.watched()) {
-                watch.xbox|=code>=Xbox && code<PlayStation;
-                watch.direct|=code>=PlayStation;
+                if (modifier_bit(code)&~ModAny) s.sides.push_back(code);
+                watch.xbox|=pad_family(code)==Xbox;
+                watch.direct|=code>=PlayStation && code<XboxPads;
                 s.messages|=code>=WheelUp && code<Xbox;
             }
             s.pads.configure(watch);

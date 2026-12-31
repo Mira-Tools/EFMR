@@ -43,6 +43,7 @@ void binding(menu::Definition &menu,SV name,const std::vector<string> &args) {
     } else throw Fault{"invalid menu binding"};
     b.chords.assign(args.begin()+begin,args.end());
     if (std::any_of(b.chords.begin(),b.chords.end(),[](const auto &s){return s.empty();})) throw Fault{"empty menu binding"};
+    for (auto &chord:b.chords) if (auto name=canonical_chord(chord);!name.empty()) chord=std::move(name);
     follow_pad_layout(b.chords);
 }
 }

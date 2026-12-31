@@ -242,7 +242,7 @@ The reply carries `generation`, `hidden`, `menuOnly`, `menu` and `outline` from 
 
 `file` is a zero-based index into `files`, or `null` if the source cannot be reported safely. Group by file even when several packages use the same namespace. An absolute or parent-relative scope becomes an empty string.
 
-Each binding has `event`, `chords` and `enabled`. The events are `toggle`, `open_at`, `primary`, `secondary`, `hold`, `accept`, `alternate`, `close`, `move`, `shortcut` and `active_shortcut`. The last two have a numeric target `page`, including zero. Movement has `dx` and `dy` in design pixels. The runtime includes default bindings and expands controller alternatives for both menus and script keys.
+Each binding has `event`, `chords` and `enabled`. Chords use one name for each key, such as `prior` for `pgup` and `;` for `oem_1`. Only Ctrl and Alt keep the spelling of the script. The events are `toggle`, `open_at`, `primary`, `secondary`, `hold`, `accept`, `alternate`, `close`, `move`, `shortcut` and `active_shortcut`. The last two have a numeric target `page`, including zero. Movement has `dx` and `dy` in design pixels. The runtime includes default bindings and expands controller alternatives for both menus and script keys.
 
 `active` reports the menu input state at its last update, including focus and viewport checks. `enabled` applies the binding's active, character or open condition and the global hide switch. A press can still require a fresh edge, menu focus or a hit on a particular control. A closed or inactive menu can reserve a key for the entire generation.
 

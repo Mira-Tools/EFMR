@@ -164,7 +164,7 @@ int main() {
         };
         // Chords read nothing until the sampler watches their keys.
         CHECK(!keys.chord("ctrl k") && !keys.chord("k no_modifiers") && !keys.chord("wheel_up ps_cross"));
-        CHECK(latches.watch(keys,0) && latches.watched().size()==6 && keys.requested.empty());
+        CHECK(latches.watch(keys,0) && latches.watched().size()==8 && keys.requested.empty());
         CHECK(!latches.watch(keys,1));
         latches.consume(keys);
         CHECK(!keys.chord("k"));
@@ -247,6 +247,92 @@ int main() {
             CHECK(!pad_code(Xbox,pad_position(input_code(alone))) && !pad_code(Switch,pad_position(input_code(alone))));
         CHECK(pad_position(input_code("ns_capture"))<0 && !pad_code(PlayStation,-1));
         CHECK(pad_name(input_code("ns_b"))=="ns_b" && pad_name(VK_F1).empty());
+    }
+    {
+        // Every name the DX11 loader accepts, by code. The first is preferred.
+        constexpr struct {int first;std::string_view names;} table[]={
+            {0x01,"lbutton rbutton cancel mbutton xbutton1 xbutton2"},{0x08,"back tab"},{0x08,"backspace"},
+            {0x08,"back_space"},{0x0c,"clear return"},{0x0d,"enter"},{0x10,"shift control menu pause capital kana"},
+            {0x11,"ctrl alt"},{0x14,"caps hanguel"},{0x14,"capslock hangul"},{0x14,"caps_lock"},{0x17,"junja final hanja"},
+            {0x19,"kanji"},{0x1b,"escape convert nonconvert accept modechange space prior next end home left up right down"},
+            {0x21,"pgup pgdn"},{0x21,"pageup pagedown"},{0x21,"page_up page_down"},
+            {0x29,"select print execute snapshot insert delete help"},{0x2c,"prscr"},{0x2c,"printscreen"},{0x2c,"print_screen"},
+            {0x5b,"lwin rwin apps"},{0x5b,"left_win right_win"},{0x5b,"left_windows right_windows"},
+            {0x5f,"sleep numpad0 numpad1 numpad2 numpad3 numpad4 numpad5 numpad6 numpad7 numpad8 numpad9 "
+                  "multiply add separator subtract decimal divide f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 "
+                  "f16 f17 f18 f19 f20 f21 f22 f23 f24"},{0x90,"numlock scroll"},
+            {0xa0,"lshift rshift lcontrol rcontrol lmenu rmenu browser_back browser_forward browser_refresh browser_stop "
+                  "browser_search browser_favorites browser_home volume_mute volume_down volume_up media_next_track "
+                  "media_prev_track media_stop media_play_pause launch_mail launch_media_select launch_app1 launch_app2"},
+            {0xa0,"left_shift right_shift left_control right_control left_menu right_menu"},
+            {0xa2,"lctrl rctrl lalt ralt"},{0xa2,"left_ctrl right_ctrl left_alt right_alt"},
+            {0xba,"; = , oem_minus . / `"},{0xba,"oem_1 oem_plus oem_comma _ oem_period oem_2 oem_3"},
+            {0xba,": plus < minus > ? ~"},{0xba,"colon equals comma underscore period slash tilde"},
+            {0xba,"semicolon"},{0xba,"semi_colon"},{0xbf,"forward_slash grave"},{0xbf,"question"},{0xbf,"question_mark"},
+            {0xdb,"[ \\ ] '"},{0xdb,"oem_4 oem_5 oem_6 oem_7 oem_8"},{0xdb,"{ | } \""},{0xdc,"backslash"},
+            {0xdc,"back_slash"},{0xdc,"pipe"},{0xdc,"vertical_bar"},{0xde,"quote"},{0xde,"double_quote"},
+            {0xe2,"oem_102"},{0xe5,"processkey"},
+            {0xf6,"attn crsel exsel ereof play zoom noname pa1 oem_clear"},{0x6a,"* +"},{0x6d,"-"}
+        };
+        size_t names=0;
+        for (auto [code,list]:table) for (;!list.empty();++code,++names) {
+            const auto end=std::min(list.find(' '),list.size());
+            const auto name=list.substr(0,end);
+            if (virtual_key(name)!=code || virtual_key("vk_"+std::string(name))!=code ||
+                virtual_key(key_name(code))!=code) {std::cerr<<name<<'\n';return 1;}
+            list.remove_prefix(std::min(end+1,list.size()));
+        }
+        CHECK(names==215 && virtual_key("num 5")==VK_NUMPAD5 && virtual_key("num /")==VK_DIVIDE);
+        CHECK(virtual_key("prnt scrn")==VK_SNAPSHOT && virtual_key("0x31")=='1' && virtual_key("0xba")==VK_OEM_1);
+        CHECK(!virtual_key("vk_0x31") && !virtual_key("0x") && !virtual_key("0x1ff") && !virtual_key("packet") && !virtual_key("!"));
+        CHECK(virtual_key("k")=='K' && virtual_key("vk_7")=='7' && key_name('K')=="k" && key_name(VK_F12)=="f12");
+
+        CHECK(canonical_chord("  no_modifiers   vk_f11 ")=="no_modifiers vk_f11");
+        CHECK(canonical_chord("ctrl no_alt vk_enter")=="ctrl no_alt return" && canonical_chord("Num 5").empty());
+        CHECK(canonical_chord("num 5")=="numpad5" && canonical_chord("no_pgup")=="no_prior");
+        CHECK(canonical_chord("control ;")=="control ;" && canonical_chord("oem_1")==";" && canonical_chord("-")=="subtract");
+        CHECK(canonical_chord("").empty() && canonical_chord("ctrl bogus").empty() && parse_chord("ctrl bogus").unknown=="bogus");
+        CHECK(canonical_chord("xb2_left_trigger  >  128")=="xb2_left_trigger>128");
+    }
+    {
+        // Press K for one frame with the modifiers held at that moment.
+        const auto press=[](const char *chord,int key,uint16_t mods,std::initializer_list<int> held={}) {
+            KeyLatches latches;
+            KeyFrame keys;
+            keys.focused=true;
+            keys.chord(chord);
+            latches.watch(keys,0);
+            latches.next();
+            for (int code:held) latches.sample(code,true,mods);
+            latches.sample(key,true,mods);
+            latches.consume(keys);
+            return keys.chord(chord);
+        };
+        constexpr auto left=uint16_t(ModShift|ModLeftShift),right=uint16_t(ModShift|ModRightShift);
+        CHECK(press("lshift k",'K',left) && !press("lshift k",'K',right) && press("shift k",'K',right));
+        CHECK(press("no_rshift k",'K',left) && !press("no_rshift k",'K',right));
+        CHECK(press("no_modifiers k",'K',0) && !press("no_modifiers k",'K',ModLeftWin) && !press("no_modifiers k",'K',right));
+        CHECK(press("rctrl",VK_RCONTROL,0) && press("num 5",VK_NUMPAD5,0) && press("0x4b",'K',0) && press("-",VK_SUBTRACT,0));
+        CHECK(!press("",'K',0) && !press(" ",'K',0) && !press("k bogus",'K',0));
+        CHECK(!press("no_f1 k",'K',0,{VK_F1}));
+    }
+    {
+        // A numbered controller and trigger thresholds.
+        vk::PadCache pads;
+        pads.configure({true,false});
+        vk::PadButtons held;
+        held.xbox=1u<<12;held.pads={0,1u<<12};held.triggers={};held.triggers[1]={129,40};
+        CHECK(pads.publish(pads.generation,held,10));
+        const auto down=[&](const char *name){return pads.current(11).down(input_code(name));};
+        CHECK(down("xb_a") && down("xb2_a") && !down("xb1_a") && !down("xb4_a") && !down("xb2_b"));
+        CHECK(down("xb_left_trigger > 128") && !down("xb_left_trigger > 129") && down("xb2_left_trigger>0"));
+        CHECK(!down("xb1_left_trigger > 0") && down("xb_right_trigger > 39") && !down("xb_right_trigger > 40"));
+        CHECK(input_code("xb_left_trigger>7")==input_code("xb_left_trigger > 7") && !input_code("xb_a > 3"));
+        CHECK(!input_code("xb5_a") && !input_code("xb1a") && !input_code("xb_left_trigger > x"));
+        CHECK(pad_family(input_code("xb3_y"))==input::Xbox && presses_pad("ctrl xb_left_trigger>9"));
+        CHECK(pad_position(input_code("xb3_y"))<0 && !presses_pad("ctrl no_xb_a k"));
+        pads.configure({false,false});
+        CHECK(!pads.current(12).down(input_code("xb2_a")) && !pads.current(12).down(input_code("xb_left_trigger>0")));
     }
     {
         using Chords=std::vector<std::string>;

@@ -6,11 +6,36 @@
 #include <iosfwd>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace ef {
-// Modifier state recorded with each press.
-enum KeyModifier : uint8_t {ModShift=1,ModControl=2,ModAlt=4};
+// Modifier state recorded with each press. A chord may also name one side.
+enum KeyModifier : uint16_t {
+    ModShift=1,ModControl=2,ModAlt=4,ModAny=7,
+    ModLeftShift=8,ModRightShift=16,ModLeftControl=32,ModRightControl=64,
+    ModLeftAlt=128,ModRightAlt=256,ModLeftWin=512,ModRightWin=1024
+};
+// The bit of a modifier key, 0 for every other code.
+uint16_t modifier_bit(int code);
+
+// One key of a chord. An inverse key must not be held.
+struct ChordKey {
+    int code{};
+    bool inverse{};
+};
+// Space-separated tokens that must all hold. no_X inverts a token and
+// no_modifiers rejects Shift, Ctrl, Alt and both Win keys. The whole text
+// is tried as a single name first, for names that contain spaces. Returns
+// the unknown token, or an empty view and at least one key on success.
+struct ParsedChord {
+    std::vector<ChordKey> keys;
+    std::string_view unknown;
+    explicit operator bool() const {return !keys.empty() && unknown.empty();}
+};
+ParsedChord parse_chord(std::string_view text);
+// The chord with the preferred name for each alias. Empty if it is invalid.
+std::string canonical_chord(std::string_view text);
 
 // One input between two game frames. A press that starts and ends between
 // frames is reported for exactly one frame. A release and a new press
@@ -18,9 +43,9 @@ enum KeyModifier : uint8_t {ModShift=1,ModControl=2,ModAlt=4};
 // still an edge. Several presses within one frame interval count once.
 struct KeyLatch {
     bool down{},reported{},pressed{},released{};
-    uint8_t mods{};
+    uint16_t mods{};
     uint32_t order{};
-    void sample(bool now,uint8_t modifiers,uint32_t sequence) {
+    void sample(bool now,uint16_t modifiers,uint32_t sequence) {
         if (now && !down) {pressed=true;mods=modifiers;order=sequence;}
         else if (!now && down) released=true;
         down=now;
@@ -42,19 +67,21 @@ struct KeyLatch {
 // The inputs of one game frame, read by chords on the render thread.
 struct KeyFrame {
     std::bitset<input::Count> down,fresh;
-    std::array<uint8_t,input::Count> mods{};
+    std::array<uint16_t,input::Count> mods{};
     std::array<uint32_t,input::Count> order{};
     bool focused{},interrupted{};
     // Codes read since the last frame. The sampler starts watching them.
     std::vector<int> requested;
     std::bitset<input::Count> asked;
-    // Space-separated tokens that must all hold. no_X inverts a token and
-    // no_modifiers rejects Shift, Ctrl and Alt. When a key in the chord was
-    // pressed since the last frame, modifiers count as they were then.
+    // See parse_chord. When a key in the chord was pressed since the last
+    // frame, modifiers count as they were then.
     bool chord(std::string_view chord);
 private:
     friend struct FrameworkKeys;
     void request(int code);
+    struct Hash : std::hash<std::string_view> {using is_transparent=void;};
+    // Every binding reads its chord once a frame. Parse each text once.
+    std::unordered_map<std::string,std::vector<ChordKey>,Hash,std::equal_to<>> parsed;
 };
 
 class Scripts;
@@ -89,7 +116,7 @@ public:
     bool watch(KeyFrame &frame,uint64_t now);
     // Starts one poll. Presses seen by later polls are newer.
     void next() {++sequence;}
-    void sample(int code,bool down,uint8_t mods) {keys[code].sample(down,mods,sequence);}
+    void sample(int code,bool down,uint16_t mods) {keys[code].sample(down,mods,sequence);}
     // Focus loss forgets held inputs. A key still held afterwards presses anew.
     void release() {interrupted=true;for (int code:codes) keys[code]={};}
     void consume(KeyFrame &frame);

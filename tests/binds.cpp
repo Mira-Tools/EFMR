@@ -49,6 +49,9 @@ int chords() {
     CHECK(answers("1","1") && answers("vk_f8 no_modifiers","f8") && answers("ctrl no_alt 1","ctrl 1") && answers("1","ctrl 1"));
     CHECK(!answers("no_modifiers 1","ctrl 1") && !answers("no_ctrl 1","ctrl 1") && !answers("shift 1","ctrl 1"));
     CHECK(!answers("ctrl 1","1") && !answers("ctrl","ctrl 1") && !answers("2 1","1") && !answers("no_2","1") && answers("no_2 1","1"));
+    // Names are compared by key, and a plain modifier may be either side.
+    CHECK(answers("pgup","prior") && answers("lctrl 1","ctrl 1") && !answers("rctrl 1","lctrl 1") && !answers("no_ctrl 1","lctrl 1"));
+    CHECK(answers("no_lctrl 1","ctrl 1") && !answers("","1") && !answers("1","") && !answers("nothing 1","1"));
     return 0;
 }
 
