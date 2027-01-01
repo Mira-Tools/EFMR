@@ -1,5 +1,6 @@
 #include "skeleton.h"
 #include "bind_correction.h"
+#include "prop.h"
 #include "weighted.h"
 #include "efmi/core_kernels.h"
 #include <algorithm>
@@ -206,6 +207,10 @@ Selection Skeleton::update(const Input &in) {
     if (!part.corrections.empty())
         correct_bind(part,in.lod,*cs.uav[0].data->bytes,base,poseRows,selection.written);
     state->revisions[*in.slot]=++state->serial;
+    if (!in.props.empty()) {
+        auto &data=*cs.uav[0].data;
+        data.zeroFrom=std::max(data.zeroFrom,pose_props(in.props,part,*data.bytes,base,poseRows,selection.written));
+    }
     if (last.frame!=in.frame) last={in.frame};
     if (selection.written&1) {last.current=in.lod;last.currentScale=in.scale;}
     if (selection.written&2) {last.history=in.lod;last.historyScale=in.scale;}

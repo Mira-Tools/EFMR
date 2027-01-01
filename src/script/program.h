@@ -6,6 +6,7 @@
 #include "animation_driver.h"
 #include "engine.h"
 #include "rig/identity.h"
+#include "rig/prop.h"
 #include "menu/controller.h"
 #include "packs.h"
 #include "palette.h"
@@ -68,9 +69,16 @@ struct SkeletonLayout {
     std::map<std::pair<u32,u32>,Weight> weights;
     std::map<u32,Retarget> retargets;
     std::optional<float> meshScale;
+    struct Prop {u32 bone{};Id track{};};
+    std::vector<Prop> props;
     std::optional<rig::IdentityConfig> identification;
     // Entries outside the palette opt into identity lookup without a pose.
     std::array<u32,64> identityLods{};
+};
+// The keys are read from their resource at the first use.
+struct PropTrack {
+    Id time{},scale{},keys{};
+    std::vector<rig::PropTrack::Grip> grips;
 };
 struct SkeletonImport {
     Id layout{},component{},lod{},slot{},instance{},scale{};
@@ -267,6 +275,7 @@ struct Program {
     std::vector<ClearCommand> clears;
     std::vector<Iteration> iterations;
     std::unordered_map<Id,SkeletonLayout> skeletons;
+    std::unordered_map<Id,PropTrack> props;
     std::vector<SkeletonImport> imports;
     std::vector<IdentityQuery> identityQueries;
     std::vector<Shape> shapes;
@@ -321,7 +330,17 @@ struct Program {
     std::vector<AnimationClock> animationClocks;
     std::vector<AnimationDriver> animationDrivers;
     std::vector<AnimationCurve> animationCurves;
+    // The performance on stage, for the variables of a script.
+    struct MotionClock {
+        string set; // the folder's name in lower case, empty for any
+        Id active{},time{},phase{};
+        SectionSource source;
+    };
+    std::vector<MotionClock> motionClocks;
     void animation_outputs(auto visit) const {
+        for (const auto &clock:motionClocks) {
+            visit(clock.active);visit(clock.time);visit(clock.phase);
+        }
         for (const auto &clock:animationClocks) {
             visit(clock.seconds);visit(clock.frame);visit(clock.active);
         }

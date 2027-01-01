@@ -137,7 +137,7 @@ struct MaterialFeatures {
     bool identityComponents{},menuState{},wideIdentity{},quantizedShape{},identityQuery{},identityConfirmed{},weightedBones{};
     bool followScale{},animation{},animationDrivers{};
     bool engineNodes{},engineMaterials{};
-    bool sound{};
+    bool sound{},prop{},motionClock{};
 };
 struct Statistics {
     size_t files{}, sections{}, actions{}, overrides{}, selectors{}, callbacks{}, shaders{}, keys{}, invalid{};
@@ -211,6 +211,8 @@ struct Frame {
     };
     std::optional<Cursor> cursor;
     GameValues game{};
+    // The performance on stage (docs/motion.md), for scripts with a clock.
+    struct Performance {bool active{};double time{},length{};std::string_view id;} performance;
 };
 struct OverlayItem {
     std::filesystem::path vertex,pixel;

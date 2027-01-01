@@ -63,6 +63,15 @@ void Machine::require_pose(Id part,Id mask,bool keep) {
     const size_t dest=rollingPose?start:64+source.offset*48ull;
     if (!out->poses) out->poses=std::make_shared<rig::PoseLinks>();
     out->poses->waits.push_back({token,target.data->bytes,start,dest,span,source.bones*48ull,missing,{},keep});
+    // A prop that hangs from the late component arrives with it, in rows of
+    // its own. propBones belongs to this layout, whose import came last.
+    if (layout.props.empty()) return;
+    const auto holds=[&](const rig::PropTrack::Pose &at) {return at.bone>=source.offset && at.bone-source.offset<source.bones;};
+    for (const auto &prop:propBones) {
+        const u32 lanes=missing&((holds(prop.now)?1u:0u)|(holds(prop.before)?2u:0u));
+        if (lanes) out->poses->waits.push_back({token,target.data->bytes,pose.currentRow*16ull+prop.bone*48ull,
+            rollingPose?pose.currentRow*16ull+prop.bone*48ull:64+prop.bone*48ull,span,48,lanes,{},keep});
+    }
 }
 
 // The lanes that this component still has to deliver in this frame, and the

@@ -712,6 +712,16 @@ Status status() {
     std::lock_guard lock(s.guard);
     return s.status;
 }
+bool live() {return mod().live.load(std::memory_order_relaxed);}
+Stage stage() {
+    auto &s=mod();
+    if (!live()) return {};
+    std::lock_guard lock(s.guard);
+    const auto &now=s.status;
+    if (now.phase!=Status::Playing && now.phase!=Status::Paused) return {};
+    const bool known=now.current>=0 && size_t(now.current)<s.sets.size();
+    return {known?s.sets[size_t(now.current)].id:std::string{},now.time,now.length,true};
+}
 bool play(uint32_t index) {
     auto &s=mod();
     motion::Set set;

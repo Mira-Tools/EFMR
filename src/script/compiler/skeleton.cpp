@@ -50,6 +50,8 @@ void Compiler::load_skeleton(const Section &section) {
             if (!layout.retargets.try_emplace(u32(number(fields[0])),SkeletonLayout::Retarget{
                 resolve(fields[1]),resolve(fields[2]),resolve(fields[3])}).second) throw Fault{"duplicate skeleton retarget"};
             program.stats.features.skeletonRetarget=true;
+        } else if (key=="prop") {
+            prop_bone(layout,value);
         } else if (key=="weighted") {
             weight_map(layout,value);
         } else if (key=="mesh_scale" && !layout.meshScale) {
@@ -217,6 +219,7 @@ void Compiler::check_skeletons() const {
             if (!rows || d.image || !size || ec || size%record) throw Fault{"invalid retarget table size"};
         }
     }
+    check_props();
     for (const auto &[_,layout]:program.skeletons)
         for (const auto &part:layout.parts) for (auto resource:part.corrections) {
             if (!resource) continue;

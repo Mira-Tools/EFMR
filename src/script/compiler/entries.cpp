@@ -79,6 +79,8 @@ struct Manifest {
                     else if (feature=="animation-drivers" && !features.animationDrivers) features.animationDrivers=true;
                     else if (feature=="engine-nodes" && !features.engineNodes) features.engineNodes=true;
                     else if (feature=="engine-materials" && !features.engineMaterials) features.engineMaterials=true;
+                    else if (feature=="native-prop" && !features.prop) features.prop=true;
+                    else if (feature=="motion-clock" && !features.motionClock) features.motionClock=true;
                     else if (feature=="native-sound" && !features.sound) features.sound=true;
                     else return "unsupported capability "+feature;
                 }

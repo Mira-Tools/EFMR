@@ -1,6 +1,7 @@
 #pragma once
 #include "efmi/resources.h"
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace ef::rig {
@@ -23,6 +24,7 @@ struct Layout {
     float meshScale=1;
 };
 
+struct PropBone;
 enum class Source { Unknown, Rolling, Constant };
 
 struct Input {
@@ -34,6 +36,8 @@ struct Input {
     View config;             // Rolling config array, or the complete CB3/CB4 view.
     View matrices;           // VS t0 for Rolling. Constant reads matrices from config.
     float scale=1;
+    // Bones that hang from those of the component (prop.h).
+    std::span<const PropBone> props;
     // Shares the config record with other readers of the same draw.
     InstanceWindow *window{};
 };

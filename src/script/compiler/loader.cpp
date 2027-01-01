@@ -126,6 +126,8 @@ string Compiler::check_native(const fs::path &base,const std::vector<fs::path> &
             if (candidate.stats.features.animationDrivers && !features.animationDrivers) return "missing animation-drivers capability";
             if (candidate.stats.features.engineNodes && !features.engineNodes) return "missing engine-nodes capability";
             if (candidate.stats.features.engineMaterials && !features.engineMaterials) return "missing engine-materials capability";
+            if (candidate.stats.features.prop && !features.prop) return "missing native-prop capability";
+            if (candidate.stats.features.motionClock && !features.motionClock) return "missing motion-clock capability";
             if (candidate.stats.features.sound && !features.sound) return "missing native-sound capability";
             if (candidate.stats.invalid) return "unsupported commands in "+utf(path.filename());
         } catch (const Fault &e) { return utf(path.filename())+": "+e.what; }

@@ -250,6 +250,8 @@ void Compiler::load_file(const File &f) {
                 s.name.starts_with("nativenode")?load_engine_node(f,s):load_engine_material(f,s);
             continue;
         }
+        if (native && s.name.starts_with("nativeprop")) {load_prop(s);continue;}
+        if (native && s.name.starts_with("nativemotionclock")) {load_motion_clock(s);continue;}
         if (native && s.name.starts_with("nativesound")) {
             if (mod || modsFolder.empty()) load_sound(f,s);
             continue;

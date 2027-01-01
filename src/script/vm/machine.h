@@ -57,6 +57,14 @@ struct Machine {
     bool aborted{};
     unsigned hiddenUidThisFrame{};
     std::unordered_map<Id,rig::Skeleton> rigs;
+    struct PropState {
+        rig::PropTrack track;
+        rig::PropTrack::Pose now,before;
+        u32 frame{};
+    };
+    std::unordered_map<Id,PropState> props;
+    std::vector<rig::PropBone> propBones;
+    std::span<const rig::PropBone> prop_bones(const SkeletonLayout &layout);
     struct IdentityState {
         rig::IdentityPool pool;
         std::array<uint64_t,rig::IdentityPool::limit> generations{};
@@ -285,6 +293,7 @@ struct Machine {
     void update_engine();
     // Values of the section being evaluated, kept for its memory.
     std::vector<std::array<float,4>> materialValues;
+    void update_motion_clocks();
     void inherit_animations(const Machine &previous);
     void specialize_comparisons();
     // Most operands are plain numbers and variables. Read those in place.

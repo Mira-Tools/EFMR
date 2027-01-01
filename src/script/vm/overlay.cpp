@@ -131,6 +131,8 @@ void Machine::present_frame(const Frame &f) {
     }
     ++frameNo;
     if (!program.animations.empty()) update_animations();
+    if (!program.motionClocks.empty()) update_motion_clocks();
+    frame.performance={}; // its name belongs to the caller
     if (!program.animationCurves.empty()) sample_curves(program);
     waiting.clear();
     posePasses.clear();

@@ -241,6 +241,51 @@ Add `keep` as the last argument for a component that can be out of view, for exa
 
 Declare `pose-pass` to read `skeleton.pass_id`. Combine it with `FRAME_NUMBER` and the actor slot when counting paired draws. The positive ID is stable within a render pass, distinct across passes and command buffers in the same frame, and readable before the first import. Zero means the recording cannot coordinate late poses. Keep the independent draw in that case. IDs can repeat in later frames.
 
+## Props that change hands
+
+A dance with a fan or a microphone moves the prop with one hand, then with the other. The game has no bone for it. Declare `skeleton` and `native-prop` to give the merged palette a bone of its own for each prop. EFMR derives it from the bone that holds the prop, so the prop is an ordinary extra draw on the character. Shadow, depth and motion vectors take the same path as the body.
+
+```ini
+[NativeSkeletonBody]
+bones=61
+instances=2
+component=0,60,identity
+prop=60,NativePropFan
+
+[NativePropFan]
+time=$dance
+track=ResourceFanTrack
+parent.0=0,38,-0.61,1.28,0.02,0,0,0.38,0.92
+parent.1=12.5,17,0.61,1.28,0.02,0,0,-0.38,0.92
+
+[ResourceFanTrack]
+type=Buffer
+stride=32
+filename=fan.buf
+```
+
+- `prop` in the skeleton names a bone that no component covers, and the prop that moves it. The vertices of the prop's mesh are bound to that bone alone and stay in the prop's own space.
+- `parent.N`, numbered from 0, gives the time in seconds from which a bone of the palette holds the prop. It has to belong to a component. The seven numbers after it are the position and the quaternion (x, y, z, w) of that bone in the bind pose of the character's mesh. The keys are then in the space of the hand. Without them the keys are in the space of the mesh.
+- The track holds one row of eight floats per key: the time, the position and the quaternion. Times ascend. A key belongs to the parent whose time it falls into, and every parent needs at least one.
+- Keys blend within the time of one parent. Before the first key and after the last one the prop rests on it. Nothing blends across a change of hands, which would send the prop through the air. Place the first key of the new hand at the moment of the change.
+- `time` is any scalar expression. Use a [motion clock](motion.md#scripts) to follow a performance. The optional `scale` multiplies the positions, for hands of another size.
+
+Draw the prop after the import of the component that has the hand.
+
+```ini
+skeleton=NativeSkeletonBody,0,$lod,auto,0,vs-cb2,vs-t0
+if $dancing && (skeleton.pose_mask & 1)
+    vs-cb2=ref skeleton.config
+    vs-t0=ref skeleton.palette
+    vb0=ref ResourceFanPosition
+    vb1=ref ResourceFanTexcoord
+    ib=ref ResourceFanIndex
+    drawindexed=1536,0,0
+endif
+```
+
+The current rows use this frame's time and the history that of the frame before, each with the bone that held the prop then. If the hands belong to different components, import both before the draw or use [`skeleton.require`](#cross-component-poses). Rows whose component did not arrive keep their last pose. Weighted layouts cannot carry props.
+
 ## Per-LOD bind correction
 
 For meshes whose authored bind basis differs by LOD, declare `skeleton` and `bind-correction`. Associate a table with a zero-based component and LOD. Several LODs may share the same table.

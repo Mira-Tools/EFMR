@@ -129,6 +129,11 @@ static void present_scripts() {
     const auto before=rt->scripts.stats().keyActivations;
     {
         Timing::Measure timer{rt->metrics.presentScriptCost};
+        dance::Stage stage;
+        if (rt->scripts.stats().features.motionClock) {
+            stage=dance::stage();
+            f.performance={stage.active,stage.time,stage.length,stage.id};
+        }
         rt->scripts.present(f);
         uid::script_hud(rt->scripts,hidden);
         nodes::publish(rt->scripts,hidden);

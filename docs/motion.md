@@ -138,6 +138,20 @@ The game's cloth goes on during a dance and moves the skirts, sleeves and hair i
 
 Only bones of the game's own skeleton can move. A Mod that brings a skeleton of its own keeps its strands as they are.
 
+## Scripts
+
+A native package can follow the performance, for props, shapes or materials that belong to it. Declare `motion-clock`.
+
+```ini
+[NativeMotionClockFan]
+set=My dance
+active=$dancing
+time=$dance
+phase=$progress
+```
+
+`active` is 1 while a performance plays or is paused, `time` its seconds and `phase` its progress from 0 to 1. All three are 0 otherwise. `set` limits the clock to one folder. Each output needs a nonpersistent variable of its own. The values are those of the last pose, before `[Present]` runs. See [props that change hands](skeleton.md#props-that-change-hands).
+
 ## Diagnostics
 
 The interval log has one `Motion` line when something changed: the state, the number of sets, how often performances started and stopped, why the last one stopped, and the counters of the places where the pose is written. `solversSkipped` counts foot placement left out for a dancer and `clothWrites` counts poses renewed right before cloth and `faceWrites` faces written after the game's own. A folder that cannot be used is named once with the reason.

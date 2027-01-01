@@ -30,6 +30,11 @@ struct Status {
     bool loop{};
     std::string problem; // why the last request did not play
 };
+// Someone dances. Any thread, without a lock.
+bool live();
+// What scripts may follow: the time of the pose that was last written.
+struct Stage {std::string id;double time{},length{};bool active{};};
+Stage stage();
 // The library as last read. `generation` changes when the indices do.
 std::vector<Listed> library(uint32_t &generation);
 Status status();

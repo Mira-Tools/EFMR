@@ -98,6 +98,7 @@ void Machine::import_skeleton(Id command) {
         if (!rig.reset(std::move(layout))) throw Fault{"invalid skeleton layout"};
         it=rigs.emplace(op.layout,std::move(rig)).first;
     }
+    if (const auto &layout=program.skeletons.at(op.layout);!layout.props.empty()) event.props=prop_bones(layout);
     pose=it->second.update(event);
     if (pose.status==rig::Status::Fallback) {
         ++program.stats.skeletonFallbacks;
