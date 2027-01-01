@@ -1,6 +1,6 @@
 """Project BEM resource and option identities onto verified Vulkan draws."""
 
-from .bem_source import Source, deformation, vertex_data
+from .bem_source import Source, bone_aliases, deformation, vertex_data
 from .common import check, fmt, identity, lookup, number, switch, uint
 from .mesh import indexed, sparse_target, streams, texture_dds
 
@@ -40,6 +40,8 @@ class BemPackage(Source):
             self.targets[str(i)] = {"name": c["mesh_name"], "count": c["original_index_count"],
                                     "resource": resource, "kind": c.get("renderer_kind", "skinned"),
                                     "source_bones": c.get("bone_names", []), "materials": c["materials"]}
+            if aliases := bone_aliases(c, target.get("world_resource")):
+                self.targets[str(i)]["bone_aliases"] = aliases
 
     def component(self, index):
         return lookup(self.parts, index)

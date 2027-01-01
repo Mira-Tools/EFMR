@@ -159,6 +159,43 @@ def deformation(data, count):
     return np.frombuffer(data, offset=4 + length, dtype=[("id", "<u4"), ("delta", "<3f")])
 
 
+def bone_aliases(component, world):
+    """Other names of a bone by palette index, the scene model's first."""
+    names = component.get("bone_names", [])
+    result, seen = {}, set()
+    for item in component.get("bone_name_aliases", []):
+        index, resource, alias = uint(item["index"], len(names) - 1), item["resource"], item["name"]
+        check(resource in ("world", "ui", world) and isinstance(alias, str) and alias and alias != names[index]
+              and (index, resource) not in seen, "invalid BEM bone alias")
+        seen.add((index, resource))
+        found = result.setdefault(str(index), [])
+        if alias not in found:
+            found.insert(0 if resource != "ui" else len(found), alias)
+    return result
+
+
+def target_palette(package, component, mesh, binding):
+    """The draw's palette under the package's own names. A misnamed bone of the game can repeat the
+    name of another one, so the component's own palette is compared by index first."""
+    world = package.manifest["target"].get("world_resource")
+    bones = list(binding["bones"])
+
+    def rename(index, name):
+        if name not in bones:
+            bones[index] = name
+
+    for index, others in bone_aliases(component, world).items():
+        if int(index) < len(bones) and bones[int(index)] in others:
+            rename(int(index), component["bone_names"][int(index)])
+    used = {bone["name"] for bone in mesh["bones"]}
+    for donor in {bone["component"]: package.component(bone["component"]) for bone in mesh["bones"]}.values():
+        for index, others in bone_aliases(donor, world).items():
+            found = [i for i, name in enumerate(bones) if name in others and name not in used]
+            if len(found) == 1:
+                rename(found[0], donor["bone_names"][int(index)])
+    return {**binding, "bones": bones}
+
+
 def vertex_data(package, mesh, target, binding):
     import numpy as np
     from .mesh import skin_stream
@@ -190,6 +227,7 @@ def vertex_data(package, mesh, target, binding):
         check(not mesh.get("bones") and not {12, 13} & attributes.keys(), "unexpected skinning in a static BEM mesh")
         return buffers
     names = []
+    binding = target_palette(package, target, mesh, binding)
     check(1 <= len(mesh["bones"]) <= 256, "invalid BEM palette size")
     for donor in mesh["bones"]:
         component = package.component(donor["component"])

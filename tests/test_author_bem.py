@@ -4,7 +4,7 @@ from contextlib import redirect_stdout
 from io import BytesIO, StringIO
 import copy
 import json
-import re
+import struct
 import unittest
 import zipfile
 
@@ -98,6 +98,36 @@ class BemContainers(AuthorFixture):
         with redirect_stdout(out):
             main([str(path), "--author", "inspect"])
         self.assertEqual(len(json.loads(out.getvalue())["packages"]), 3)
+
+    def test_bone_aliases(self):
+        """The game can call a bone differently in the scene, even by the name of its neighbour."""
+        m, data = bem()
+        m["required_capabilities"].append("resource-bone-aliases")
+        component = m["target"]["components"][0]
+        component.update(bone_names=["a", "b", "c"],
+                         bone_name_aliases=[{"index": 1, "resource": "ui", "name": "b_ui"},
+                                            {"index": 1, "resource": "world", "name": "b_old"}])
+        m["meshes"][0]["bones"].reverse()
+        m["meshes"][0]["bones"][0].update(index=1, name="b")
+        data[2] = struct.pack("<4H4B", 40000, 25535, 0, 0, 0, 1, 0, 0) * 3
+        self.bem.write_bytes(bem_file(m, data))
+        plan = self.mapping(self.bem)
+        self.assertEqual(plan["sources"]["0"]["bone_aliases"], {"1": ["b_old", "b_ui"]})
+        skins = set()
+        for i, bones in enumerate((["a", "b", "c"], ["a", "b_old", "c"], ["a", "b_ui", "c"], ["c", "b_old", "a"])):
+            plan["bindings"]["0"]["bones"] = bones
+            dest = self.path / str(i) / "Mods" / "A"
+            self.convert(self.bem, plan, dest)
+            skins.add(next(p for p in (dest / "data").glob("*.buf") if p.stat().st_size == 36).read_bytes())
+        straight = struct.pack("<4H4B", 40000, 25535, 0, 0, 1, 0, 0, 0) * 3
+        self.assertEqual(skins, {straight, struct.pack("<4H4B", 40000, 25535, 0, 0, 1, 2, 0, 0) * 3})
+        plan["bindings"]["0"]["bones"] = ["a", "other", "c"]
+        with self.assertRaisesRegex(ValueError, "missing target bone b"):
+            self.convert(self.bem, plan)
+        component["bone_name_aliases"][0]["name"] = "b"
+        self.bem.write_bytes(bem_file(m, data))
+        with self.assertRaisesRegex(ValueError, "invalid BEM bone alias"):
+            self.mapping(self.bem)
 
 
 if __name__ == "__main__":

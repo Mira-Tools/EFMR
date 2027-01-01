@@ -185,7 +185,11 @@ def select(package, plan, catalog_path, skeleton_path, reference, rolling_cb=Non
             status["source_hash"] = digest
         candidate.update(hash=digest, count=count, strides=entry["strides"], attributes=entry["attributes"])
         if package.kind == "BEM1":
-            if package.targets[name]["source_bones"] != entry["bone_names"]:
+            target = package.targets[name]
+            names, others = target["source_bones"], target.get("bone_aliases", {})
+            if len(names) != len(entry["bone_names"]) or any(
+                    bone != names[i] and bone not in others.get(str(i), ())
+                    for i, bone in enumerate(entry["bone_names"])):
                 reasons.append("BEM palette order differs")
             candidate["bones"] = entry["bone_names"]
             for material in entry.get("material_texture_properties", []):
