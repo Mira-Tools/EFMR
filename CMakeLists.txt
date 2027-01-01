@@ -207,6 +207,7 @@ add_library(efruntime STATIC
   src/game/game_state.cpp src/game/game_state.h src/game/script_state.cpp src/game/script_state.h
   src/game/actor_rig.cpp src/game/actor_rig.h src/game/dance.cpp src/game/dance.h
   src/game/face.cpp src/game/face.h
+  src/game/ground.cpp src/game/ground.h
   src/game/cloth.cpp src/game/cloth.h src/game/cloth_tune.cpp src/game/cloth_tune.h
   src/game/sounds.cpp src/game/sounds.h src/game/voices.cpp src/game/voices.h
   src/game/close_view.h src/game/close_view_runtime.cpp src/game/close_view_runtime.h

@@ -7,18 +7,22 @@
 #include "dance_settings.h"
 #include "face.h"
 #include "game_state.h"
+#include "ground.h"
 #include "sounds.h"
 #include "world_tick.h"
 #include "motion/clock.h"
 #include "motion/music.h"
 #include "motion/performance.h"
 #include "motion/stage.h"
+#include "script/replace_file.h"
 #include "script/scripts.h"
 #include <MinHook.h>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -32,6 +36,7 @@ using namespace il2cpp;
 using engine::Binder;
 using engine::Call;
 using motion::Transform;
+using camera::Vec3;
 // Metres per MMD unit, and the height of the head bone of the model most
 // motions are made on. Camera work is measured against it.
 constexpr float unit=.08f,headUnits=15.255f;
@@ -40,6 +45,13 @@ constexpr float settleSeconds=.5f;
 // The longest the clock waits for a soundtrack that is being opened.
 constexpr double musicPatience=3;
 constexpr const char *muteName="EFMR.Motion";
+// Metres and degrees per second of a held key.
+constexpr float placeSpeed=1,placeLift=.3f,placeTurn=90;
+// A character that is drawn further from where the game has it loses its
+// light, its shadow and in the end its picture.
+constexpr float farthest=5;
+// Places are saved once they rest this long.
+constexpr uint64_t saveDelay=1000;
 
 struct Bone {
     Transform game;
@@ -54,7 +66,12 @@ struct Dancer {
     std::unique_ptr<motion::Skirt> skirt; // null when cloth or nothing hangs there
     size_t part{};
     int number{};    // from 1, as contacts count them
+    std::string name;     // the prefab
+    motion::Place base;   // where it would dance if nobody moved it
     motion::Place place;
+    bool settled{};       // the place has been chosen once
+    Vec3 probed{};        // where the ground was last looked for
+    std::optional<float> floor;
     Transform root;  // in this frame
     bool ruled{};    // bones gave way to others
     std::vector<motion::Placement> placed;
@@ -89,6 +106,7 @@ struct Module {
     actor::Engine actors;
     face::Engine faces;
     cloth::Reader cloths;
+    ground::Reader grounds;
     state::Reader scenes;
     Call<int32_t()> frameCount;
     Call<bool(Object)> idling;
@@ -120,6 +138,11 @@ struct Module {
     std::atomic<uint32_t> ticket{},revision{};
     // A performance was asked for, by a tool or by a key.
     std::atomic<bool> asked{};
+    // Where the dancers are put. Keys and tools change it, the file keeps it.
+    Places places{};
+    std::atomic<uint32_t> placeRevision{};
+    uint64_t placesChanged{}; // when, or 0 while the file has them
+    std::vector<Placed> cast;
 
     // Main thread only.
     Settings active;
@@ -127,7 +150,11 @@ struct Module {
     std::shared_ptr<const motion::Performance> show;
     std::vector<Dancer> dancers;
     std::vector<Grip> grips;
-    motion::Place center; // the stage
+    Places spots{};
+    uint32_t arranged{};
+    int selected{};       // whom the keys move
+    int64_t lastKeys{};
+    motion::Place origin,center; // the stage as the game had it, and where it is
     std::vector<motion::Pose> poses;
     motion::Clock clock;
     motion::Music music;
@@ -224,6 +251,10 @@ void leave(Module &s,Dancer &d) {
     s.actors.release(s.game,d.rig);
 }
 void finish(Module &s,const char *why) {
+    {
+        std::lock_guard lock(s.guard);
+        s.cast.clear();
+    }
     if (!s.show) return;
     s.live=false;
     s.lastStop=why;
@@ -329,7 +360,7 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
     if (show->dancers.size()>1 || shared)
         for (const auto member:squad) if (member && member!=leader && (shared || cast.size()<show->dancers.size())) cast.push_back(member);
     if (show->dancers.empty()) cast.resize(1);
-    auto &center=s.center={};
+    auto &center=s.origin={};
     float head=0;
     for (size_t i=0;i<cast.size();++i) {
         Dancer d;
@@ -369,7 +400,8 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
                 const auto ahead=camera::rotate(root.rotation,{0,0,1});
                 center={root.position,camera::euler(0,std::atan2(ahead.x,ahead.z)*180/camera::pi,0)};
             }
-            d.place=own?motion::Place{root.position,i?root.rotation:center.rotation}:center;
+            d.base=own?motion::Place{root.position,i?root.rotation:center.rotation}:center;
+            d.name=s.actors.prefab_of(s.game,d.rig.root);
             if (!i) for (const auto &bone:d.rig.bind)
                 if (bone.name=="Bip001_Head" || bone.name=="Bip001 Head") head=bone.position.y*d.rig.size;
         } catch (const std::exception &e) {
@@ -397,10 +429,14 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
     s.poses.resize(s.show->dancers.size());
     take_contacts(s);
     if (s.dancers.empty()) {
-        Dancer place;
-        place.place=center;
-        s.dancers.push_back(std::move(place));
+        // A camera without a motion.
+        Dancer nobody;
+        nobody.base=center;
+        s.dancers.push_back(std::move(nobody));
     }
+    s.center=motion::moved(center,s.spots[0]);
+    std::vector<Placed> there;
+    for (const auto &d:s.dancers) if (d.dances()) there.push_back({d.number,d.name});
     s.clock.start(s.show->length,s.active.loop || s.show->set.loop);
     s.musicAsked=s.ending=s.paused=s.held=false;
     s.musicWait=s.running=0;
@@ -413,6 +449,7 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
         std::lock_guard lock(s.guard);
         s.status.current=index;
         s.status.problem.clear();
+        s.cast=std::move(there);
     }
     if (!s.show->note.empty()) note(s,"set "+s.show->set.name+": "+s.show->note);
     s.starts.fetch_add(1,std::memory_order_relaxed);
@@ -420,13 +457,39 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
     return true;
 }
 
-double elapsed(Module &s) {
+double elapsed(int64_t &last) {
     LARGE_INTEGER now,frequency;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&frequency);
-    const double dt=s.last?double(now.QuadPart-s.last)/double(frequency.QuadPart):0;
-    s.last=now.QuadPart;
+    const double dt=last?double(now.QuadPart-last)/double(frequency.QuadPart):0;
+    last=now.QuadPart;
     return dt;
+}
+// Where everyone dances in this frame.
+void arrange(Module &s,float step) {
+    const auto goal=motion::moved(s.origin,s.spots[0]);
+    motion::approach(s.center,goal,step);
+    for (auto &d:s.dancers) if (d.dances()) {
+        auto to=motion::moved(d.base,s.origin,goal,s.spots[size_t(d.number)]);
+        // The character itself stays where the game has it.
+        const auto way=to.position-d.base.position;
+        if (const float away=std::sqrt(camera::dot(way,way));away>farthest) to.position=d.base.position+way*(farthest/away);
+        const auto aside=to.position-d.root.position;
+        if (s.active.ground && aside.x*aside.x+aside.z*aside.z>1e-4f) {
+            const float lift=s.spots[0].y+s.spots[size_t(d.number)].y;
+            const Vec3 at{to.position.x,to.position.y-lift,to.position.z},moved=at-d.probed;
+            if (!d.settled || camera::dot(moved,moved)>1e-6f) {
+                d.floor=s.grounds.below(s.game,at);
+                d.probed=at;
+            }
+            if (d.floor) to.position.y=*d.floor+lift;
+        }
+        if (d.settled) motion::approach(d.place,to,step);
+        else d.place=to;
+        d.settled=true;
+        const auto off=d.place.position-d.root.position;
+        s.actors.grow(s.game,d.rig,true,std::ceil(std::max(0.f,std::sqrt(camera::dot(off,off))-.01f)));
+    }
 }
 
 // The motion time the listener hears, or NaN. Opens the soundtrack once its
@@ -552,7 +615,7 @@ void advance(Module &s) {
     const auto frame=s.frameCount?s.frameCount():s.frame+1;
     if (frame==s.frame) return;
     s.frame=frame;
-    double dt=std::min(elapsed(s),.25);
+    double dt=std::min(elapsed(s.last),.25);
     s.running+=dt;
     const auto now=s.scenes.read(s.game);
     if (now.loading || now.video) return finish(s,"loading");
@@ -593,10 +656,12 @@ void advance(Module &s) {
         quiet_game(s,s.active.music && !s.show->set.music.empty() && !s.ending);
         s.muteCheck=30;
     }
+    for (auto &d:s.dancers) if (d.dances()) d.root=s.actors.pose(d.rig.root);
+    arrange(s,step);
     const double at=s.clock.time*motion::frameRate;
     if (s.show->camera && s.active.camera && !s.ending) {
         const auto view=motion::sample(*s.show->camera,at);
-        const auto pose=motion::to_world(view,lead.place,{unit,unit*s.headScale,unit*s.headScale*s.active.cameraDistance,
+        const auto pose=motion::to_world(view,s.center,{unit,unit*s.headScale,unit*s.headScale*s.active.cameraDistance,
                                                          s.active.cameraHeight,s.active.cameraFov});
         camera::stage(&pose);
     } else camera::stage(nullptr);
@@ -604,7 +669,7 @@ void advance(Module &s) {
     const float w=presence(s);
     for (auto &d:s.dancers) {
         if (!d.dances()) continue;
-        const auto &root=d.root=s.actors.pose(d.rig.root);
+        const auto &root=d.root;
         const auto back=inverse(root.rotation);
         // Either kind of motion puts the stage into its poses itself.
         const Transform stage{camera::rotate(back,d.place.position-root.position)*(1/d.rig.size),camera::normalize(back*d.place.rotation)};
@@ -662,12 +727,42 @@ bool focused() {
     if (const auto window=GetForegroundWindow()) GetWindowThreadProcessId(window,&owner);
     return owner==GetCurrentProcessId();
 }
+void put(Module &s,size_t who,const motion::Spot &spot) {
+    const auto next=motion::within(spot);
+    std::lock_guard lock(s.guard);
+    if (s.places[who]==next) return;
+    s.places[who]=next;
+    s.placesChanged=GetTickCount64();
+    s.placeRevision.fetch_add(1,std::memory_order_release);
+}
+// Held keys move whoever is selected, while there is someone to see.
+void shift(Module &s,unsigned held,unsigned pressed) {
+    const float dt=float(std::min(elapsed(s.lastKeys),.1));
+    constexpr unsigned all=(1u<<KeyCount)-(1u<<PlaceNext);
+    if (!(held&all) || !s.show) return;
+    if (pressed&1u<<PlaceNext) {
+        auto next=s.dancers.end();
+        for (auto it=s.dancers.begin();it!=s.dancers.end();++it)
+            if (it->dances() && it->number>s.selected && (next==s.dancers.end() || it->number<next->number)) next=it;
+        s.selected=next==s.dancers.end()?0:next->number;
+        note(s,"place keys move "+(s.selected?"dancer "+std::to_string(s.selected)+" "+next->name:std::string("the stage")));
+    }
+    auto spot=s.spots[size_t(s.selected)];
+    const auto way=[&](Key more,Key less) {return float((held>>more)&1)-float((held>>less)&1);};
+    if (pressed&1u<<PlaceReset) spot={};
+    spot.x+=way(PlaceRight,PlaceLeft)*placeSpeed*dt;
+    spot.y+=way(PlaceUp,PlaceDown)*placeLift*dt;
+    spot.z+=way(PlaceForward,PlaceBack)*placeSpeed*dt;
+    spot.turn+=way(PlaceTurnRight,PlaceTurnLeft)*placeTurn*dt;
+    put(s,size_t(s.selected),spot);
+}
 void shortcuts(Module &s) {
     unsigned now{};
     if (std::any_of(s.active.keys.begin(),s.active.keys.end(),[](int k) {return k!=0;}) && focused())
         for (unsigned k=0;k<KeyCount;++k) if (s.active.keys[k] && (GetAsyncKeyState(s.active.keys[k])&0x8000)) now|=1u<<k;
     const unsigned pressed=now&~s.keys;
     s.keys=now;
+    shift(s,now,pressed);
     if (!pressed) return;
     int32_t current,count;
     {
@@ -696,6 +791,11 @@ void tick(void *,float) {
             s.applied=revision;
         }
         shortcuts(s);
+        if (const auto revision=s.placeRevision.load(std::memory_order_acquire);revision!=s.arranged) {
+            std::lock_guard lock(s.guard);
+            s.spots=s.places;
+            s.arranged=revision;
+        }
         obey(s);
         if (!s.show) return;
         advance(s);
@@ -795,6 +895,7 @@ bool discover(Binder &b) {
     s.scenes.bind(b);
     s.faces.bind(b);
     s.cloths.bind(b);
+    s.grounds.bind(b);
     Call<void(Object,float)> late;
     b.call(late,b.type("Beyond.Gameplay.View","CameraManager"),"TailLateTick",Void,{{Float}});
     {
@@ -835,9 +936,36 @@ void claim(Settings &s,Key key,const Scripts &scripts,std::ostream &log) {
 }
 }
 
+namespace {
+// Keeps the places the user chose. The rest of the file is not touched, and a
+// file that does not read as settings is left alone.
+void save_places(Module &s,bool now) {
+    Places places;
+    {
+        std::lock_guard lock(s.guard);
+        if (!s.placesChanged || (!now && GetTickCount64()-s.placesChanged<saveDelay)) return;
+        places=s.places;
+        s.placesChanged=0;
+    }
+    bool saved{};
+    try {
+        const auto path=s.base/"efmr-motion.ini";
+        std::string text;
+        std::error_code error;
+        if (std::filesystem::exists(path,error)) {
+            std::ifstream in(path,std::ios::binary);
+            text.assign(std::istreambuf_iterator<char>(in),{});
+        }
+        saved=(text.empty() || parse_settings(text).valid) && replace_file(path,with_places(text,places));
+    } catch (...) {}
+    note(s,saved?"places saved":"places not saved: efmr-motion.ini");
+}
+}
+
 void configure(const std::filesystem::path &base,const Scripts &scripts,std::ostream &log) {
     auto &s=mod();
     s.base=base;
+    save_places(s,true);
     auto next=read_settings(base,s.chosen);
     if (!next.valid) log<<"Motion settings unrecognised, keeping previous selection\n";
     s.chosen=next;
@@ -847,7 +975,9 @@ void configure(const std::filesystem::path &base,const Scripts &scripts,std::ost
     {
         std::lock_guard lock(s.guard);
         s.published=next;
+        s.places=next.places;
     }
+    s.placeRevision.fetch_add(1,std::memory_order_release);
     s.revision.fetch_add(1,std::memory_order_release);
     // Folders are read in the background, again on every F10. The indices
     // keep their meaning until the new list replaces the old one at once.
@@ -886,7 +1016,18 @@ std::vector<Listed> library(uint32_t &generation) {
 Status status() {
     auto &s=mod();
     std::lock_guard lock(s.guard);
-    return s.status;
+    auto out=s.status;
+    out.cast=s.cast;
+    out.places=s.places;
+    return out;
+}
+bool place(uint32_t dancer,const motion::Spot &spot) {
+    auto &s=mod();
+    // Half a turn has two signs, so the angle is only checked for its size.
+    const auto next=motion::within(spot);
+    if (dancer>=s.places.size() || next.x!=spot.x || next.y!=spot.y || next.z!=spot.z || !(std::abs(spot.turn)<=360)) return false;
+    put(s,dancer,next);
+    return true;
 }
 bool live() {return mod().live.load(std::memory_order_relaxed);}
 Stage stage() {
@@ -943,6 +1084,7 @@ void loop(bool on) {auto &s=mod();std::lock_guard lock(s.guard);s.order.loop=on;
 void on_frame() {
     auto &s=mod();
     ++s.frames;
+    save_places(s,false);
     if (s.asked.exchange(false) && !s.link.ready()) {
         s.link.request(true);
         // The game is long past its launch: connect at once.
@@ -984,6 +1126,7 @@ void report(std::ostream &log) {
     // Written by the connecting thread before it publishes the state.
     if (now.state==engine::Link::Unavailable && !s.link.missing.empty()) log<<" missing="<<s.link.missing;
     if (s.link.settled() && !s.note.empty()) log<<" ("<<s.note<<')';
+    if (s.link.ready() && !s.grounds.lacks().empty()) log<<" ground unavailable: missing "<<s.grounds.lacks();
     log<<std::endl;
 }
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include "dance_settings.h"
 #include <cstdint>
 #include <filesystem>
 #include <iosfwd>
@@ -8,7 +9,6 @@
 namespace ef {
 class Scripts;
 namespace dance {
-struct Settings;
 // Plays MikuMikuDance motions on the player's characters (docs/motion.md).
 // The game's animator keeps running. Its pose is replaced after it is
 // evaluated and before cloth reads it, so cloth, weapons and the replaced
@@ -23,12 +23,16 @@ void report(std::ostream &log);
 const Settings &published_settings();
 
 struct Listed {std::string id,name;uint32_t dancers{};bool camera{},music{};};
+// Who dances, by number, and the prefab.
+struct Placed {int number{};std::string name;};
 struct Status {
     enum Phase : uint8_t {Idle,Loading,Playing,Paused} phase{};
     int32_t current=-1; // index into the library
     double time{},length{};
     bool loop{};
     std::string problem; // why the last request did not play
+    std::vector<Placed> cast;
+    Places places{};
 };
 // Someone dances. Any thread, without a lock.
 bool live();
@@ -45,5 +49,7 @@ void stop();
 void pause(bool paused);
 void seek(double seconds);
 void loop(bool on);
+// Moves the stage (0) or a dancer. Saved after a moment. False out of range.
+bool place(uint32_t dancer,const motion::Spot &spot);
 }
 }

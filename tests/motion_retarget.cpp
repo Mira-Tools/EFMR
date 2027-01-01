@@ -181,6 +181,26 @@ int main() {
     const auto aside=to_world(view,{},{.1f,.1f,.1f});
     CHECK(aside.position.x<-2 && near(unit(Vec3{0,1,0}-aside.position),rotate(aside.rotation,{0,0,1})));
 
+    // The stage and its dancers, moved by the user.
+    const Place ground{{10,2,-5},euler(0,90,0)};
+    const auto shifted=moved(ground,{1,.5f,2,90});
+    // Forward is +X here, so the right is -Z.
+    CHECK(near(shifted.position,{12,2.5f,-6}) && near(rotate(shifted.rotation,{0,0,1}),{0,0,-1}));
+    const Place member{{10,2,-6},euler(0,100,0)};
+    const auto carried=moved(member,ground,shifted,{});
+    const auto relative=[](const Place &a,const Place &b) {return rotate(Quat{-a.rotation.x,-a.rotation.y,-a.rotation.z,a.rotation.w},b.position-a.position);};
+    CHECK(near(relative(shifted,carried),relative(ground,member)) && near(rotate(carried.rotation,{0,0,1}),rotate(euler(0,190,0),{0,0,1})));
+    const auto own=moved(member,ground,ground,{0,0,1,-10});
+    CHECK(near(own.position,{11,2,-6}) && near(rotate(own.rotation,{0,0,1}),rotate(euler(0,90,0),{0,0,1})));
+    CHECK(near(moved(member,ground,ground,{}).position,member.position));
+    CHECK(within({9,-9,NAN,270})==(Spot{spotRange,-spotHeight,0,-90}));
+    // A jump takes a moment, and then it is exact.
+    Place walking=ground;
+    approach(walking,shifted,.1f);
+    CHECK(near(std::sqrt(dot(walking.position-ground.position,walking.position-ground.position)),1.2f));
+    for (int i=0;i<5;++i) approach(walking,shifted,.1f);
+    CHECK(walking.position.x==shifted.position.x && walking.rotation.w==shifted.rotation.w);
+
     // Missing bones are refused before anything is written.
     auto broken=body.bones;
     broken[size_t(body.find("Bip001_L_Calf"))].name="Other";

@@ -1,13 +1,24 @@
 #pragma once
 #include "motion/chain.h"
+#include "motion/library.h"
+#include "motion/stage.h"
 #include <array>
 #include <filesystem>
 #include <string>
 #include <string_view>
 
 namespace ef::dance {
-enum Key : unsigned {Toggle,Pause,Next,Previous,KeyCount};
-inline constexpr std::string_view keyNames[KeyCount]={"play","pause","next","previous"};
+enum Key : unsigned {
+    Toggle,Pause,Next,Previous,
+    // Whom the others move: the whole stage or one dancer.
+    PlaceNext,PlaceLeft,PlaceRight,PlaceForward,PlaceBack,PlaceUp,PlaceDown,PlaceTurnLeft,PlaceTurnRight,PlaceReset,
+    KeyCount
+};
+inline constexpr std::string_view keyNames[KeyCount]={"play","pause","next","previous",
+    "place_next","place_left","place_right","place_forward","place_back","place_up","place_down",
+    "place_turn_left","place_turn_right","place_reset"};
+// The stage, then the dancers by number.
+using Places=std::array<motion::Spot,1+motion::maxCast>;
 struct Settings {
     // The file exists. Without it the module stays disconnected until a
     // tool asks for a performance.
@@ -23,9 +34,13 @@ struct Settings {
     bool skirt=true;                      // swing what no cloth moves
     std::vector<std::string> skirtBones;  // parts of bone names, empty for a ring of strands
     motion::SkirtSettings skirtShape;
+    Places places{};
+    bool ground=true;                     // who is moved stands on the ground there
     bool operator==(const Settings &) const=default;
 };
 Settings parse_settings(std::string_view text);
+// The text of the file with other places. Everything else stays as it is.
+std::string with_places(std::string_view text,const Places &places);
 // efmr-motion.ini beside the runtime. A malformed file keeps previous and
 // marks it invalid.
 Settings read_settings(const std::filesystem::path &base,const Settings &previous) noexcept;

@@ -68,6 +68,7 @@ Clients should ignore unknown fields, which future versions may add.
 | `motion play <library> <index>` | Starts a performance. |
 | `motion stop`, `motion pause`, `motion resume` | Controls it. |
 | `motion seek <seconds>`, `motion loop on`, `motion loop off` | Moves within it or repeats it. |
+| `motion place <dancer> <x> <y> <z> <turn>`, `motion place <dancer> reset` | Puts a dancer, or the stage with 0, somewhere else. |
 | `speed <generation> <track> <value>` | Sets a finite playback multiplier from 0.1 through 4. |
 | `stop <generation> <track>` | Releases a native animation driver to its manual value and resets its phase. Ordinary time tracks return `unsupported`. |
 | `key <generation> <key> [back]` | Uses a script key once. |
@@ -86,10 +87,13 @@ When the scripts provide [animation tracks](animation.md), `list` includes an `a
 
 ```json
 {"protocol":1,"id":"m","ok":true,"library":2,"phase":"playing","current":0,"time":12.40,"length":184.33,"loop":false,"problem":null,
- "sets":[{"index":0,"id":"My dance","name":"My dance","dancers":1,"camera":true,"music":true}]}
+ "sets":[{"index":0,"id":"My dance","name":"My dance","dancers":1,"camera":true,"music":true}],
+ "cast":[{"dancer":1,"name":"chr_0003_example_postmodel"}],"places":[{"dancer":0,"x":0.500,"y":0.000,"z":-1.000,"turn":90.0}]}
 ```
 
 `phase` is `idle`, `loading`, `playing` or `paused`. Send `library` from the same reply with `play`. After F10 the folders are read again, the number changes, and an old one returns `stale`. An index that does not exist returns `not_found`. `play` answers as soon as the files are being read. Ask again to see whether it plays. `problem` tells why the last request did not, for example a damaged file or no character in the world.
+
+`cast` lists who dances now, and is empty while nobody does. `places` lists what was [moved](motion.md#placing-the-dancers): `dancer` 0 is the stage, `x`, `y` and `z` are metres to the right, up and forward, and `turn` is in degrees. `motion place` sets one of them, also while nothing plays, and the runtime saves it after a second. Numbers beyond 5 m, 2 m in height or 360 degrees, and a dancer above 8, return `range`. Runtimes without this command return `malformed` and leave both fields out.
 
 ### status
 
@@ -440,7 +444,7 @@ User shortcuts come last. A line loses its keys when the same press already work
 | `unsupported` | A `hold` key, `back` on a key that is not a cycle, a slider used as a button or the reverse, or a button without that action. |
 | `inactive` | The menu's `active` expression is zero. |
 | `unavailable` | The control is hidden or disabled, or the key did nothing. |
-| `range` | The slider value is outside `min` and `max`, a value of `set` is not allowed, or the file cursor is out of bounds. |
+| `range` | The slider value is outside `min` and `max`, a value of `set` is not allowed, a place is out of reach, or the file cursor is out of bounds. |
 | `menu_disabled` | `menu=off` in `efmr-options.ini`. |
 | `mods_hidden` | All mods are hidden. Keys and controls do not change while hidden. |
 | `failed` | A script fault stopped the action. A menu action is rolled back. The log's fault summary counts the fault. |

@@ -1,5 +1,6 @@
 #pragma once
 #include "script/scripts.h"
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -30,7 +31,7 @@ std::string_view error_name(Error error);
 std::string_view command_name(Command command);
 
 enum class DiagnosticPart { Logs, Hunting, Probe, All };
-enum class MotionPart : uint8_t { Show, Play, Stop, Pause, Resume, Seek, Loop };
+enum class MotionPart : uint8_t { Show, Play, Stop, Pause, Resume, Seek, Loop, Place };
 enum class PackPart : uint8_t { Show, Switch, Keys };
 enum class PerfPart : uint8_t { Report, Panel, Compare, Cancel };
 enum class LayersPart : uint8_t { List, Set, ShowAll };
@@ -44,6 +45,7 @@ struct Request {
     float value{};
     DiagnosticPart diagnostics{};
     MotionPart motion{};
+    std::array<float,4> place{}; // right, up, forward in metres, degrees to the right
     PackPart pack{};
     PerfPart perf{};
     LayersPart layers{};

@@ -35,8 +35,11 @@ int protocol() {
         const auto play=parse("efmr/1 m motion play 3 12").request,seek=parse("efmr/1 m motion seek 12.5").request;
         CHECK(play.command==Command::Motion && play.motion==MotionPart::Play && play.generation==3 && play.target==12);
         CHECK(seek.motion==MotionPart::Seek && seek.value==12.5f && parse("efmr/1 m motion loop on").request.alternate);
+        const auto place=parse("efmr/1 m motion place 2 -0.5 0 1.25 90").request,back=parse("efmr/1 m motion place 0 reset").request;
+        CHECK(place.motion==MotionPart::Place && place.target==2 && place.place==(std::array{-.5f,0.f,1.25f,90.f}));
+        CHECK(back.motion==MotionPart::Place && !back.target && back.place==(std::array<float,4>{}));
         CHECK(!parse("efmr/1 m motion loop off").request.alternate && parse("efmr/1 m motion resume").request.motion==MotionPart::Resume);
-        for (const char *bad:{"play","play 1","play 1 2 3","seek -1","seek x","loop","loop yes","stop now","dance"})
+        for (const char *bad:{"play","play 1","play 1 2 3","seek -1","seek x","loop","loop yes","stop now","dance","place","place 1","place x reset","place 1 back","place 1 0 0 0","place 1 0 0 0 z"})
             CHECK(error(std::string("efmr/1 m motion ")+bad)==Error::Malformed);
         // Another script generation or hidden mods do not concern it.
         Status hidden{true,true};
@@ -44,13 +47,16 @@ int protocol() {
         CHECK(admit(play,hidden)==Error::None && admit(play,Status{})==Error::NotReady);
         const ef::dance::Listed sets[]={{"a\"b","\xe8\x88\x9e",2,true,false}};
         ef::dance::Status now{ef::dance::Status::Playing,0,1.5,20,true,{}};
+        now.cast={{1,"chr_a"}};
+        now.places[0]={.5f,0,-1,90};
         CHECK(motion_reply("m",3,sets,now)=="{\"protocol\":1,\"id\":\"m\",\"ok\":true,\"library\":3,\"phase\":\"playing\",\"current\":0,"
             "\"time\":1.50,\"length\":20.00,\"loop\":true,\"problem\":null,\"sets\":[{\"index\":0,\"id\":\"a\\\"b\",\"name\":\"\xe8\x88\x9e\","
-            "\"dancers\":2,\"camera\":true,\"music\":false}]}");
+            "\"dancers\":2,\"camera\":true,\"music\":false}],\"cast\":[{\"dancer\":1,\"name\":\"chr_a\"}],"
+            "\"places\":[{\"dancer\":0,\"x\":0.500,\"y\":0.000,\"z\":-1.000,\"turn\":90.0}]}");
         now={};
         now.problem="no";
         CHECK(motion_reply("m",0,{},now).find("\"current\":null")!=std::string::npos &&
-              motion_reply("m",0,{},now).find("\"problem\":\"no\",\"sets\":[]")!=std::string::npos);
+              motion_reply("m",0,{},now).find("\"problem\":\"no\",\"sets\":[],\"cast\":[],\"places\":[]")!=std::string::npos);
     }
     {
         const auto hide=parse("efmr/1 y layers hide 4,17").request,show=parse("efmr/1 y layers show 9").request;

@@ -123,6 +123,9 @@ bool take_control() {
                 case Resume:dance::pause(false);break;
                 case Seek:dance::seek(request.value);break;
                 case Loop:dance::loop(request.alternate);break;
+                case Place:
+                    if (!dance::place(request.target,{request.place[0],request.place[1],request.place[2],request.place[3]})) error=Error::Range;
+                    break;
                 }
                 if (request.motion!=Show) note(request,error);
                 reply(*exchange,error!=Error::None?control::error_reply(request.id,error):

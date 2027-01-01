@@ -140,6 +140,36 @@ skirt_radius=0.95
 
 - `face=off` leaves the face to the game. Without expressions in the files the face is never touched, whatever this says.
 
+## Placing the dancers
+
+While a performance plays, the whole stage and each dancer can be put elsewhere and turned. The keys are unbound until you name them in `efmr-motion.ini`. The values can also be written by hand.
+
+```ini
+[motion]
+place_next=f8
+place_left=numpad4
+place_right=numpad6
+place_forward=numpad8
+place_back=numpad5
+place_up=numpad9
+place_down=numpad3
+place_turn_left=numpad7
+place_turn_right=numpad1
+place_reset=numpad0
+place_ground=on
+place=0.000,0.000,1.500,180.0
+place2=-0.400,0.000,0.000,0.0
+```
+
+- `place_next` chooses what the other keys move: first the stage, then one dancer after another. The log names the choice. Held keys move by 1 m and turn by 90 degrees per second, and up or down by 0.3 m. `place_reset` takes the choice back to where it was.
+- `place` belongs to the stage and `place1` to `place8` to the dancers by number, the character in control first. The numbers are metres to the right, up and forward, then degrees to the right, as the leading character faces when the performance starts. A dancer's own place is counted on the moved stage. The reach is 5 m, 2 m up or down.
+- With `place_ground=on` a dancer who was moved stands on the ground at the new spot, or on whatever is there up to 1.5 m higher. The height of `place` is added to that. Where no ground is found, the old height stays.
+- The camera of the performance follows the stage, not a single dancer.
+- A second after the last change the places are written to `efmr-motion.ini`, which is created if needed. The rest of the file keeps its text. They hold for every performance until they are reset.
+- Only the picture moves. The game still has your character where it stood, so it is back there when the dance ends, and a dancer is never further than 5 m from it.
+
+Tools use [`motion place`](control.md#motion).
+
 ## Expressions
 
 The lips, eyelids and brows follow the expressions of `face.vmd`, or of the motion itself when there is no such file. The eyes follow the `両目`, `左目` and `右目` bones.
@@ -209,6 +239,8 @@ phase=$progress
 `active` is 1 while a performance plays or is paused, `time` its seconds and `phase` its progress from 0 to 1. All three are 0 otherwise. `set` limits the clock to one folder. Each output needs a nonpersistent variable of its own. The values are those of the last pose, before `[Present]` runs. See [props that change hands](skeleton.md#props-that-change-hands).
 
 ## Diagnostics
+
+`Motion places saved` or `places not saved` is written for each save, and `ground unavailable: missing` names what this version of the game lacks for `place_ground`.
 
 The interval log has one `Motion` line when something changed: the state, the number of sets, how often performances started and stopped, why the last one stopped, and the counters of the places where the pose is written. `solversSkipped` counts foot placement left out for a dancer and `clothWrites` counts poses renewed right before cloth and `faceWrites` faces written after the game's own. `contactWrites` and `outOfReach` appear once a hand was led to something. A folder that cannot be used is named once with the reason.
 

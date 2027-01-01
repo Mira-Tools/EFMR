@@ -215,7 +215,7 @@ Parsed parse(std::string_view message) {
     if (message.ends_with("\r\n")) message.remove_suffix(2);
     else if (message.ends_with('\n')) message.remove_suffix(1);
     // Printable ASCII words separated by single spaces.
-    std::array<std::string_view,8> words;
+    std::array<std::string_view,9> words;
     size_t count=0,start=0;
     for (size_t i=0;i<=message.size();++i) {
         if (i<message.size()) {
@@ -281,6 +281,11 @@ Parsed parse(std::string_view message) {
             r.motion=MotionPart::Loop;
             valid=args.size()==2 && (args[1]=="on" || args[1]=="off");
             r.alternate=valid && args[1]=="on";
+        } else if (part=="place") {
+            // Right, up, forward and the turn, or back to where it was.
+            r.motion=MotionPart::Place;
+            valid=args.size()>2 && whole(args[1],r.target) && (args.size()==3?args[2]=="reset":
+                args.size()==6 && real(args[2],r.place[0]) && real(args[3],r.place[1]) && real(args[4],r.place[2]) && real(args[5],r.place[3]));
         }
     } else if (name=="pack") {
         r.command=Command::Pack;
@@ -416,6 +421,15 @@ std::string motion_reply(std::string_view id,uint32_t library,std::span<const da
         const auto &set=sets[i];
         w.open('{').field("index",i).field("id",std::string_view(set.id)).field("name",std::string_view(set.name))
          .field("dancers",set.dancers).field("camera",set.camera).field("music",set.music).close('}');
+    }
+    w.close(']').key("cast").open('[');
+    for (const auto &d:s.cast) w.open('{').field("dancer",d.number).field("name",std::string_view(d.name)).close('}');
+    // The stage is dancer 0. Only what somebody moved is listed.
+    w.close(']').key("places").open('[');
+    for (size_t i=0;i<s.places.size();++i) {
+        const auto &p=s.places[i];
+        if (p==motion::Spot{}) continue;
+        w.open('{').field("dancer",i).key("x").number(p.x,3).key("y").number(p.y,3).key("z").number(p.z,3).key("turn").number(p.turn,1).close('}');
     }
     auto out=w.close(']').close('}').take();
     return out.size()<=MaxReply?out:error_reply(id,Error::TooLarge);
