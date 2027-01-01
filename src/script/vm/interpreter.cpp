@@ -120,6 +120,7 @@ void Machine::run(Id id,unsigned depth) {
     }
     if (menuTransaction && !list->nativeCommand) throw Fault{"ambiguous menu command"};
     if (depth>128) throw Fault{"command recursion"};
+    if (!list->custom) return interpret(*list,depth);
     struct Restore {
         const List *&target;
         const List *before;
@@ -127,32 +128,34 @@ void Machine::run(Id id,unsigned depth) {
         std::optional<std::array<View,9>> saved;
         ~Restore(){if (saved) outputs=std::move(*saved);target=before;}
     } restore{drawing,drawing,targets};
-    if (list->custom) {
-        // A nested custom pass cannot inherit an unverified attachment change.
-        if (out && drawing && drawing->graphics && drawing->graphics->redirected) throw KeepOriginal{};
-        auto &shader=*list;
-        if (!acquire(shader.executions)) return;
-        if (const auto &g=shader.graphics;g && (g->redirected || g->target.secondaryMask)) {
-            if (g->redirected) {
-                if (!out && g->target.route!=TargetRoute::BackBuffer &&
-                    (g->target.route!=TargetRoute::Resource || g->target.depth || (g->target.references&0xfeu))) return;
-                if (out && (g->target.route!=TargetRoute::Resource || !input ||
-                            (!input->redirect && !input->knownTargets)))
-                    throw KeepOriginal{};
-            }
-            restore.saved=targets;
+    // A nested custom pass cannot inherit an unverified attachment change.
+    if (out && drawing && drawing->graphics && drawing->graphics->redirected) throw KeepOriginal{};
+    if (!acquire(list->executions)) return;
+    if (const auto &g=list->graphics;g && (g->redirected || g->target.secondaryMask)) {
+        if (g->redirected) {
+            if (!out && g->target.route!=TargetRoute::BackBuffer &&
+                (g->target.route!=TargetRoute::Resource || g->target.depth || (g->target.references&0xfeu))) return;
+            if (out && (g->target.route!=TargetRoute::Resource || !input ||
+                        (!input->redirect && !input->knownTargets)))
+                throw KeepOriginal{};
         }
-        drawing=&shader;
+        restore.saved=targets;
     }
-    if (!tolerant || list->native) return run_commands<false>(*list,depth,0,nullptr);
+    drawing=list;
+    interpret(*list,depth);
+}
+
+void Machine::interpret(List &list,unsigned depth) {
+    if (!tolerant || list.native) return run_commands<false>(list,depth,0,nullptr);
     for (size_t at=0,next=0;;) try {
-        return run_commands<true>(*list,depth,next,&at);
+        return run_commands<true>(list,depth,next,&at);
     } catch (const Fault &e) {
         if (!budget) throw;
         record_fault(e.what);
         // The body of a condition that cannot be tested does not run.
-        const auto &failed=list->code[at];
-        next=failed.op==Op::Branch?failed.b:at+1;
+        const auto &failed=list.code[at];
+        const bool condition=failed.op==Op::Branch || failed.op==Op::Test || failed.op==Op::TestAll || failed.op==Op::TestAny;
+        next=condition?failed.b:at+1;
     }
 }
 
@@ -189,6 +192,22 @@ template<bool Tolerant> void Machine::run_commands(List &list,unsigned depth,siz
             if (i.c) throw Fault{program.symbols[i.c].name};
             if (!eval(i.a)) pc=i.b;
             break;
+        case Op::Test: case Op::TestAll: case Op::TestAny: {
+            const float value=program.symbols[i.c].val,literal=i.literal;
+            bool pass=false;
+            switch (i.test) {
+            case Code::ScalarEq: pass=value==literal;break;
+            case Code::ScalarNe: pass=value!=literal;break;
+            case Code::ScalarLt: pass=value<literal;break;
+            case Code::ScalarLe: pass=value<=literal;break;
+            case Code::ScalarGt: pass=value>literal;break;
+            case Code::ScalarGe: pass=value>=literal;break;
+            default: pass=value!=0;break;
+            }
+            if (i.op!=Op::Test && pass==(i.op==Op::TestAll)) pass=eval(i.a)!=0;
+            if (!pass) pc=i.b;
+            break;
+        }
         case Op::BranchInstances: {
             const float count=input?float(input->instances):0.f;
             if (count>program.exprs[i.a].value) break;
@@ -200,6 +219,10 @@ template<bool Tolerant> void Machine::run_commands(List &list,unsigned depth,siz
         case Op::Jump: pc=i.a;break;
         case Op::Set:
             set(i.a,eval(i.b));
+            if (i.c) program.symbols[i.a].hasDefault=true;
+            break;
+        case Op::SetScalar:
+            set(i.a,program.symbols[i.b].val);
             if (i.c) program.symbols[i.a].hasDefault=true;
             break;
         case Op::SetLiteral: {

@@ -83,7 +83,7 @@ add_library(efrules STATIC
 
   src/script/program.h src/script/symbols.h src/script/functions.h src/script/game_values.h
   src/script/material_fields.h
-  src/script/scripts.cpp src/script/scripts.h src/script/animation.cpp
+  src/script/scripts.cpp src/script/scripts.h src/script/animation.cpp src/script/specialize.cpp
   src/script/animation_driver.cpp src/script/animation_driver.h src/script/engine.h
   src/motion/vmd.cpp src/motion/vmd.h
   src/motion/skeleton.cpp src/motion/skeleton.h src/motion/retarget.cpp src/motion/retarget.h

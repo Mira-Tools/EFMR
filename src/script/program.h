@@ -35,12 +35,19 @@ enum class Op : unsigned char {
     Abort, ResetLimit, CheckRange, FillPool, CaptureOrOpaque, BindBackBuffer, IdentityQuery,
     DrawIndirect, RenderIndirect, DispatchIndirect, Palette, NativeTranslucent, FollowAnchor, Follow,
     BranchInstances, FilterAssign, FilterSlots, ExtractConstants,
-    CheckPixels, SetLiteral, ClearBinding, BindGeometry, Sound, Missing, StoreElement
+    CheckPixels, SetLiteral, ClearBinding, BindGeometry, Sound, Missing, StoreElement,
+    Test, TestAll, TestAny, SetScalar
 };
 struct Instruction {
-    Op op;
+    Op op{};
+    // The first comparison of a condition, held in the instruction itself.
+    Code test{};
+    int16_t literal{};
     Id a{},b{},c{};
+    Instruction()=default;
+    constexpr Instruction(Op op,Id a=0,Id b=0,Id c=0):op(op),a(a),b(b),c(c) {}
 };
+static_assert(sizeof(Instruction)==16);
 // The third operand of Call and Check selects the callee's phases.
 enum Invocation : Id { Inherit, PostOnly, Together };
 constexpr Id allElements=UINT32_MAX;
@@ -126,10 +133,8 @@ struct FrameLimit {
     }
 };
 struct List {
+    // Every call reads the members up to the paths.
     std::vector<Instruction> code;
-    fs::path shader;
-    fs::path vertex,pixel;
-    std::shared_ptr<GraphicsPass> graphics;
     FrameLimit executions;
     Id post{};
     CoreKernel kernel{};
@@ -140,6 +145,9 @@ struct List {
     bool scaledOnly{};
     // The Mod folder that declares it, for the cost of each pack.
     u32 pack=Pack::none;
+    std::shared_ptr<GraphicsPass> graphics;
+    fs::path shader;
+    fs::path vertex,pixel;
 };
 struct Decl {
     fs::path path;
@@ -294,6 +302,9 @@ struct Program {
     std::vector<Shape> shapes;
     std::vector<Proportions> proportions;
     std::vector<Id> proportionReads;
+    // What specialize() leaves for the thread that starts the program.
+    std::vector<Id> lateExprs;
+    std::vector<Instruction *> lateCommands;
     std::vector<FollowOp> follows;
     std::unordered_set<uint64_t> computeExtents;
     std::vector<std::array<Id,5>> args;
@@ -416,5 +427,8 @@ struct Program {
         return id;
     }
     Id expr(Expr e) { exprs.push_back(e); return Id(exprs.size()-1); }
+    // Folds live reads into comparisons and commands, on the loading thread.
+    void specialize();
+    void finish_specialization();
 };
 } // namespace ef::script

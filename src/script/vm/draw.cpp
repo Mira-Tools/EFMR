@@ -205,8 +205,11 @@ Output Machine::execute(const Input &draw) {
             !draw.resolve || draw.vertices!=3 || draw.count || draw.first || draw.base || draw.start || draw.instances!=1 ||
             draw.outputs!=1 || draw.depth) return result;
     } else if (triggers.empty() && overrides.empty() && draw.shaderCommands.empty()) return result;
-    auto enabled=program.names.find("$\\efmiv1\\enable_mods");
-    if (enabled!=program.names.end() && !program.symbols[enabled->second].val) return result;
+    if (!modsSwitch) {
+        const auto found=program.names.find("$\\efmiv1\\enable_mods");
+        modsSwitch=found==program.names.end()?none:found->second;
+    }
+    if (*modsSwitch && !program.symbols[*modsSwitch].val) return result;
     if (!draw.redirectAfterCopy && !draw.vertices && draw.instances && draw.instances<=32 && !draw.start && draw.width) {
         for (const auto &t:triggers) {
             if (t.wardrobe && !t.wardrobe->started && t.accepts(draw.arguments()))

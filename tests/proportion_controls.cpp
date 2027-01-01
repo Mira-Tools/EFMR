@@ -46,6 +46,10 @@ $height=proportion($\Body\Scale)
 $head=proportion($\Body\Head)-0.96
 $current=$\Body\Scale
 $tall=proportion($\Body\Scale)>1
+$gated=0
+if proportion($\Body\Scale)>1 && $current>1
+$gated=1
+endif
 $matches=$current==1.4 && $current!=0 && $current>1 && $current>=1.4 && $current<2 && $current<=1.4
 $current=0
 $changed=$current==0
@@ -80,7 +84,7 @@ proportion_read=Shared/Renderer.ini,CommandListModel,$\Body\Scale,$\Body\Head
         CHECK(vm.value("$\\model\\ui")==.71f && vm.value("$\\model\\memory")==1.4f);
         CHECK(vm.value("$\\outfit\\height")==scale && vm.value("$\\outfit\\head")==head-.96f);
         CHECK(vm.value("$\\outfit\\current")==1.4f && vm.value("$\\outfit\\nodefault")==4);
-        CHECK(vm.value("$\\outfit\\tall")==float(enabled) && vm.value("$\\outfit\\matches")==1);
+        CHECK(vm.value("$\\outfit\\tall")==float(enabled) && vm.value("$\\outfit\\gated")==float(enabled) && vm.value("$\\outfit\\matches")==1);
         CHECK(vm.value("$\\outfit\\changed")==1);
         CHECK(vm.value("$\\body\\head")==.82f && vm.value("$\\body\\scale")==1.4f);
         CHECK(vm.persist(saved) && content(saved)==original && content(older)==legacy);

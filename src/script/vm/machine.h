@@ -148,6 +148,7 @@ struct Machine {
     void follow(Id id);
     void assign_binding(Id id,View &dst,View value);
     size_t budget{};
+    std::optional<Id> modsSwitch; // None when no script declares it.
     u32 expectedPackets=8;
     const Input *input{};
     Output *out{};
@@ -301,6 +302,7 @@ struct Machine {
     // False if the draw must run again without an excluded section.
     bool execute(const Input &draw,std::span<const Trigger> triggers,std::span<const ShaderCommands> overrides,Output &result);
     void run(Id id, unsigned depth=0);
+    void interpret(List &list,unsigned depth);
     // A list that the game calls, by a draw or a frame. While something
     // measures, its time and draws go to the pack that declares it.
     bool measured{};
@@ -338,7 +340,6 @@ struct Machine {
     std::vector<std::array<float,4>> materialValues;
     void update_motion_clocks();
     void inherit_animations(const Machine &previous);
-    void specialize_comparisons();
     // Most operands are plain numbers and variables. Read those in place.
     float eval(Id id) {
         const auto &e=program.exprs[id];

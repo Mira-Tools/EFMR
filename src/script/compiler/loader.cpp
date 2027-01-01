@@ -598,6 +598,7 @@ void Compiler::load(const fs::path &mods,std::stop_token stop) {
         for (const auto &t:it->second)
             if (t.post || !program.lists.at(t.command).code.empty()) program.imageCommands.push_back(t);
     specialize_operands(program);
+    program.specialize();
     // These grew with every file. Nothing is added to them after the load.
     program.exprs.shrink_to_fit();
     program.transfers.shrink_to_fit();

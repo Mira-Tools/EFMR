@@ -342,48 +342,6 @@ float Machine::query(const Expr &e) {
     throw Fault{"query "+method};
 }
 
-// Outfit conditions repeatedly compare a live variable with a literal.
-// Keep the symbol ID and literal together, without caching the result.
-void Machine::specialize_comparisons() {
-    for (auto &e:program.exprs) {
-        Code op;
-        switch (e.op) {
-        case Code::Not:
-            if (const auto &x=program.exprs[e.a];x.op==Code::Scalar)
-                e={Code::ScalarEq,x.a};
-            continue;
-        case Code::Eq: op=Code::ScalarEq; break;
-        case Code::Ne: op=Code::ScalarNe; break;
-        case Code::Lt: op=Code::ScalarLt; break;
-        case Code::Le: op=Code::ScalarLe; break;
-        case Code::Gt: op=Code::ScalarGt; break;
-        case Code::Ge: op=Code::ScalarGe; break;
-        default: continue;
-        }
-        const auto &left=program.exprs[e.a],&right=program.exprs[e.b];
-        if (left.op!=Code::Scalar) continue;
-        if (right.op==Code::Num) e={op,left.a,0,0,right.value};
-        else if (right.op==Code::Neg && program.exprs[right.a].op==Code::Num)
-            e={op,left.a,0,0,-program.exprs[right.a].value};
-    }
-    // The parser shares leaves, but each logical operator belongs to
-    // a single expression. Once the compiler has inspected its original
-    // shape, rotate (a && b) && c into a && (b && c), and likewise for
-    // ||. Start at the roots so the first test stays first at any depth.
-    for (size_t id=program.exprs.size();id>1;) {
-        auto &parent=program.exprs[--id];
-        if (parent.op!=Code::And && parent.op!=Code::Or) continue;
-        while (program.exprs[parent.a].op==parent.op) {
-            const auto left=parent.a;
-            auto &child=program.exprs[left];
-            parent.a=child.a;
-            child.a=child.b;
-            child.b=parent.b;
-            parent.b=left;
-        }
-    }
-}
-
 float Machine::evaluate(const Expr &e) {
     switch(e.op) {
     case Code::And: case Code::Or: {
