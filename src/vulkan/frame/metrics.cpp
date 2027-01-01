@@ -6,6 +6,7 @@
 #include "game/lod_lock.h"
 #include "game/camera.h"
 #include "game/cloth_tune.h"
+#include "game/voices.h"
 #include "game/dance.h"
 #include "game/sounds.h"
 #include "game/squad_fx.h"
@@ -220,6 +221,7 @@ void log_frame() {
         state::report(rt->log);
         sounds::report(rt->log);
         cloth::report(rt->log);
+        voices::report(rt->log);
         controllers::report(rt->log);
         crash_upload::report(rt->log);
         hdr_report(rt->log);
