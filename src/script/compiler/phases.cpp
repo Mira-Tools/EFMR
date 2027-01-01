@@ -79,6 +79,7 @@ void Compiler::link_phases() {
                 auto &after=program.lists[list.post];
                 after.code=std::move(code);
                 after.nativeCommand=list.nativeCommand;
+                after.pack=list.pack;
             }
         }
         for (auto &[_,rules]:program.triggers)

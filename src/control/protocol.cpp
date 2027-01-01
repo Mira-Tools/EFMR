@@ -1,6 +1,8 @@
 #include "protocol.h"
 #include "game/dance.h"
 #include "menu/controller.h"
+#include "script/syntax.h"
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -9,12 +11,12 @@
 
 namespace ef::control {
 namespace {
-constexpr std::array<std::string_view,19> errorNames{
+constexpr std::array<std::string_view,20> errorNames{
     "", "malformed", "version", "too_long", "unknown_command", "not_ready", "stale", "not_found", "unsupported",
     "inactive", "unavailable", "range", "menu_disabled", "mods_hidden", "failed", "reload_failed", "too_large",
-    "timeout", "closing"};
-constexpr std::array<std::string_view,15> commandNames{
-    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion"};
+    "timeout", "closing", "required"};
+constexpr std::array<std::string_view,16> commandNames{
+    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion","pack"};
 
 bool valid_id(std::string_view id) {
     if (id.empty() || id.size()>MaxId) return false;
@@ -33,6 +35,17 @@ bool whole(std::string_view text,uint32_t &out) {
     if (n>UINT32_MAX) return false;
     out=uint32_t(n);
     return true;
+}
+// Numbers joined by commas, each once.
+bool numbers(std::string_view text,std::vector<uint32_t> &out) {
+    for (;;) {
+        const auto end=text.find(',');
+        uint32_t n{};
+        if (!whole(text.substr(0,end),n) || std::find(out.begin(),out.end(),n)!=out.end()) return false;
+        out.push_back(n);
+        if (end==text.npos) return true;
+        text.remove_prefix(end+1);
+    }
 }
 bool real(std::string_view text,float &out) {
     if (text.empty() || text.size()>32) return false;
@@ -254,6 +267,22 @@ Parsed parse(std::string_view message) {
             valid=args.size()==2 && (args[1]=="on" || args[1]=="off");
             r.alternate=valid && args[1]=="on";
         }
+    } else if (name=="pack") {
+        r.command=Command::Pack;
+        const auto part=args.empty()?std::string_view{}:args[0];
+        if (args.empty()) valid=true;
+        else if (part=="enable" || part=="disable") {
+            r.pack=PackPart::Switch;
+            const bool on=part=="enable";
+            auto &first=on?r.on:r.off,&second=on?r.off:r.on;
+            valid=(args.size()==3 || (args.size()==5 && args[3]==(on?"disable":"enable"))) &&
+                  whole(args[1],r.generation) && numbers(args[2],first) && (args.size()==3 || numbers(args[4],second));
+            for (auto i:r.on) if (std::find(r.off.begin(),r.off.end(),i)!=r.off.end()) valid=false;
+        } else if (part=="keys") {
+            r.pack=PackPart::Keys;
+            valid=args.size()==4 && (args[1]=="on" || args[1]=="off") && whole(args[2],r.generation) &&
+                  numbers(args[3],args[1]=="on"?r.on:r.off);
+        }
     } else if (name=="key") {
         r.command=Command::Key;
         valid=args.size()>=2 && whole(args[0],r.generation) && whole(args[1],r.target) && option(2,"back");
@@ -271,7 +300,8 @@ Parsed parse(std::string_view message) {
 
 Error admit(const Request &request,const Status &status) {
     if (!status.ready) return Error::NotReady;
-    if (request.command==Command::Files) return request.generation==status.generation?Error::None:Error::Stale;
+    if (request.command==Command::Files || (request.command==Command::Pack && request.pack!=PackPart::Show))
+        return request.generation==status.generation?Error::None:Error::Stale;
     if (request.command!=Command::Key && request.command!=Command::Button && request.command!=Command::Slider &&
         request.command!=Command::Play && request.command!=Command::Pause &&
         request.command!=Command::Stop && request.command!=Command::Speed)
@@ -361,6 +391,55 @@ std::string reload_reply(std::string_view id,const Reload &r) {
      .field("fallbackPacks",r.fallbackPacks).field("shaderConflicts",r.shaderConflicts)
      .field("failures",r.failures).field("unprovided",r.unprovided).key("ms").number(r.ms,1);
     return w.close('}').take();
+}
+
+Error choose_packs(const Request &request,const Scripts &scripts,PackChoices &choices,std::vector<const PackNeed *> &blocking) {
+    const auto &packs=scripts.packs();
+    for (const auto *list:{&request.on,&request.off})
+        for (auto i:*list) if (i>=packs.size()) return Error::NotFound;
+    if (request.pack==PackPart::Keys) {
+        for (auto i:request.on) choices.keys[script::lower(packs[i].path)]=true;
+        for (auto i:request.off) choices.keys[script::lower(packs[i].path)]=false;
+        return Error::None;
+    }
+    blocking=broken_needs(packs,scripts.pack_needs(),{request.off.begin(),request.off.end()});
+    if (!blocking.empty()) return Error::Required;
+    for (auto i:request.on) choices.disabled.erase(script::lower(packs[i].path));
+    for (auto i:request.off) choices.disabled.insert(script::lower(packs[i].path));
+    return Error::None;
+}
+
+std::string packs_reply(std::string_view id,uint32_t generation,const Scripts &scripts) {
+    const auto &packs=scripts.packs();
+    auto w=head(id,true);
+    w.field("generation",generation).key("packs").open('[');
+    for (uint32_t i=0;i<packs.size();++i) {
+        const auto &pack=packs[i];
+        w.open('{').field("index",i).field("path",std::string_view(pack.path)).field("enabled",pack.enabled)
+         .field("keys",pack.keys).field("native",pack.native).field("scripts",pack.scripts)
+         .field("bindings",pack.bindings).key("requiredBy").open('[');
+        if (pack.enabled) {
+            std::vector<uint32_t> users;
+            for (const auto *need:broken_needs(packs,scripts.pack_needs(),{i}))
+                if (std::find(users.begin(),users.end(),need->user)==users.end()) users.push_back(need->user);
+            for (auto user:users) w.integer(user);
+        }
+        w.close(']').close('}');
+        if (w.size()>MaxReply) return error_reply(id,Error::TooLarge);
+    }
+    return w.close(']').close('}').take();
+}
+
+std::string required_reply(std::string_view id,const Scripts &scripts,std::span<const PackNeed *const> blocking) {
+    auto w=head(id,false);
+    w.field("error",error_name(Error::Required)).key("requiredBy").open('[');
+    for (const auto *need:blocking) {
+        w.open('{').field("index",need->user).field("path",std::string_view(scripts.packs()[need->user].path)).key("needs").open('[');
+        for (auto i:need->providers) w.integer(i);
+        w.close(']').field("name",std::string_view(need->name)).close('}');
+        if (w.size()>MaxReply) return error_reply(id,Error::Required);
+    }
+    return w.close(']').close('}').take();
 }
 
 std::string files_reply(std::string_view id,uint32_t generation,uint32_t offset,std::span<const std::string_view> files) {

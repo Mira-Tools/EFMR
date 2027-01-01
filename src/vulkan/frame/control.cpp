@@ -17,6 +17,13 @@ control::Status current() {
             uint32_t(stats.files),uint32_t(stats.nativeEntries),uint32_t(stats.fallbackPacks),c.failures};
 }
 
+// What a reload would report about the scripts as they are.
+control::Reload loaded() {
+    const auto &stats=rt->scripts.stats();
+    return {true,{},rt->control.generation,uint32_t(stats.files),uint32_t(stats.nativeEntries),uint32_t(stats.fallbackPacks),
+            uint32_t(stats.shaderConflicts),rt->control.failures,uint32_t(stats.unprovided)};
+}
+
 void note(const control::Request &request,Error error) {
     if (!rt->diagnostics.controls) return;
     rt->log<<"Control "<<control::command_name(request.command)<<" request="<<request.id
@@ -122,6 +129,32 @@ bool take_control() {
             } catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
             break;
         }
+        case control::Command::Pack: {
+            try {
+                if (request.pack==control::PackPart::Show) {
+                    reply(*exchange,control::packs_reply(request.id,c.generation,rt->scripts));
+                    break;
+                }
+                auto next=c.packs;
+                std::vector<const PackNeed *> blocking;
+                const auto error=control::choose_packs(request,rt->scripts,next,blocking);
+                note(request,error);
+                if (error==Error::Required) {
+                    for (const auto *need:blocking)
+                        rt->log<<"Pack kept for "<<rt->scripts.packs()[need->user].path<<" name="<<need->name<<'\n';
+                    reply(*exchange,control::required_reply(request.id,rt->scripts,blocking));
+                } else if (error!=Error::None) reply(*exchange,control::error_reply(request.id,error));
+                else if (next==c.loadedPacks && !rt->scriptReload.active()) reply(*exchange,control::reload_reply(request.id,loaded()));
+                else {
+                    // A folder leaves or joins as if it were renamed, so the
+                    // scripts load again and every key and selector is free.
+                    c.packs=std::move(next);
+                    c.reloads.push_back(exchange);
+                    reload=true;
+                }
+            } catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
+            break;
+        }
         case control::Command::List: {
             control::Snapshot snapshot;
             try {
@@ -188,6 +221,9 @@ void control_loaded() {
 void control_settled(control::Reload reload) {
     auto &c=rt->control;
     reload.generation=c.generation;
+    // A load that failed leaves the folders as they were.
+    if (reload.ok) c.loadedPacks=c.packs;
+    else c.packs=c.loadedPacks;
     std::string requests;
     for (const auto &exchange:c.reloads) {
         if (!requests.empty()) requests+=',';
@@ -213,6 +249,8 @@ void close_control() {
     c.reloads.clear();
     c.actions.clear();
     c.applied.clear();
+    // The next device loads every folder.
+    c.packs=c.loadedPacks={};
     c.published={};
     c.server.publish(c.published);
 }

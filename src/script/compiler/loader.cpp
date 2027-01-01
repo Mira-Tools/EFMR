@@ -327,15 +327,22 @@ static void specialize_operands(Program &p) {
 
 void Compiler::load(const fs::path &mods,std::stop_token stop) {
     root=fs::absolute(mods).parent_path();
-    RecursiveIncludes search(fs::absolute(mods));
+    RecursiveIncludes search(fs::absolute(mods),choices);
+    links.active=true;
     modsFolder=lower(utf(fs::absolute(mods).filename()));
     search.walk([&](const File &file) {
         const auto first=program.keys.size();
         load_file(file);
         // Leave the compiled actions and their control indices intact.
         // Releasing both bindings also frees conflicting runtime shortcuts.
-        if (first==program.keys.size() || !search.entries.menu_only(file.dir)) return;
-        for (auto i=first;i<program.keys.size();++i) {
+        if (first==program.keys.size()) return;
+        bool silent=search.entries.menu_only(file.dir);
+        if (file.pack!=Pack::none) {
+            auto &pack=search.packs[file.pack];
+            pack.bindings+=u32(program.keys.size()-first);
+            if (const auto chosen=choices.keys.find(lower(pack.path));chosen!=choices.keys.end()) silent=!chosen->second;
+        }
+        if (silent) for (auto i=first;i<program.keys.size();++i) {
             program.keys[i].forward.chords.clear();
             program.keys[i].back.chords.clear();
         }
@@ -344,6 +351,8 @@ void Compiler::load(const fs::path &mods,std::stop_token stop) {
     // Legacy material callbacks must be scoped by their own file first.
     program.stats.nativeTranslucency|=program.stats.features.translucentDraws;
     program.userConfig=std::move(search.userConfig);
+    program.packs=std::move(search.packs);
+    links.finish(program);
     auto &entries=search.entries;
     program.stats.fallbackPacks=entries.warnings.size();
     for (auto &warning:entries.warnings) ++program.failures["native fallback "+warning];

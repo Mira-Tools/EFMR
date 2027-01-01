@@ -33,6 +33,7 @@ Id Compiler::reference(Id id,bool proportion) {
         if (scalarReads.size()<=id) scalarReads.resize(size_t(id)+1);
         auto &read=scalarReads[id];
         if (name.starts_with('$') && read.first.file==UINT32_MAX) read.first={sourceFile,sourceLine};
+        if (name.starts_with('$')) links.use(id);
         if (!proportion) {
             if (!read.expression) read.expression=program.expr({Code::Value,id});
             return read.expression;
@@ -208,7 +209,9 @@ Id Compiler::resolve(const string &n) {
         }
     }
     if (auto it=locals.find(n);it!=locals.end()) return it->second;
-    return program.intern(qualify(space,n));
+    const auto id=program.intern(qualify(space,n));
+    links.mention(id,program.symbols[id].kind);
+    return id;
 }
 Id Compiler::expression(SV text) {
     if (text.empty()) return none;

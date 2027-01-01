@@ -18,7 +18,8 @@ public:
     ScriptReload();
     ~ScriptReload();
     bool active() const {return pending || bool(job);}
-    Status poll(const std::filesystem::path &mods,bool request);
+    // The choices belong to the request. Later polls repeat them.
+    Status poll(const std::filesystem::path &mods,bool request,const PackChoices &choices={});
     bool activate(Scripts &current,Build &build);
     void discard();
     void close();

@@ -65,7 +65,9 @@ void order_recursive(std::vector<fs::path> &paths) {
     for (size_t i=0;i<items.size();++i) paths[i]=std::move(items[i].path);
 }
 
-RecursiveIncludes::RecursiveIncludes(const Path &mods):root(mods.parent_path()) {
+RecursiveIncludes::RecursiveIncludes(const Path &mods,const PackChoices &choices)
+    :root(mods.parent_path()),modsFolder(folded(mods)),choices(choices) {
+    for (const auto &path:choices.disabled) off.insert(folded(root/fs::u8path(path)).native());
     auto main=read_file(root/"d3dx.ini",root,{});
     std::vector<string> configured;
     for (const auto &section:main.sections) {
@@ -104,7 +106,7 @@ void RecursiveIncludes::scan(Path directory) {
     for (const auto &seen:visited) if (inside(seen,id)) return;
     const bool overlaps=std::any_of(visited.begin(),visited.end(),[&](const auto &path){return inside(id,path);});
     visited.push_back(id);
-    auto batch=scan_directory(directory,true,exclude);
+    auto batch=scan_directory(directory,true,exclude,off);
     if (overlaps) {
         std::set<Path> known;
         for (const auto &path:entries.files) known.insert(folded(path));
@@ -115,9 +117,43 @@ void RecursiveIncludes::scan(Path directory) {
     entries.replacements.merge(batch.replacements);
     entries.packages.merge(batch.packages);
     entries.menuOnly.merge(batch.menuOnly);
+    entries.idle.insert(entries.idle.end(),batch.idle.begin(),batch.idle.end());
     entries.joined.merge(batch.joined);
     entries.proportionFiles.merge(batch.proportionFiles);
     for (auto &warning:batch.warnings) entries.warnings.push_back(std::move(warning));
+}
+
+// The nearest manifest owns a script. Without one, the outermost folder that
+// holds a script itself does, so helpers in subfolders stay with their Mod.
+unsigned RecursiveIncludes::pack_of(const Path &file) {
+    if (!inside(modsFolder,folded(file))) return Pack::none;
+    if (folderFiles!=entries.files.size()) {
+        folderFiles=entries.files.size();
+        for (const auto &path:entries.files) scriptFolders.insert(folded(path.parent_path()).native());
+    }
+    Path home=file;
+    bool native=false;
+    for (auto dir=file.parent_path();;dir=dir.parent_path()) {
+        const auto id=folded(dir).native();
+        if (id==modsFolder.native() || !dir.has_relative_path()) break;
+        if (entries.packages.contains(id)) {
+            home=dir;
+            native=true;
+            break;
+        }
+        if (scriptFolders.contains(id)) home=dir;
+    }
+    const auto [it,added]=known.try_emplace(folded(home).native(),unsigned(packs.size()));
+    if (added) {
+        auto &pack=packs.emplace_back();
+        pack.path=utf(home.lexically_relative(root));
+        pack.native=native;
+        const auto name=lower(pack.path);
+        pack.enabled=!choices.disabled.contains(name);
+        const auto chosen=choices.keys.find(name);
+        pack.keys=chosen!=choices.keys.end()?chosen->second:!entries.menu_only(home);
+    }
+    return it->second;
 }
 
 void RecursiveIncludes::walk(const std::function<void(const File &)> &visit,std::stop_token stop) {
@@ -164,6 +200,11 @@ void RecursiveIncludes::walk(const std::function<void(const File &)> &visit,std:
             if (!parallel || roots!=visited.size()) input=read(batch[i],depth);
             if (!input || !loaded.insert(input->key).second) continue;
             auto &[path,key,file]=*input;
+            file.pack=pack_of(path);
+            if (file.pack!=Pack::none) {
+                ++packs[file.pack].scripts;
+                if (!packs[file.pack].enabled) continue;
+            }
             file.nativePackage=entries.native_package(key);
             if (file.nativePackage && !file.native) {
                 auto selected=entries.proportionFiles.find(key);
@@ -205,6 +246,9 @@ void RecursiveIncludes::walk(const std::function<void(const File &)> &visit,std:
             include(include,batch,0);
             i=end;
         }
+    // No script of these was read, but they can be switched on again.
+    for (const auto &[folder,scripts]:entries.idle)
+        if (const auto i=pack_of(folder/"ef-vulkan.mod");i!=Pack::none) packs[i].scripts=unsigned(scripts);
 }
 
 Entries scan_entries(const fs::path &directory,bool native) {

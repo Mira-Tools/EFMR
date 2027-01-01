@@ -1,6 +1,7 @@
 #pragma once
 #include "script/program.h"
 #include "entries.h"
+#include "packs.h"
 #include <stop_token>
 
 namespace ef::script {
@@ -17,6 +18,7 @@ struct File {
     bool native{};
     std::optional<bool> enabled=true;
     bool nativePackage{};
+    u32 pack=Pack::none; // index in Program::packs
     const ProportionSections *proportionSections{};
 };
 File read_file(const fs::path &path,const fs::path &base,const JoinedEntries &joined);
@@ -33,6 +35,8 @@ std::optional<VertexSignature> vertex_signature(SV pattern);
 class Compiler {
 public:
     explicit Compiler(Program &output) : program(output) {}
+    // Mod folders to leave out and script keys to silence for this load.
+    PackChoices choices;
     void load(const fs::path &mods,std::stop_token stop={});
     static std::optional<bool> include_condition(SV expression);
     static string check_native(const fs::path &root,const std::vector<fs::path> &paths,MaterialFeatures features,
@@ -100,6 +104,7 @@ private:
     // Keep first-use diagnostics and expression interning out of the live VM.
     struct ScalarRead { Id expression{}; SectionSource first{UINT32_MAX,0}; };
     std::vector<ScalarRead> scalarReads;
+    PackLinks links;
     std::array<Id,256> smallNumbers{};
     Id literal(float value);
     Id reference(Id id,bool proportion);

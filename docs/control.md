@@ -51,6 +51,9 @@ Clients should ignore unknown fields, which future versions may add.
 | `status` | Reports the runtime version and state. |
 | `reload` | Reloads the scripts as F10 does and replies when the reload has settled. |
 | `mods hide`, `mods show` | Hides or shows every mod, as `mods_key` does. |
+| `pack` | Lists the Mod folders and whether they are switched on. |
+| `pack enable <generation> <packs> [disable <packs>]` | Switches Mod folders on, and others off, for this session. `pack disable` takes the same in reverse. |
+| `pack keys on <generation> <packs>`, `pack keys off …` | Lets the script keys of Mod folders respond or not. |
 | `hotkeys` | Lists the loaded key bindings, their source files and shortcut conflicts. |
 | `files <generation> <offset>` | Lists the current script sources one page at a time. |
 | `list` | Lists script keys, native menu controls and available animation tracks. |
@@ -127,6 +130,42 @@ The pipe answers `status` itself, even before the game's first frame or while th
 ```
 
 `changed` is `false` if the mods were already in the requested state. A reload shows the mods again.
+
+### pack
+
+`pack` lists the Mod folders of the current scripts. A tool can switch a folder off and another one on without renaming files or leaving the game. Older runtimes return `unknown_command`.
+
+```json
+{"protocol":1,"id":"p1","ok":true,"generation":5,"packs":[
+ {"index":0,"path":"Mods\\Role\\Coat","enabled":true,"keys":true,"native":true,"scripts":1,"bindings":4,"requiredBy":[2]}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `index` | The number for `pack` requests with the generation of the same reply. |
+| `path` | The folder, relative to the runtime folder. A folder with an `ef-vulkan.mod` is a pack. Other scripts belong to the outermost folder below `Mods` that holds a script itself, and a script directly in `Mods` stands alone. One Mod can therefore have several packs; its packs are those whose path starts with its folder. |
+| `enabled` | `false` while the folder is switched off. It stays in the list. |
+| `keys` | `false` while its script keys do not respond, either by `pack keys off` or by [`efmr-menu-only.txt`](#menu-only-setting). |
+| `native` | The folder has a manifest. |
+| `scripts`, `bindings` | Number of script files and of `[Key…]` sections. `bindings` is 0 for a folder that is switched off. |
+| `requiredBy` | Packs that would lose something if this one alone were switched off. |
+
+`<packs>` is one index or several joined by commas, without spaces. To replace one outfit by another, put both in one request, so that no frame shows both or neither:
+
+```
+> efmr/1 p2 pack enable 5 3 disable 0
+< {"protocol":1,"id":"p2","ok":true,"generation":6,"scripts":31,"nativeEntries":26,"fallbackPacks":0,"shaderConflicts":0,"failures":0,"unprovided":0,"ms":41.3}
+```
+
+* A folder that is switched off behaves as if it were not installed: no selector matches, and its keys, menus, animations and shader rules are gone. The scripts load again in the background for this, as after `reload`, and the reply has the same fields and arrives when the new scripts are in place. If the folders already are as requested, the reply comes at once.
+* The choices last until the game exits and survive F10. The runtime writes nothing to disk. Like every reload, a switch shows hidden Mods again. A manager that wants to keep them sends them again after the next start, all in one request.
+* A folder whose shared variables, command lists or filled resources, such as a buffer of bones, another enabled pack uses is not switched off alone. The reply is the error `required` and nothing changes. `requiredBy` names each pack with the `needs` it would lose and the first shared name. Switch those packs off in the same request or leave the folder on. Names that the other pack defines itself do not count, and neither do writes to another pack's variables.
+
+```json
+{"protocol":1,"id":"p3","ok":false,"error":"required","requiredBy":[{"index":2,"path":"Mods\\Role\\Shoes","needs":[0],"name":"$\\coat\\height"}]}
+```
+
+`pack keys off` has the effect of an `efmr-menu-only.txt` in the folder, and `pack keys on` restores the keys even if that file is there. The `menu_only` setting still silences every script key.
 
 ### hotkeys
 
@@ -314,6 +353,7 @@ User shortcuts come last. A line loses its keys when the same press already work
 | `mods_hidden` | All mods are hidden. Keys and controls do not change while hidden. |
 | `failed` | A script fault stopped the action. A menu action is rolled back. The log's fault summary counts the fault. |
 | `reload_failed` | The reload kept the current scripts. See `reason`. |
+| `required` | Other packs use something of a pack that the request would switch off. See [pack](#pack). |
 | `too_large` | The complete `hotkeys` snapshot or a single file entry cannot fit in a reply. Older runtimes also return this error for an oversized `list`. |
 | `timeout` | The game did not handle the request in time. |
 | `closing` | The runtime is shutting down. |
@@ -321,10 +361,10 @@ User shortcuts come last. A line loses its keys when the same press already work
 ## Timing
 
 * The pipe has its own thread. `status` never waits for the game.
-* Every other request runs on the render thread at the next presented frame, where the scripts run. `reload`, `mods`, `hotkeys`, `files` and `list` run before the scripts. Keys apply where pressed script keys apply, and buttons and sliders where native menus handle input, both after the `[Present]` commands and before the `post` commands of that frame. The next frame draws with the result.
+* Every other request runs on the render thread at the next presented frame, where the scripts run. `reload`, `mods`, `pack`, `hotkeys`, `files` and `list` run before the scripts. Keys apply where pressed script keys apply, and buttons and sliders where native menus handle input, both after the `[Present]` commands and before the `post` commands of that frame. The next frame draws with the result.
 * A reply to `key`, `button` or `slider` is sent after that frame's scripts. The next `list` shows the new values.
 * A menu takes at most one button or slider request per frame. Further requests for the same menu run on the following frames in order.
-* If the game presents no frames, for example while minimised, a request waits up to 10 seconds and a reload up to 120 seconds, then returns `timeout`. A request that had not started by then never runs. A reload that had started still completes. Its result appears in the log and in `status`.
+* If the game presents no frames, for example while minimised, a request waits up to 10 seconds and a reload, also by `pack`, up to 120 seconds, then returns `timeout`. A request that had not started by then never runs. A reload that had started still completes. Its result appears in the log and in `status`.
 * While no request is waiting, each frame only reads one flag and compares the published status.
 
 ## Diagnostics
@@ -365,13 +405,15 @@ Reload settled request=<ids> ok=0 reason=<reason> generation=<n>
 
 Each load writes one line for each [user shortcut](#user-shortcuts), for example `User shortcut ready key=ctrl 1 action=toggle section=nativeanimationwave source=mods\role\coat\main.efvk`. `conflict` in place of `ready` ends with `with=` and the winner: `script key <index>`, `menu <index>` or the id of a runtime shortcut. `target not found` means that the loaded scripts do not have the section or the control. With the `controls` log category on, each use writes `User shortcut key=ctrl 1 stop result=<ok or error>`.
 
+After a load with choices from `pack`, the log records `Packs switched for this session disabled=<n> keys=<n>` and one `Pack off <path>` line for each folder that is switched off. `Pack kept for <path> name=<name>` explains a refused request.
+
 The log also records `Control reload request=<id>` when a reload request arrives, and `Control <command> request=<id> result=<ok or error>` for `mods`, `key`, `button` and `slider`.
 
 ## Menu-only setting
 
 With `menu_only=on` in `efmr-options.ini`, the keys of script `[Key…]` sections no longer respond. See [Native feature settings](visibility.md#native-feature-settings). The pipe can still use those keys.
 
-To silence just one Mod, leave the global switch off, put an empty `efmr-menu-only.txt` in the Mod's folder and press F10. Remove the file and press F10 to restore its bindings. This covers scripts in that folder and its subfolders. Joined parts follow the location of their entry. A shared script outside that tree keeps its keys.
+To silence just one Mod for this session, use [`pack keys off`](#pack). To keep it silent, leave the global switch off, put an empty `efmr-menu-only.txt` in the Mod's folder and press F10. Remove the file and press F10 to restore its bindings. This covers scripts in that folder and its subfolders. Joined parts follow the location of their entry. A shared script outside that tree keeps its keys.
 
 The `keys` and `back` lists for those sections become empty. The runtime releases the shortcuts for other Mods or the camera. A native menu keeps its own shortcuts. A legacy menu implemented with `[Key…]` stops taking input. Control clients can still trigger supported actions by index after reading the new generation.
 

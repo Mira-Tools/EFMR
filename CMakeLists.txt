@@ -115,6 +115,7 @@ add_library(efrules STATIC
   src/script/compiler/menu_actions.cpp
   src/script/compiler/compiler.h src/script/compiler/parallel.h src/script/compiler/verified_shader.h
   src/script/compiler/entries.cpp src/script/compiler/entries.h
+  src/script/compiler/packs.cpp src/script/compiler/packs.h src/script/packs.h
   src/script/draw_match.h src/script/draw_match.cpp
   src/script/compiler/recursive.cpp src/script/compiler/recursive.h
   src/script/compiler/phases.cpp
@@ -397,7 +398,7 @@ foreach(lib IN ITEMS efrules efruntime efvulkan efmr_loader)
 endforeach()
 
 enable_testing()
-foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_library motion_music dance_settings squad_slots world_tick hdr_math key_latch unprovided)
+foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_library motion_music dance_settings squad_slots world_tick hdr_math key_latch unprovided packs)
   add_executable(${test}_tests tests/${test}.cpp)
   target_link_libraries(${test}_tests PRIVATE efrules)
   add_test(NAME ${test} COMMAND ${test}_tests)

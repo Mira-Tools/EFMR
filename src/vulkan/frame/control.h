@@ -10,6 +10,9 @@ struct ControlState {
     control::Server server;
     // Requests waiting for a reload to settle or for their frame.
     std::vector<std::shared_ptr<control::Exchange>> reloads,actions;
+    // Mod folders and script keys switched off for this session: as asked,
+    // and as the loaded scripts have them.
+    PackChoices packs,loadedPacks;
     std::vector<ControlAction> applied;
     control::Status published;
     // Changes whenever another script set takes over. Indices of keys and

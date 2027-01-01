@@ -14,10 +14,11 @@ struct ScriptReload::Job {
     Scripts next;
     std::optional<script::Machine::LegacyValues> legacy;
     std::atomic<Phase> phase{Preparing};
+    PackChoices choices;
     std::jthread worker;
 
-    explicit Job(const std::filesystem::path &path) : mods(std::filesystem::absolute(path)),
-        worker([this](std::stop_token stop){run(stop);}) {}
+    Job(const std::filesystem::path &path,const PackChoices &wanted) : mods(std::filesystem::absolute(path)),
+        choices(wanted),worker([this](std::stop_token stop){run(stop);}) {}
 
     void run(std::stop_token stop) {
         SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
@@ -25,7 +26,9 @@ struct ScriptReload::Job {
         try {
             const auto start=std::chrono::steady_clock::now();
             if (std::filesystem::is_directory(mods)) {
-                script::Compiler(next.impl->program).load(mods,stop);
+                script::Compiler compiler(next.impl->program);
+                compiler.choices=choices;
+                compiler.load(mods,stop);
                 if (!stop.stop_requested()) {
                     build.shaders=next.compute_files();
                     legacy=next.impl->preload_legacy(mods.parent_path());
@@ -54,7 +57,7 @@ struct ScriptReload::Job {
 ScriptReload::ScriptReload()=default;
 ScriptReload::~ScriptReload()=default;
 
-ScriptReload::Status ScriptReload::poll(const std::filesystem::path &mods,bool request) {
+ScriptReload::Status ScriptReload::poll(const std::filesystem::path &mods,bool request,const PackChoices &choices) {
     if (request) {
         // Coalesce another F10 into the latest request. Never publish an
         // older result after the user has asked to reload newer files.
@@ -71,7 +74,7 @@ ScriptReload::Status ScriptReload::poll(const std::filesystem::path &mods,bool r
     }
     if (!pending) return Status::Idle;
     pending=false;
-    try {job=std::make_unique<Job>(mods);}
+    try {job=std::make_unique<Job>(mods,choices);}
     catch (...) {return Status::Failed;}
     return Status::Working;
 }

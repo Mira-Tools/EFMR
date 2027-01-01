@@ -7,6 +7,7 @@
 #include "engine.h"
 #include "rig/identity.h"
 #include "menu/controller.h"
+#include "packs.h"
 #include "palette.h"
 #include <climits>
 #include <map>
@@ -122,6 +123,8 @@ struct List {
     bool custom{},core{},textLayout{},textDraw{},nativeCommand{},inlinePost{},linearText{};
     // A ShaderOverride that only acts while some follow anchor is scaled.
     bool scaledOnly{};
+    // The Mod folder that declares it, for the cost of each pack.
+    u32 pack=Pack::none;
 };
 struct Decl {
     fs::path path;
@@ -338,9 +341,11 @@ struct Program {
     std::vector<MaterialRule> materials;
     struct { Id mask{},alpha{},channel{},invert{},kind{},composite{}; } translucency;
     // First expression read of each $ variable: source file index and line.
-    struct Source { string path; std::vector<std::pair<u32,string>> parts; };
+    struct Source { string path; std::vector<std::pair<u32,string>> parts; u32 pack=Pack::none; };
     std::vector<Source> sources;
     std::vector<UnprovidedRead> unprovided;
+    std::vector<Pack> packs;
+    std::vector<PackNeed> packNeeds;
 
     Id intern(string n) {
         if (auto it=names.find(n);it!=names.end()) return it->second;

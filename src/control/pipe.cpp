@@ -187,7 +187,8 @@ std::string Server::handle(std::string_view message) {
     if (stopping) return error_reply(request.id,Error::Closing);
     queue.push_back(exchange);
     queued.store(true,std::memory_order_relaxed);
-    const auto limit=std::chrono::milliseconds(request.command==Command::Reload?limits.reload:limits.reply);
+    const auto limit=std::chrono::milliseconds(
+        request.command==Command::Reload || request.command==Command::Pack?limits.reload:limits.reply);
     changed.wait_for(hold,limit,[&]{return exchange->state==Exchange::State::Done || stopping;});
     if (exchange->state==Exchange::State::Done) return std::move(exchange->reply);
     // A request still queued never runs. One already running finishes,

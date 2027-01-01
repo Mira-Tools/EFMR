@@ -5,6 +5,7 @@
 #include "options.h"
 #include "engine.h"
 #include "game_values.h"
+#include "packs.h"
 #include <bitset>
 
 namespace ef {
@@ -299,6 +300,10 @@ public:
     // Relative source paths in load order, including joined entry parts.
     // Frame thread only. Views remain valid until the next load.
     std::span<const std::string_view> loaded_files() const;
+    // The Mod folders of this load, also those switched off, and what they
+    // need from each other.
+    const std::vector<Pack> &packs() const;
+    const std::vector<PackNeed> &pack_needs() const;
     float value(std::string name) const;
     bool defined(std::string name) const;
 };

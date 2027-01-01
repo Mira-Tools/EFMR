@@ -194,7 +194,7 @@ bool Entries::native_package(std::wstring_view path) const {
     }
 }
 
-Entries scan_directory(const fs::path &directory,bool native,const Exclusions &exclude) {
+Entries scan_directory(const fs::path &directory,bool native,const Exclusions &exclude,const std::set<std::wstring> &off) {
     Entries result;
     std::error_code ec;
     if (!fs::is_directory(directory,ec)) return result;
@@ -232,6 +232,13 @@ Entries scan_directory(const fs::path &directory,bool native,const Exclusions &e
     // The nearest manifest owns its subtree. A parent package cannot
     // partially replace a child that chose the legacy fallback.
     for (const auto &path:manifests) result.packages.emplace(key(path.parent_path()),false);
+    if (!off.empty()) std::erase_if(manifests,[&](const fs::path &path) {
+        if (!off.contains(key(path.parent_path()))) return false;
+        Manifest package;
+        package.read(path,available);
+        result.idle.emplace_back(path.parent_path(),package.scripts.size());
+        return true;
+    });
     // Each validation owns its temporary compiler. Wait for the entire
     // batch before changing ownership, script order or fallback diagnostics.
     struct Checked {Manifest package;string reason;};

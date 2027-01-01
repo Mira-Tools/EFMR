@@ -206,7 +206,8 @@ void Compiler::load_override(const Section &s,Id key,const fs::path &dir) {
 void Compiler::load_file(const File &f) {
     ++program.stats.files;
     sourceFile=u32(program.sources.size());
-    program.sources.push_back({f.path,f.parts});
+    program.sources.push_back({f.path,f.parts,f.pack});
+    links.pack=f.pack;
     const bool mod=lower(f.path.substr(0,f.path.find_first_of("\\/")))==modsFolder;
     const auto firstExpression=program.exprs.size(),firstAnimation=program.animations.size();
     sourceLine=0;
@@ -305,6 +306,12 @@ void Compiler::load_file(const File &f) {
                 program.lists.at(post).nativeCommand=unique;
             }
         }
+    }
+    if (links.active) for (const auto &s:f.sections) {
+        constexpr SV names[]={"resource","commandlist","customshader","pool","filter","nativeskeleton","preset"};
+        locals.clear();
+        if (std::any_of(std::begin(names),std::end(names),[&](SV kind) {return s.name.starts_with(kind);}))
+            links.define(resolve(s.name));
     }
     uidSkips.clear();
     proportionScope=nullptr;

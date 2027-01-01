@@ -86,6 +86,7 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
     auto &code=list.code;
     const auto first=code.size();
     list.custom=section.name.starts_with("customshader");
+    list.pack=links.pack;
     if (!after) locals.clear();
     if (!after && list.custom) graphics_pass(list,section,dir);
     struct Block { size_t test; std::vector<size_t> ends; };
@@ -287,6 +288,7 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 if (dst.last && dst.last!=allElements) throw Fault{"variable pool range"};
                 if (passId) program.symbols[dst.name].passId=program.stats.features.posePass=true;
                 if (keep) program.symbols[dst.name].persist=true;
+                if (global) links.define(dst.name);
                 const auto op=dst.last?Op::FillPool:dst.index?Op::SetPool:Op::Set;
                 const bool initial=op==Op::Set && global && section.name=="constants" && !after;
                 code.push_back({op,dst.name,expression(value),initial?1u:dst.index});
@@ -315,7 +317,14 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                         continue;
                     }
                 }
-                auto dst=address(key,true),src=address(value,true);
+                const auto dst=[&] {
+                    const PackLinks::Filling filling(links);
+                    return address(key,true);
+                }();
+                const auto src=address(value,true);
+                // A shader writes what these registers refer to.
+                if (const auto kind=program.symbols[dst.name].kind;src.name &&
+                    (kind==Name::ComputeOutputs || kind==Name::Output || kind==Name::Depth)) links.fill(src.name);
                 const bool pool=key.starts_with("pool");
                 if (dst.last || src.last) {
                     const bool otherPool=value.starts_with("pool");

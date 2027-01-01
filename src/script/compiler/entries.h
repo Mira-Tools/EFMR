@@ -26,6 +26,8 @@ struct Entries {
     // Keep failed children so they cannot inherit a native parent's mode.
     std::map<std::wstring,bool,std::less<>> packages;
     std::set<std::wstring,std::less<>> menuOnly;
+    // Packages switched off for the session and the number of their entries.
+    std::vector<std::pair<Path,size_t>> idle;
     std::vector<std::string> warnings;
     JoinedEntries joined;
     ProportionFiles proportionFiles;

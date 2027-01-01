@@ -19,16 +19,17 @@ constexpr size_t MaxRequest=1024;
 constexpr size_t MaxReply=size_t(1)<<20;
 constexpr size_t MaxId=64;
 
-enum class Command : uint8_t { Status, Reload, Mods, List, Key, Button, Slider, Hotkeys, Files, Play, Pause, Speed, Diagnostics, Stop, Motion };
+enum class Command : uint8_t { Status, Reload, Mods, List, Key, Button, Slider, Hotkeys, Files, Play, Pause, Speed, Diagnostics, Stop, Motion, Pack };
 enum class Error : uint8_t {
     None, Malformed, Version, TooLong, UnknownCommand, NotReady, Stale, NotFound, Unsupported,
-    Inactive, Unavailable, Range, MenuDisabled, ModsHidden, Failed, ReloadFailed, TooLarge, Timeout, Closing
+    Inactive, Unavailable, Range, MenuDisabled, ModsHidden, Failed, ReloadFailed, TooLarge, Timeout, Closing, Required
 };
 std::string_view error_name(Error error);
 std::string_view command_name(Command command);
 
 enum class DiagnosticPart { Logs, Hunting, Probe, All };
 enum class MotionPart : uint8_t { Show, Play, Stop, Pause, Resume, Seek, Loop };
+enum class PackPart : uint8_t { Show, Switch, Keys };
 
 struct Request {
     std::string id;
@@ -39,6 +40,9 @@ struct Request {
     float value{};
     DiagnosticPart diagnostics{};
     MotionPart motion{};
+    PackPart pack{};
+    // Packs to switch on and off, or whose keys to switch on and off.
+    std::vector<uint32_t> on,off;
 };
 // On error, request.id holds the identifier if it was valid.
 struct Parsed {
@@ -164,6 +168,11 @@ std::string mods_reply(std::string_view id,bool hidden,bool changed);
 // The performances and what plays now. `library` belongs to the indices.
 std::string motion_reply(std::string_view id,uint32_t library,std::span<const dance::Listed> sets,const dance::Status &status);
 std::string reload_reply(std::string_view id,const Reload &reload);
+// Applies a pack request to the session's choices. Nothing changes on an
+// error. `blocking` receives the needs that refuse it.
+Error choose_packs(const Request &request,const Scripts &scripts,PackChoices &choices,std::vector<const PackNeed *> &blocking);
+std::string packs_reply(std::string_view id,uint32_t generation,const Scripts &scripts);
+std::string required_reply(std::string_view id,const Scripts &scripts,std::span<const PackNeed *const> blocking);
 // An oversize list returns a marked subset with original indices.
 std::string list_reply(std::string_view id,uint32_t generation,const Snapshot &snapshot);
 // A hotkey snapshot must fit in one reply or returns too_large.

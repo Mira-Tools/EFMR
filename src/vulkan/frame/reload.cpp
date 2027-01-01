@@ -23,7 +23,7 @@ void reload_scripts(bool pressed,bool requested) {
     if (!edge && !requested && !reload.active()) return;
     if (edge) rt->log<<"F10 preparing scripts in background"<<std::endl;
     else if (requested) rt->log<<"Control reload preparing scripts in background"<<std::endl;
-    const auto status=reload.poll(rt->base/"Mods",edge || requested);
+    const auto status=reload.poll(rt->base/"Mods",edge || requested,rt->control.packs);
     if (status==ScriptReload::Status::Failed) {
         rt->log<<"F10 kept current scripts because background loading failed"<<std::endl;
         control_settled({false,"loading"});
@@ -86,6 +86,10 @@ void reload_scripts(bool pressed,bool requested) {
            <<" fallbackPacks="<<stats.fallbackPacks<<" shaderOverrides="<<stats.shaderOverrides
            <<" shaderConflicts="<<stats.shaderConflicts<<" unprovided="<<stats.unprovided<<std::endl;
     rt->log<<rt->scripts.unprovided();
+    if (const auto &packs=rt->control.packs;!packs.disabled.empty() || !packs.keys.empty()) {
+        rt->log<<"Packs switched for this session disabled="<<packs.disabled.size()<<" keys="<<packs.keys.size()<<'\n';
+        for (const auto &pack:rt->scripts.packs()) if (!pack.enabled) rt->log<<"Pack off "<<pack.path<<'\n';
+    }
     if (stats.nativeTranslucency) rt->log<<"TTL: validated depth-copy replay enabled with opaque fallback\n";
     else if (stats.opaqueTranslucency) rt->log<<"TTL: opaque fallback from first draw (capture inactive)\n";
     if (stats.privatePasses && !rt->privateQueue)

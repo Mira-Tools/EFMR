@@ -171,6 +171,8 @@ float Scripts::value(string n) const {
     auto pos=impl->program.names.find(script::lower(n));
     return pos==impl->program.names.end()?0:impl->program.symbols[pos->second].val;
 }
+const std::vector<Pack> &Scripts::packs() const {return impl->program.packs;}
+const std::vector<PackNeed> &Scripts::pack_needs() const {return impl->program.packNeeds;}
 size_t Scripts::failure_count() const {
     size_t total=0;
     for (const auto &[_,n]:impl->program.failures) total+=n;
