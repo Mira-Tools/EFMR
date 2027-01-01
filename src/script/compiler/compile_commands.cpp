@@ -169,9 +169,12 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
             } else if (native && key=="skeleton.require") {
                 auto fields=split(value);
                 if (section.name=="present" || section.name=="constants" || section.name=="key" ||
-                    fields.empty() || fields.size()>2 || fields.front().empty() || fields.back().empty())
-                    throw Fault{"invalid pose dependency"};
-                code.push_back({Op::RequirePose,expression(fields[0]),fields.size()==2?expression(fields[1]):none});
+                    fields.empty() || fields.size()>3 || fields.front().empty() || fields.back().empty() ||
+                    (fields.size()==3 && fields.back()!="keep")) throw Fault{"invalid pose dependency"};
+                const bool keep=fields.back()=="keep";
+                if (keep) fields.pop_back();
+                if (fields.empty()) throw Fault{"invalid pose dependency"};
+                code.push_back({Op::RequirePose,expression(fields[0]),fields.size()==2?expression(fields[1]):none,Id(keep)});
                 program.stats.features.poseDependencies=true;
             } else if (native && (key=="skeleton" || key=="skeleton.observe")) {
                 if (section.name=="present" || section.name=="constants" || section.name=="key")

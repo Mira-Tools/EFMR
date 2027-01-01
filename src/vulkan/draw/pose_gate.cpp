@@ -47,10 +47,12 @@ std::optional<Bound> PoseUploads::arm(VkCommandBuffer cmd,PoseGates &pass,const 
     // multiDrawIndirect nor drawIndirectFirstInstance is required.
     std::vector<Args> args;
     args.reserve(batch.size()+1);
-    args.push_back({game.count,game.instances,game.first,game.base,0});
+    // The batch starts visible if it may keep an old pose. A later arrival
+    // still reaches the same unsubmitted bytes before the queue reads them.
+    args.push_back({game.count,keep?0u:game.instances,game.first,game.base,0});
     for (const auto &draw:batch) {
         if (draw.nonIndexed || draw.start || !draw.instances) return {};
-        args.push_back({draw.draw.count,0,draw.draw.first,draw.draw.base,0});
+        args.push_back({draw.draw.count,keep?draw.instances:0u,draw.draw.first,draw.draw.base,0});
         gate.instances.push_back(draw.instances);
     }
     auto bound=stream(cmd,{reinterpret_cast<const unsigned char *>(args.data()),args.size()*sizeof(Args)});

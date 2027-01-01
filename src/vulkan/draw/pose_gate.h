@@ -1,6 +1,7 @@
 #pragma once
 #include "rig/pose_links.h"
 #include "vulkan/resources/buffers.h"
+#include <algorithm>
 #include <optional>
 
 namespace ef {struct DrawArgs;}
@@ -46,7 +47,13 @@ class PoseUploads {
     PoseGates::Pending gate;
     std::span<const rig::PoseWait> waits;
 public:
-    explicit PoseUploads(std::span<const rig::PoseWait> needs):waits(needs) {}
+    // Every missing pose may stay at its last value. The batch is then drawn
+    // whether or not the poses arrive, also where it cannot be coordinated.
+    const bool keep;
+    explicit PoseUploads(std::span<const rig::PoseWait> needs):waits(needs),keep(optional(needs)) {}
+    static bool optional(std::span<const rig::PoseWait> needs) {
+        return std::all_of(needs.begin(),needs.end(),[](const auto &w){return w.keep;});
+    }
     std::optional<Bound> bind(VkCommandBuffer cmd,const View &v,size_t minimum,bool readOnly);
     std::optional<Bound> arm(VkCommandBuffer cmd,PoseGates &pass,const DrawArgs &game,std::span<BatchDraw> batch);
 };

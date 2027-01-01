@@ -152,10 +152,11 @@ bool scripted_draw(VkCommandBuffer cmd,CommandState &s,u32 hash,const DrawArgs &
     if (result.poses && !result.poses->waits.empty()) {
         if (!result.skip || std::any_of(result.draws.begin(),result.draws.end(),
                 [](const auto &p){return p.opacity && p.opacity->lit;})) {
-            if (hunt) rt->hunting.resolve(hunt,{"fallback","pose-policy"});
-            ++rt->metrics.fallback;return false;
-        }
-        poses.emplace(result.poses->waits);
+            if (!PoseUploads::optional(result.poses->waits)) {
+                if (hunt) rt->hunting.resolve(hunt,{"fallback","pose-policy"});
+                ++rt->metrics.fallback;return false;
+            }
+        } else poses.emplace(result.poses->waits);
     }
     // These CPU-side records and their set lists expire after recording.
     // Keep short batches on the stack. Vulkan resource pins and replay
@@ -210,11 +211,11 @@ bool scripted_draw(VkCommandBuffer cmd,CommandState &s,u32 hash,const DrawArgs &
     if (!vertices && rt->metrics.sampleStart) sample_draw(s,layout,in,result,batch);
     if (poses) {
         auto original=poses->arm(cmd,s.poseGates,draw,batch);
-        if (!original) {
+        if (!original && !poses->keep) {
             if (hunt) rt->hunting.resolve(hunt,{"fallback","pose-guard"});
             ++rt->metrics.fallback;return false;
         }
-        api.CmdDrawIndexedIndirect(cmd,original->buffer,original->offset,1,sizeof(VkDrawIndexedIndirectCommand));
+        if (original) api.CmdDrawIndexedIndirect(cmd,original->buffer,original->offset,1,sizeof(VkDrawIndexedIndirectCommand));
     }
     if (result.poses) s.poseGates.publish(*result.poses);
     if (result.nativeOnly) rt->metrics.nativeDraws+=batch.size();

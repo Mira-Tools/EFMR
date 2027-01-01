@@ -20,7 +20,7 @@ Machine::PoseKey Machine::pose_key(u32 component) const {
     return {poseLayout,*poseSlot,generation,component,poseScale};
 }
 
-void Machine::require_pose(Id part,Id mask) {
+void Machine::require_pose(Id part,Id mask,bool keep) {
     if (!input || !out || !poseSlot || !palette) throw Fault{"missing pose for dependency"};
     auto index=[&](Id id) {
         const auto x=eval(id);
@@ -34,9 +34,15 @@ void Machine::require_pose(Id part,Id mask) {
     const u32 required=mask?index(mask):allowed;
     if (component>=layout.parts.size() || !required || (required&~allowed))
         throw Fault{"invalid pose dependency range"};
-    if ((pose.mask()&required)!=required || !pose.scaled(required,poseScale)) throw KeepOriginal{};
+    if ((pose.mask()&required)!=required || !pose.scaled(required,poseScale)) {
+        if (keep) return;
+        throw KeepOriginal{};
+    }
     const auto selected=rigs.at(poseLayout).selected(frameNo,*poseSlot,component);
-    if (!selected.scaled(required&selected.mask(),poseScale)) throw KeepOriginal{};
+    if (!selected.scaled(required&selected.mask(),poseScale)) {
+        if (keep) return;
+        throw KeepOriginal{};
+    }
     if (rollingPose) {
         // Two LODs can deliver the lanes separately. The last input still
         // has an implicit offset for the other, already valid lane.
@@ -60,7 +66,7 @@ void Machine::require_pose(Id part,Id mask) {
     const size_t start=pose.currentRow*16ull+source.offset*48ull;
     const size_t dest=rollingPose?start:64+source.offset*48ull;
     if (!out->poses) out->poses=std::make_shared<rig::PoseLinks>();
-    out->poses->waits.push_back({token,target.data->bytes,start,dest,span,source.bones*48ull,missing});
+    out->poses->waits.push_back({token,target.data->bytes,start,dest,span,source.bones*48ull,missing,keep});
 }
 
 void Machine::publish_pose(u32 component,const rig::Skeleton &rig) {

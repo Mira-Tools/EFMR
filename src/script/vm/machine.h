@@ -88,7 +88,7 @@ struct Machine {
     std::unordered_map<uint64_t,u32> posePasses;
     float pose_pass();
     PoseKey pose_key(u32 component) const;
-    void require_pose(Id part,Id mask);
+    void require_pose(Id part,Id mask,bool keep=false);
     void publish_pose(u32 component,const rig::Skeleton &rig);
     void import_skeleton(Id command);
     float pose_status(SV field,std::optional<u32> component={}) const;

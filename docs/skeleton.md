@@ -237,6 +237,8 @@ When the other component has already supplied those lanes this frame, drawing pr
 
 Late resolution needs a direct reference to the full native palette or inline configuration. CPU calculations and copies performed by the script see the snapshot available at that instruction. Pending batches require a single inline render pass or ordinary dynamic rendering, indexed draws with first instance zero, and no translucent replay. An unsupported pending batch keeps the original.
 
+Add `keep` as the last argument for a component that can be out of view, for example `skeleton.require=1,3,keep`. The replacements are then drawn at once. A pose that arrives later in the same recording and render pass still reaches them. If it never arrives they keep the component's last pose instead of returning to the original draw. The colour pass reads the same rows, so its depth still matches. All dependencies of a batch must use `keep` for this.
+
 Declare `pose-pass` to read `skeleton.pass_id`. Combine it with `FRAME_NUMBER` and the actor slot when counting paired draws. The positive ID is stable within a render pass, distinct across passes and command buffers in the same frame, and readable before the first import. Zero means the recording cannot coordinate late poses. Keep the independent draw in that case. IDs can repeat in later frames.
 
 ## Per-LOD bind correction

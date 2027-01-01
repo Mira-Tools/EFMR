@@ -12,6 +12,8 @@ struct PoseWait {
     std::shared_ptr<const Bytes> target;
     size_t source{},destination{},span{},bytes{};
     u32 missing{};
+    // Draw with the last pose of a component that never arrives.
+    bool keep{};
 };
 struct PoseArrival {
     Ticket ticket;

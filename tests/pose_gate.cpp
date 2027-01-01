@@ -46,6 +46,14 @@ skeleton.require=1
 vs-t0=ref skeleton.palette
 vs-cb2=ref skeleton.config
 drawindexed=3,4,-1
+[TextureOverrideKeep]
+hash=12345676
+handling=skip
+skeleton=NativeSkeletonBody,0,0,first_index,0,vs-cb2,vs-t0
+skeleton.require=1,3,keep
+vs-t0=ref skeleton.palette
+vs-cb2=ref skeleton.config
+drawindexed=3,4,-1
 [TextureOverrideSupplier]
 hash=12345671
 skeleton.observe=NativeSkeletonBody,1,0,first_index,0,vs-cb2,vs-t0
@@ -196,6 +204,33 @@ $id=skeleton.pass_id
     CHECK(supplier.poses);
     pass.publish(*supplier.poses);
     CHECK(row(*vi,7)==444 && row(*vi,12)==445);
+    // keep: visible from the start, patched by a late pose, never the original.
+    vm.present();
+    {
+        auto kept=call(6,0,3,70);
+        CHECK(kept.skip && kept.poses && kept.draws.size()==1 && kept.poses->waits[0].keep);
+        PoseUploads upload(kept.poses->waits);
+        auto view=upload.bind(cmd,kept.draws.front().slots.get(DrawSlots::VertexViews,0),0,true);
+        CHECK(view && view->buffer && upload.keep);
+        auto args=upload.arm(cmd,pass,{3,0,0,2},batch);
+        CHECK(args && !instances(*args,0) && instances(*args,1)==1 && instances(*args,2)==1);
+        const auto before=row(*view,1539);
+        auto arrival=call(1,0,3,900);
+        CHECK(arrival.poses);
+        pass.publish(*arrival.poses);
+        CHECK(before!=900 && row(*view,1539)==900 && !instances(*args,0) && instances(*args,1)==1);
+        // The next frame has no supplier. The same rows stay for depth and colour alike.
+        vm.present();
+        auto depth=call(6,0,3,71),colour=call(6,0,3,71);
+        CHECK(depth.skip && colour.skip && depth.draws.size()==1 && colour.draws.size()==1);
+        const auto x=depth.draws[0].slots.get(DrawSlots::VertexViews,0).read(),y=colour.draws[0].slots.get(DrawSlots::VertexViews,0).read();
+        CHECK(get<float>(x.data(),1539*16)==900 && get<float>(y.data(),1539*16)==900);
+        PoseUploads blocked(depth.poses->waits);
+        PoseGates secondary;secondary.begin(false);
+        CHECK(blocked.keep && !blocked.arm(cmd,secondary,{3,0,0,2},batch));
+        PoseUploads strict(a.poses->waits);
+        CHECK(!strict.keep);
+    }
     vm.present();
     auto missing=call(0,0,3,10);
     vm.present();
