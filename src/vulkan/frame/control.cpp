@@ -2,6 +2,7 @@
 #include "game/camera.h"
 #include "game/dance.h"
 #include "game/squad_fx.h"
+#include "uid/layers.h"
 #include "uid/service.h"
 #include "vulkan/runtime_state.h"
 
@@ -166,6 +167,22 @@ bool take_control() {
             reply(*exchange,error!=Error::None?control::error_reply(request.id,error):control::perf_reply(request.id,rt->perf.ask(now)));
             break;
         }
+        case control::Command::Layers: {
+            auto error=Error::None;
+            if (request.layers==control::LayersPart::ShowAll) layers::show_all();
+            else if (request.layers==control::LayersPart::Set) {
+                if (!layers::set(request.on,false) || !layers::set(request.off,true)) error=Error::NotFound;
+            } else if (const auto number=layers::ask()) {
+                c.listings.push_back({exchange,number,GetTickCount64()+2000});
+                break;
+            } else {
+                reply(*exchange,control::layers_reply(request.id,layers::listing()));
+                break;
+            }
+            note(request,error);
+            reply(*exchange,error==Error::None?control::done_reply(request.id):control::error_reply(request.id,error));
+            break;
+        }
         case control::Command::List: {
             control::Snapshot snapshot;
             try {
@@ -223,6 +240,17 @@ void finish_control() {
     c.applied.clear();
 }
 
+void finish_layers() {
+    std::erase_if(rt->control.listings,[](const ControlState::Listing &item) {
+        const auto &id=item.exchange->request.id;
+        if (layers::answered(item.number)) reply(*item.exchange,control::layers_reply(id,layers::listing()));
+        // No frame of the game's own, for example while it loads.
+        else if (GetTickCount64()>=item.until) reply(*item.exchange,control::error_reply(id,Error::Unavailable));
+        else return false;
+        return true;
+    });
+}
+
 void control_loaded() {
     auto &c=rt->control;
     ++c.generation;
@@ -257,8 +285,10 @@ void close_control() {
     auto &c=rt->control;
     for (auto *list:{&c.reloads,&c.actions})
         for (const auto &exchange:*list) reply(*exchange,control::error_reply(exchange->request.id,Error::NotReady));
+    for (const auto &item:c.listings) reply(*item.exchange,control::error_reply(item.exchange->request.id,Error::NotReady));
     c.reloads.clear();
     c.actions.clear();
+    c.listings.clear();
     c.applied.clear();
     // The next device loads every folder.
     c.packs=c.loadedPacks={};

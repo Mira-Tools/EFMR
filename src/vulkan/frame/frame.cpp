@@ -3,6 +3,7 @@
 #include "frame.h"
 #include "menu_input.h"
 #include "uid/damage_text.h"
+#include "uid/layers.h"
 #include "uid/service.h"
 #include "game/lod_lock.h"
 #include "game/camera.h"
@@ -58,6 +59,7 @@ static void present_scripts() {
     if (focused) {
         uid::on_frame();
         damage_text::on_frame();
+        layers::on_frame();
         lod::on_frame();
         camera::on_frame();
         squad::on_frame();
@@ -131,6 +133,7 @@ static void present_scripts() {
         materials::publish(rt->scripts,hidden);
     }
     if (!f.actions.empty()) finish_control();
+    if (!rt->control.listings.empty()) finish_layers();
     static std::vector<menu::Rect> widgets;
     widgets.clear();
     for (const auto &item:rt->scripts.overlay())

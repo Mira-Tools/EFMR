@@ -57,6 +57,8 @@ Clients should ignore unknown fields, which future versions may add.
 | `perf` | Reports frame times, graphics memory and what each Mod folder costs. |
 | `perf show`, `perf hide` | Shows or hides the [performance panel](visibility.md#performance-panel). |
 | `perf compare`, `perf cancel` | Measures the scene with and without the Mods, or ends that early. |
+| `layers` | Lists the canvases of the game's interface and the groups in them. |
+| `layers hide <ids>`, `layers show <ids>`, `layers show all` | Hides or shows some of them. |
 | `hotkeys` | Lists the loaded key bindings, their source files and shortcut conflicts. |
 | `files <generation> <offset>` | Lists the current script sources one page at a time. |
 | `list` | Lists script keys, native menu controls and available animation tracks. |
@@ -197,6 +199,33 @@ The pipe answers `status` itself, even before the game's first frame or while th
 The runtime measures only while the panel is on, a comparison runs or a tool asks. The first reply after a pause therefore has `"frames":0`. Ask again after a second or more, and at least every ten seconds to keep it going.
 
 `perf compare` shows all Mods for three seconds and hides them for three, each after half a second to settle, and then restores what was there before. Stand still in the scene to compare. While it runs, `state` is `running`, `part` is `shown` or `hidden` and `remaining` counts the seconds. Afterwards `state` is `done` and both halves have their numbers. It ends as `stopped`, and also restores the Mods, when the game loses the focus (`reason` `unfocused`) or on `perf cancel` (`cancelled`). When the player or another request shows or hides the Mods meanwhile (`switched`), or the scripts reload (`reload`), that state stays. Without the focus the request returns `unavailable`, because the game draws at another rate in the background. The log keeps the result in a `Performance comparison done` line.
+
+### layers
+
+`layers` lists the parts of the game's interface, so that a tool can hide the map or the quest list and leave the health bars. Older runtimes return `unknown_command`.
+
+```json
+{"protocol":1,"id":"y1","ok":true,"state":"ready","complete":true,"layers":[
+ {"id":3,"parent":null,"name":"HudPanel(Clone)","order":100,"canvas":true,"world":false,"hidden":false},
+ {"id":4,"parent":3,"name":"MiniMap","order":100,"canvas":false,"world":false,"hidden":true}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `connecting` until the game has answered for the first time, then `ready`. `unavailable` if this version of the game lacks something; the log names it. Only `ready` has layers. |
+| `complete` | `false` if the game has more layers than the runtime lists: 256 canvases with 64 groups each and 1024 in total. |
+| `id` | Belongs to this one object. A page that the game builds anew has other ids. |
+| `parent` | The root canvas that contains it, or `null` for a root canvas. |
+| `name` | The name in the game, without a translation. |
+| `order` | The sorting value of its canvas. Canvases in front come first, and groups follow their canvas in the order of the game. |
+| `canvas`, `world` | It is a canvas of its own, and its canvas hangs in the scene instead of on the screen. |
+| `hidden` | Hidden by this command. What the game itself hides is listed as `false`, and inactive groups are missing. |
+
+The first request connects the runtime to the interface. That takes a few seconds with the game in front, so ask again while `state` is `connecting`. Later lists come from the next frame of the game, or `unavailable` after two seconds without one.
+
+`layers hide 4,7` hides the layers and `layers show 4,7` restores them. Use ids of the last list; an id that is not in it returns `not_found` and nothing changes. Hiding a canvas hides everything in it. Listing takes the game a moment, so ask when the user opens the list and not in a loop.
+
+The runtime sets the opacity of the layer and leaves its objects active, so its buttons still respond to the mouse, and the game's own changes of the opacity take effect when the layer returns. Hidden layers stay hidden when scripts reload through the pipe. F10 shows all layers again, and so does the next start of the game. To hide the whole interface use [`hud_key`](visibility.md#hud-and-mod-visibility). The log has one `Interface layers` line with the number of listed and hidden layers whenever they change.
 
 ### hotkeys
 
@@ -375,7 +404,7 @@ User shortcuts come last. A line loses its keys when the same press already work
 | `unknown_command` | The command is not known. |
 | `not_ready` | No frames are running, or the game's device closed while the request waited. |
 | `stale` | The generation does not match. |
-| `not_found` | No key, menu or control has that index. |
+| `not_found` | No key, menu, control, pack or layer has that index. |
 | `unsupported` | A `hold` key, `back` on a key that is not a cycle, a slider used as a button or the reverse, or a button without that action. |
 | `inactive` | The menu's `active` expression is zero. |
 | `unavailable` | The control is hidden or disabled, or the key did nothing. |

@@ -5,6 +5,7 @@
 #include "menu/controller.h"
 #include "script/key_latch.h"
 #include "script/mods_shortcut.h"
+#include "uid/layers.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -50,6 +51,20 @@ int protocol() {
         now.problem="no";
         CHECK(motion_reply("m",0,{},now).find("\"current\":null")!=std::string::npos &&
               motion_reply("m",0,{},now).find("\"problem\":\"no\",\"sets\":[]")!=std::string::npos);
+    }
+    {
+        const auto hide=parse("efmr/1 y layers hide 4,17").request,show=parse("efmr/1 y layers show 9").request;
+        CHECK(hide.command==Command::Layers && hide.layers==LayersPart::Set && hide.off==std::vector<uint32_t>({4,17}) && hide.on.empty());
+        CHECK(show.on==std::vector<uint32_t>{9} && parse("efmr/1 y layers show all").request.layers==LayersPart::ShowAll);
+        CHECK(parse("efmr/1 y layers").request.layers==LayersPart::List && command_name(Command::Layers)=="layers");
+        for (const char *bad:{"hide","hide all","show x","toggle 1","hide 1 2"}) CHECK(error(std::string("efmr/1 y layers ")+bad)==Error::Malformed);
+        Status hidden{true,true};
+        CHECK(admit(hide,hidden)==Error::None);
+        layers::Listing listing{layers::Listing::Ready,false,{{3,0,"Hud",10,true,false,false},{4,3,"\xe5\x9c\xb0",10,false,true,true}}};
+        CHECK(layers_reply("y",listing)=="{\"protocol\":1,\"id\":\"y\",\"ok\":true,\"state\":\"ready\",\"complete\":false,\"layers\":["
+            "{\"id\":3,\"parent\":null,\"name\":\"Hud\",\"order\":10,\"canvas\":true,\"world\":false,\"hidden\":false},"
+            "{\"id\":4,\"parent\":3,\"name\":\"\xe5\x9c\xb0\",\"order\":10,\"canvas\":false,\"world\":true,\"hidden\":true}]}");
+        CHECK(layers_reply("y",{}).find("\"state\":\"connecting\",\"complete\":true,\"layers\":[]}")!=std::string::npos);
     }
     CHECK(parse("efmr/1 x diagnostics").request.command==Command::Diagnostics);
     CHECK(parse("efmr/1 x diagnostics hunting").request.diagnostics==DiagnosticPart::Hunting);

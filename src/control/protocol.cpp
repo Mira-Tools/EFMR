@@ -3,6 +3,7 @@
 #include "game/dance.h"
 #include "menu/controller.h"
 #include "script/syntax.h"
+#include "uid/layers.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -16,8 +17,8 @@ constexpr std::array<std::string_view,20> errorNames{
     "", "malformed", "version", "too_long", "unknown_command", "not_ready", "stale", "not_found", "unsupported",
     "inactive", "unavailable", "range", "menu_disabled", "mods_hidden", "failed", "reload_failed", "too_large",
     "timeout", "closing", "required"};
-constexpr std::array<std::string_view,17> commandNames{
-    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion","pack","perf"};
+constexpr std::array<std::string_view,18> commandNames{
+    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion","pack","perf","layers"};
 
 bool valid_id(std::string_view id) {
     if (id.empty() || id.size()>MaxId) return false;
@@ -293,6 +294,14 @@ Parsed parse(std::string_view message) {
             r.perf=part=="compare"?PerfPart::Compare:part=="cancel"?PerfPart::Cancel:PerfPart::Panel;
             r.alternate=part=="show";
         }
+    } else if (name=="layers") {
+        r.command=Command::Layers;
+        valid=args.empty();
+        if (args.size()==2 && (args[0]=="show" || args[0]=="hide")) {
+            const bool all=args[0]=="show" && args[1]=="all";
+            r.layers=all?LayersPart::ShowAll:LayersPart::Set;
+            valid=all || numbers(args[1],args[0]=="show"?r.on:r.off);
+        }
     } else if (name=="key") {
         r.command=Command::Key;
         valid=args.size()>=2 && whole(args[0],r.generation) && whole(args[1],r.target) && option(2,"back");
@@ -488,6 +497,21 @@ std::string perf_reply(std::string_view id,const perf::Report &r) {
         w.close('}');
     }
     return w.close('}').close('}').take();
+}
+
+std::string layers_reply(std::string_view id,const layers::Listing &listing) {
+    static constexpr std::array<std::string_view,3> states{"connecting","unavailable","ready"};
+    auto w=head(id,true);
+    w.field("state",states[listing.state]).field("complete",listing.complete).key("layers").open('[');
+    for (const auto &layer:listing.layers) {
+        w.open('{').field("id",layer.id).key("parent");
+        if (layer.parent) w.integer(layer.parent);
+        else w.null();
+        w.field("name",std::string_view(layer.name)).field("order",layer.order).field("canvas",layer.canvas)
+         .field("world",layer.world).field("hidden",layer.hidden).close('}');
+        if (w.size()>MaxReply) return error_reply(id,Error::TooLarge);
+    }
+    return w.close(']').close('}').take();
 }
 
 std::string files_reply(std::string_view id,uint32_t generation,uint32_t offset,std::span<const std::string_view> files) {

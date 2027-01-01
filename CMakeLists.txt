@@ -184,7 +184,7 @@ add_library(efruntime STATIC
   src/uid/service.cpp src/uid/service.h
   src/uid/hud.cpp src/uid/hud.h
   src/uid/panels.cpp src/uid/panels.h
-  src/uid/damage_text.cpp src/uid/damage_text.h
+  src/uid/damage_text.cpp src/uid/damage_text.h src/uid/layers.cpp src/uid/layers.h
   src/uid/unity.h src/uid/unity_api.cpp src/uid/unity_scene.cpp
   src/game/il2cpp.cpp src/game/il2cpp.h
   src/game/dualsense.cpp src/game/dualsense.h
@@ -410,7 +410,7 @@ add_executable(uid_unity_tests tests/uid_unity.cpp)
 target_link_libraries(uid_unity_tests PRIVATE efruntime)
 add_test(NAME uid_unity COMMAND uid_unity_tests)
 # These compile the module itself, to run it against fake objects.
-foreach(test IN ITEMS model_nodes ink_look script_state engine_material_copies)
+foreach(test IN ITEMS model_nodes ink_look script_state layers engine_material_copies)
   add_executable(${test}_tests tests/${test}.cpp tests/fake_engine.h)
   target_link_libraries(${test}_tests PRIVATE efruntime minhook user32)
   add_test(NAME ${test} COMMAND ${test}_tests)

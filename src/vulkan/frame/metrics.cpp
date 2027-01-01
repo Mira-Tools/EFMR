@@ -1,6 +1,7 @@
 #include "vulkan/runtime_state.h"
 #include "frame.h"
 #include "uid/damage_text.h"
+#include "uid/layers.h"
 #include "uid/service.h"
 #include "game/lod_lock.h"
 #include "game/camera.h"
@@ -206,6 +207,7 @@ void log_frame() {
     if (settings.enabled && settings.features) {
         uid::report(rt->log);
         damage_text::report(rt->log);
+        layers::report(rt->log);
         lod::report(rt->log);
         camera::report(rt->log);
         squad::report(rt->log);

@@ -2,6 +2,7 @@
 #include "vulkan/runtime_state.h"
 #include "vulkan/draw/variants.h"
 #include "uid/damage_text.h"
+#include "uid/layers.h"
 #include "uid/service.h"
 #include "game/lod_lock.h"
 #include "game/camera.h"
@@ -21,8 +22,11 @@ void reload_scripts(bool pressed,bool requested) {
     rt->reloadKey=pressed;
     auto &reload=rt->scriptReload;
     if (!edge && !requested && !reload.active()) return;
-    if (edge) rt->log<<"F10 preparing scripts in background"<<std::endl;
-    else if (requested) rt->log<<"Control reload preparing scripts in background"<<std::endl;
+    if (edge) {
+        rt->log<<"F10 preparing scripts in background"<<std::endl;
+        // The player's way back without the tool that hid them.
+        layers::show_all();
+    } else if (requested) rt->log<<"Control reload preparing scripts in background"<<std::endl;
     const auto status=reload.poll(rt->base/"Mods",edge || requested,rt->control.packs);
     if (status==ScriptReload::Status::Failed) {
         rt->log<<"F10 kept current scripts because background loading failed"<<std::endl;

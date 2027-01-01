@@ -13,6 +13,10 @@ struct ControlState {
     // Mod folders and script keys switched off for this session: as asked,
     // and as the loaded scripts have them.
     PackChoices packs,loadedPacks;
+    // Requests for the layers of the interface, which the game's main
+    // thread lists, with the number of their answer and a time limit.
+    struct Listing {std::shared_ptr<control::Exchange> exchange;uint32_t number{};uint64_t until{};};
+    std::vector<Listing> listings;
     std::vector<ControlAction> applied;
     control::Status published;
     // Changes whenever another script set takes over. Indices of keys and
@@ -29,6 +33,8 @@ void configure_binds();
 std::span<ControlAction> control_actions(bool hidden);
 // Replies to the actions that ran. Others wait for a later frame.
 void finish_control();
+// Replies to the layer requests that the game has answered.
+void finish_layers();
 void control_loaded();
 // Logs the settled line and answers every waiting reload request.
 void control_settled(control::Reload reload);
