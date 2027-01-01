@@ -122,6 +122,9 @@ class Source:
             check(0 < manifest.file_size <= 4 << 20, "invalid BEM ZIP manifest")
             return json_data(archive.read(manifest))
 
+    def motions(self):
+        return {}
+
     def payload(self, index):
         if self.minor is None:
             name = self.zip_entries.get(uint(index, 16383))

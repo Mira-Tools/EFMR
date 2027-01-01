@@ -32,6 +32,8 @@ efvk-migrate .\Model.bem --author inspect > model.json
 efvk-migrate .\Coat\mod.ini --author convert --mapping .\coat.json --output .\Trial\Mods\Coat
 ```
 
+EFF 的舞蹈包不需要绘制映射。`inspect` 在 `motions` 里列出每支舞，去掉不要的，其余照原样转换。结果在输出目录的 `Motions` 下，一支舞一个文件夹，复制到 `data\EFMR\Motions` 后按 F10。体型变体、表情、镜头和音乐一起转换，道具和舞台规则列在 `issues` 里。
+
 参考[支持的映射、文件和验证方式](../../docs/author-import.md)。场景与阴影探针使用模拟绘制输入，游戏内表现还需核实。
 
 ## 核对与回退

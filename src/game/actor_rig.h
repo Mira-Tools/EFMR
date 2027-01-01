@@ -2,6 +2,8 @@
 #include "engine_link.h"
 #include "motion/retarget.h"
 #include <array>
+#include <string>
+#include <unordered_set>
 #include <vector>
 
 // The live skeleton of a character: its transforms by name, their bind
@@ -43,8 +45,10 @@ public:
     // The squad by slot, null for an empty one. False while it loads.
     bool members(const engine::Live &live,std::array<Object,4> &out) const;
     // False for an entity without a usable model, with the reason. `hanging`
-    // adds what hangs from the hips to the bones of the body.
-    bool capture(const engine::Live &live,Object entity,Rig &out,std::string &problem,bool hanging=false) const;
+    // adds what hangs from the hips to the bones of the body, and `also`
+    // further bones by their plain names.
+    bool capture(const engine::Live &live,Object entity,Rig &out,std::string &problem,bool hanging=false,
+                 const std::unordered_set<std::string> *also=nullptr) const;
     Object model(const Rig &rig) const {return gameObject(rig.animator);}
     // One bone of a character by its plain name, the model's root without
     // one. Null when the character shows another prefab than the named one.

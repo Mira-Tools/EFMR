@@ -1,6 +1,5 @@
-"""EFF Format 3 metadata, EFFMESH v6 author geometry and scalar animation tracks."""
+"""EFF Format 3 metadata and EFFMESH v6 author geometry."""
 
-import math
 import struct
 
 from .common import asset, check, fmt, sha, uint
@@ -11,6 +10,9 @@ class Reader:
     def __init__(self, data):
         self.data = memoryview(data)
         self.pos = 0
+
+    def left(self):
+        return len(self.data) - self.pos
 
     def take(self, size):
         end = self.pos + size
@@ -238,19 +240,3 @@ def convert_mesh(script, binding, description, assignments):
     body = streams(script, binding, [base, texcoords, skin_data], len(positions), shape_inputs)
     return body, indices.tobytes()
 
-
-def samples(path):
-    """Read the uncompressed scalar form of EFF_ANIMATION_SAMPLES/1."""
-    check(path.stat().st_size <= 64 << 20, "EFF animation larger than 64 MiB")
-    reader = Reader(path.read_bytes())
-    check(reader.string() == "EFF_ANIMATION_SAMPLES/1", "expected uncompressed EFF scalar samples")
-    tracks = []
-    for _ in range(reader.integer(limit=4096)):
-        count = reader.integer(limit=65536)
-        check(count >= 2, "short EFF scalar track")
-        values = struct.unpack(f"<{count}d", reader.take(count * 8))
-        check(all(math.isfinite(x) for x in values), "non-finite EFF animation sample")
-        tracks.append(values)
-    check(reader.integer() == 0, "skeletal EFF animation requires explicit rig adaptation")
-    reader.finish()
-    return tracks

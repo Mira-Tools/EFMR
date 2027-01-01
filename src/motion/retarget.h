@@ -22,6 +22,10 @@ std::string plain(std::string_view name);
 inline Vec3 to_game(Vec3 v) {return {-v.x,v.y,-v.z};}
 inline Quat to_game(Quat q) {return {-q.x,q.y,-q.z,q.w};}
 
+// The bind pose of every bone against its parent. Also gives the rotations
+// unit length. Throws std::runtime_error when a parent comes too late.
+void local_bind(std::vector<GameBone> &bones,std::vector<Vec3> &position,std::vector<Quat> &rotation);
+
 class Retarget {
     struct Drive {
         int bone{};

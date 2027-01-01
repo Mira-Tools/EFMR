@@ -154,6 +154,12 @@ Expression::Expression(const Vmd &face,const Vmd &body,const std::vector<FaceCon
             if (found.size()>drive.to.size()) drive.to=std::move(found);
             if (drive.to.size()==wanted) break;
         }
+        // Converted performances name the game's controls themselves.
+        const auto own=plain(name);
+        if (!rule) if (const auto it=std::find(names.begin(),names.end(),own);it!=names.end()) {
+            drive.to={{size_t(it-names.begin()),1}};
+            blinks|=own.starts_with("eye_") && own.find("close")!=own.npos;
+        }
         (drive.to.empty()?unmatched:matched).push_back(name);
         if (drive.to.empty()) continue;
         blinks|=rule==&rules[0];

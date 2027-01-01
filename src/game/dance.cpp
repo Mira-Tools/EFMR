@@ -17,11 +17,13 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <mutex>
 #include <optional>
 #include <ostream>
 #include <thread>
+#include <unordered_set>
 
 namespace ef::dance {
 namespace {
@@ -45,12 +47,17 @@ struct Bone {
 struct Dancer {
     actor::Rig rig;
     face::Rig face;
+    // One of the two. Neither for the place of a camera without a dancer.
     std::unique_ptr<motion::Retarget> map;
+    std::unique_ptr<motion::BakedPose> baked;
     std::unique_ptr<motion::Skirt> skirt; // null when cloth or nothing hangs there
     size_t part{};
     motion::Place place;
     std::vector<motion::Placement> placed;
     std::vector<Bone> bones; // parallel to placed
+    bool dances() const {return map || baked;}
+    std::span<const camera::Vec3> positions() const {return map?map->positions():baked->positions();}
+    std::span<const camera::Quat> rotations() const {return map?map->rotations():baked->rotations();}
 };
 struct Order {
     std::shared_ptr<const motion::Performance> start;
@@ -221,11 +228,11 @@ void drop_face(Module &s,Dancer &d) {
     s.failures.fetch_add(1,std::memory_order_relaxed);
     s.faces.release(s.game,d.face);
 }
-void take_face(Module &s,Dancer &d,const motion::Performance::Dancer &part) {
-    if (!s.active.face || !motion::expressive(part.expression())) return;
+void take_face(Module &s,Dancer &d,const motion::Vmd &expression,const motion::Vmd &body) {
+    if (!s.active.face || !motion::expressive(expression)) return;
     std::string text="face unavailable: missing "+s.faces.lacks();
     try {
-        if (s.faces.lacks().empty() && s.faces.capture(s.game,d.rig.entity,part.expression(),*part.motion,d.face,text) &&
+        if (s.faces.lacks().empty() && s.faces.capture(s.game,d.rig.entity,expression,body,d.face,text) &&
             !hook_faces(s)) {
             text="face unavailable: hook";
             s.faces.release(s.game,d.face);
@@ -253,6 +260,10 @@ void take_skirt(Module &s,Dancer &d) {
         }
         return false;
     };
+    // A converted performance may bring the poses of the skirt itself.
+    if (d.baked) std::erase_if(strands,[&](const auto &strand) {
+        return std::any_of(strand.begin(),strand.end(),[&](int b) {return d.baked->drives_bone(b);});
+    });
     const auto all=strands.size();
     std::erase_if(strands,[&](const auto &strand) {return std::any_of(strand.begin(),strand.end(),taken);});
     if (!strands.empty()) d.skirt=std::make_unique<motion::Skirt>(d.rig.bind,strands);
@@ -275,12 +286,25 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
     float head=0;
     for (size_t i=0;i<cast.size();++i) {
         Dancer d;
-        if (!s.actors.capture(s.game,cast[i],d.rig,why,s.active.skirt)) {
+        d.part=shared?0:i;
+        const auto *part=show->dancers.empty()?nullptr:&show->dancers[d.part];
+        std::unordered_set<std::string> named;
+        if (part && part->baked) for (const auto &body:part->baked->bodies) for (const auto &t:body.bones) named.insert(motion::plain(t.name));
+        const motion::BakedBody *body{};
+        if (!s.actors.capture(s.game,cast[i],d.rig,why,s.active.skirt,&named)) {
             if (!i) {problem(s,why);return false;}
             continue;
         }
         try {
-            d.map=std::make_unique<motion::Retarget>(show->skeleton,d.rig.bind);
+            if (part && part->baked) {
+                const float leg=motion::leg_length(d.rig.bind)*d.rig.size;
+                body=&part->baked->fit(leg);
+                d.baked=std::make_unique<motion::BakedPose>(*part->baked,*body,d.rig.bind);
+                char line[160];
+                std::snprintf(line,sizeof line,"converted body=%zu/%zu leg=%.3f madeFor=%.3f bones=%zu unused=%zu",
+                    size_t(body-part->baked->bodies.data())+1,part->baked->bodies.size(),leg,body->leg,d.baked->size(),d.baked->unused.size());
+                note(s,line);
+            } else d.map=std::make_unique<motion::Retarget>(show->skeleton,d.rig.bind);
             const auto root=s.actors.pose(d.rig.root);
             const bool own=!i || shared;
             if (!i) {
@@ -289,7 +313,6 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
                 center={root.position,camera::euler(0,std::atan2(ahead.x,ahead.z)*180/camera::pi,0)};
             }
             d.place=own?motion::Place{root.position,i?root.rotation:center.rotation}:center;
-            d.part=shared?0:i;
             if (!i) for (const auto &bone:d.rig.bind)
                 if (bone.name=="Bip001_Head" || bone.name=="Bip001 Head") head=bone.position.y*d.rig.size;
         } catch (const std::exception &e) {
@@ -304,7 +327,8 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
         }
         if (s.idling && s.stopIdling && s.idling(d.rig.animation)) s.stopIdling(d.rig.animation,true);
         s.actors.grow(s.game,d.rig,true);
-        take_face(s,d,show->dancers[d.part]);
+        if (body) take_face(s,d,body->face,body->face);
+        else take_face(s,d,part->expression(),*part->motion);
         // A dance goes on without it.
         if (s.active.skirt) try {take_skirt(s,d);} catch (...) {note(s,"skirt unavailable: failed");}
         s.dancers.push_back(std::move(d));
@@ -317,7 +341,7 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
         place.place=center;
         s.dancers.push_back(std::move(place));
     }
-    s.clock.start(s.show->length,s.active.loop);
+    s.clock.start(s.show->length,s.active.loop || s.show->set.loop);
     s.musicAsked=s.ending=s.paused=s.held=false;
     s.musicWait=s.running=0;
     s.weight=0;
@@ -396,7 +420,7 @@ void advance(Module &s) {
         s.music.pause(hold);
     }
     // Voices of a Mod are heard over the music.
-    if (const float volume=s.active.volume*sounds::duck();volume!=s.loud) s.music.volume(s.loud=volume);
+    if (const float volume=s.active.volume*s.show->set.volume*sounds::duck();volume!=s.loud) s.music.volume(s.loud=volume);
     const float step=float(dt);
     if (s.ending) s.weight=s.fade>0?s.weight-step/s.fade:0;
     else if (s.weight<1) s.weight=s.fade>0?std::min(1.f,s.weight+step/s.fade):1;
@@ -420,15 +444,16 @@ void advance(Module &s) {
                                                          s.active.cameraHeight,s.active.cameraFov});
         camera::stage(&pose);
     } else camera::stage(nullptr);
-    for (size_t i=0;i<s.poses.size();++i) s.show->dancers[i].solver->evaluate(at,s.poses[i]);
+    for (size_t i=0;i<s.poses.size();++i) if (const auto &solver=s.show->dancers[i].solver) solver->evaluate(at,s.poses[i]);
     const float w=presence(s);
     for (auto &d:s.dancers) {
-        if (!d.map) continue;
+        if (!d.dances()) continue;
         const auto root=s.actors.pose(d.rig.root);
         const camera::Quat back{-root.rotation.x,-root.rotation.y,-root.rotation.z,root.rotation.w};
         const Transform stage{camera::rotate(back,d.place.position-root.position)*(1/d.rig.size),camera::normalize(back*d.place.rotation)};
-        d.map->apply(s.poses[d.part],d.placed,stage);
-        if (d.skirt) d.skirt->solve(d.map->positions(),d.map->rotations(),camera::rotate(back,{0,-1,0}),hold?0:step,
+        if (d.baked) d.baked->apply(s.clock.time,d.placed,stage);
+        else d.map->apply(s.poses[d.part],d.placed,stage);
+        if (d.skirt) d.skirt->solve(d.positions(),d.rotations(),camera::rotate(back,{0,-1,0}),hold?0:step,
                                     s.active.skirtShape,d.placed);
         d.bones.resize(d.placed.size());
         for (size_t i=0;i<d.placed.size();++i) {
@@ -450,7 +475,7 @@ void advance(Module &s) {
     publish(s,s.paused?Status::Paused:Status::Playing);
 }
 void write(Module &s,const Dancer &d) {
-    if (!d.map) return;
+    if (!d.dances()) return;
     for (size_t i=0;i<d.bones.size();++i) s.actors.place(d.rig.bones[size_t(d.placed[i].bone)],d.bones[i].written);
     s.writes.fetch_add(1,std::memory_order_relaxed);
 }
@@ -534,7 +559,7 @@ void update_solver(Object self,const void *method) {
     if (s.live.load(std::memory_order_relaxed) && on_main(s)) {
         bool ours{};
         guarded(s,[&] {
-            const auto mine=[&](const Dancer &d) {return d.map && d.rig.solver==self;};
+            const auto mine=[&](const Dancer &d) {return d.dances() && d.rig.solver==self;};
             if (std::none_of(s.dancers.begin(),s.dancers.end(),mine)) return;
             advance(s);
             const auto it=std::find_if(s.dancers.begin(),s.dancers.end(),mine);

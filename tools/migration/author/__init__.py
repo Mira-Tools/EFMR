@@ -10,7 +10,7 @@ from pathlib import Path
 from .bem import BemPackage
 from .bem_source import Collection
 from .catalog import OtherCharacter, select
-from .common import Script, check, identity, json_data, uint
+from .common import Script, check, identity, json_data, uint, write_report
 from .eff import EffPackage
 from .rolling import Rigs
 
@@ -49,21 +49,40 @@ def plan(package):
         if len(target.get("materials", ())) > 1:
             item["slots"] = []
         bindings[name] = item
-    return {"version": 1, "format": package.kind, "package": package.package,
-            "source_sha256": package.digest, "bindings": bindings, "sources": package.targets,
-            "inventory": inventory}
+    result = {"version": 1, "format": package.kind, "package": package.package,
+              "source_sha256": package.digest, "bindings": bindings, "sources": package.targets,
+              "inventory": inventory}
+    if motions := package.motions():
+        result["motions"] = motions
+    return result
 
 
 def build(package, mapping, root):
     """Write one complete package into an empty staging folder."""
     check(mapping["version"] == 1 and mapping["format"] == package.kind and mapping["package"] == package.package
           and mapping["source_sha256"] == package.digest, "mapping does not describe this source")
-    check(isinstance(mapping["bindings"], dict) and mapping["bindings"], "no target bindings")
+    bindings, motions = mapping["bindings"], mapping.get("motions", {})
+    check(isinstance(bindings, dict) and isinstance(motions, dict) and (bindings or motions), "no target bindings")
+    unused = sorted(package.motions().keys() - motions.keys())
+    performances = package.perform(motions, root / "Motions") if motions else {}
+    if not bindings:
+        # A package of dances only. Nothing of it is a Mod for the game's draws.
+        report = {"format": package.kind, "package": package.package, "source_sha256": package.digest,
+                  "motions": performances, "issues": package.leftovers()}
+        if unused:
+            report["unused_motions"] = unused
+        write_report(root, report)
+        return report
     (root / "data").mkdir(parents=True)
     script = Script(root, package, mapping)
+    if performances:
+        script.report["motions"] = performances
+    if unused:
+        script.report["unused_motions"] = unused
+        script.issue("some dances of the package were not selected")
     package.prepare(script)
     rigs = Rigs(script, package)
-    for name, binding in mapping["bindings"].items():
+    for name, binding in bindings.items():
         check(name in package.targets and binding["name"] == package.targets[name]["name"],
               f"target identity differs: {name}")
         check(isinstance(binding["strides"], list) and all(uint(n, 256) >= 0 for n in binding["strides"]),
@@ -72,7 +91,7 @@ def build(package, mapping, root):
         sections = [script.selector(route, rigs.commands(route, body)) for route, body in draws]
         script.targets[name] = {"section": sections[0], "sections": sections, "mapping": binding, "parts": parts}
     package.finish(script)
-    omitted = sorted(package.targets.keys() - mapping["bindings"].keys())
+    omitted = sorted(package.targets.keys() - bindings.keys())
     if omitted:
         script.report["unmapped_targets"] = omitted
         script.issue("unmapped targets keep their original draws")

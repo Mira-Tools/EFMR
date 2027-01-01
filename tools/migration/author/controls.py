@@ -1,10 +1,11 @@
 """Translate the numeric EFF control subset. Never execute package scripts."""
 
 import re
+import struct
 from graphlib import TopologicalSorter
 
-from .common import asset, check, fmt, number, switch
-from .eff_mesh import samples
+from .common import check, fmt, number, switch
+from .eff_motion import Section, performs
 
 
 _TOKEN = re.compile(r"\s*(\$\w+|event\.(?:old|new)|[a-z]+|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?\d+)?"
@@ -101,11 +102,16 @@ def statements(source, names):
 def animations(package, script):
     owners = {}
     for section, values in package.items("Animation"):
-        if "samples" not in values or values.get("clock", "eff") != "eff":
-            script.issue(f"{section} needs a game or native animation clock")
-            continue
         try:
-            data = samples(asset(package.root, values["samples"]))
+            if performs(package, Section(package, section)):
+                continue  # one of the package's motions
+            if "samples" not in values or values.get("clock", "eff") != "eff":
+                script.issue(f"{section} needs a game or native animation clock")
+                continue
+            clip = package.clip(values["samples"])
+            check(not clip.bones and not clip.curve, "the tracks move objects of the package")
+            data = clip.scalars
+            check(max(map(len, data), default=0) <= 65536, "more samples than a native curve holds")
             targets = [values[f"track.{i}"] for i in range(len(data))]
             check(data and len(set(targets)) == len(targets) and all(t in script.values for t in targets),
                   "missing scalar channel parameter")
@@ -114,7 +120,7 @@ def animations(package, script):
             speed = number(values.get("speed", 1), 0, 10)
             loop = switch(values.get("loop", "true"))
             autoplay = switch(values.get("autoplay", "false"))
-        except (ValueError, KeyError) as exc:
+        except (OSError, ValueError, KeyError, struct.error) as exc:
             script.issue(f"{section} skipped: {exc}")
             continue
         script.features.update(("animation", "animation-drivers"))

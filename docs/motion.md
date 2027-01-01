@@ -33,7 +33,7 @@ music=music.wav
 audio_offset=0
 ```
 
-`motion2` to `motion4` belong to further dancers. `audio_offset` is in seconds: the music's time is the motion's time plus this offset, so a negative value starts the music later. Only files in the same folder are read. Folders whose name starts with `DISABLED` are left out. F10 reads the folders again.
+`motion2` to `motion4` belong to further dancers. `audio_offset` is in seconds: the music's time is the motion's time plus this offset, so a negative value starts the music later. `volume` from 0 to 2 multiplies the volume of the settings for this music, and `loop=on` repeats the performance. Only files in the same folder are read. Folders whose name starts with `DISABLED` are left out. F10 reads the folders again.
 
 ### The model a motion was made for
 
@@ -47,6 +47,23 @@ When a performance starts, the log says which skeleton it uses. A model that is 
 Motion set My dance: skeleton of model.pmx with 96 bones, 14 bone tracks without a counterpart
 Motion set My dance: model.pmx left out: model without 左足首
 ```
+
+### Performances converted from EFF
+
+Dance packages for EFF do not hold `.vmd` motions but poses that were fitted to the builds of the game beforehand. The importer turns them into folders with `.efmotion` files, see [author-import.md](author-import.md#dances-of-eff-packages). Copy those folders into `Motions`. They play like every other set, with the same keys, camera, music, expressions and members of the squad.
+
+- A file holds the dance for one or more builds. The runtime measures the legs of the character from hip to ankle and takes the one that covers this length, by default below 0.752 m, from there on, and from 0.830 m.
+- The poses go straight to the bones of the same name. No skeleton is solved and nothing is retargeted, so `model` and `.pmx` files have no effect. Limbs keep the length they have on the character, and steps grow with its legs.
+- Bones that the file leaves out stay with the game. Skirts swing as described [below](#skirts) unless the file moves them itself.
+- Expressions name the controls of the game's faces, so the table below is not used. A control that the character lacks is skipped and listed as `unmatched`.
+
+When such a performance starts the log says which build it took, for how long a leg that was made, and how many bones it found:
+
+```text
+Motion converted body=2/3 leg=0.791 madeFor=0.790 bones=64 unused=0
+```
+
+An `.efmotion` file is checked completely before anything plays. A damaged one is named in `problem` of the [control channel](control.md#motion) with the reason.
 
 ## Settings
 

@@ -34,6 +34,14 @@ bool local(const fs::path &folder,const std::string &name,fs::path &out) {
 bool contains(const std::string &text,std::initializer_list<std::string_view> words) {
     return std::any_of(words.begin(),words.end(),[&](std::string_view w) {return text.find(w)!=text.npos;});
 }
+// A finite number within a range.
+bool number(const std::string &text,double low,double high,double &out) {
+    double v{};
+    const auto parsed=std::from_chars(text.data(),text.data()+text.size(),v);
+    if (parsed.ec!=std::errc{} || parsed.ptr!=text.data()+text.size() || !(v>=low && v<=high)) return false;
+    out=v;
+    return true;
+}
 // Files without a set.ini, told apart by their names.
 void guess(const fs::path &folder,Set &out) {
     std::vector<fs::path> files;
@@ -43,7 +51,7 @@ void guess(const fs::path &folder,Set &out) {
     std::sort(files.begin(),files.end());
     for (const auto &file:files) {
         const auto stem=lower(utf8(file.stem())),kind=lower(utf8(file.extension()));
-        if (kind==".vmd") {
+        if (kind==".vmd" || converted(file)) {
             if (contains(stem,{"camera","cam_","_cam","カメラ","镜头","鏡頭","相机"})) {
                 if (out.camera.empty()) out.camera=file;
             } else if (contains(stem,{"face","facial","morph","lip","表情","リップ","口型"})) {
@@ -65,6 +73,8 @@ fs::path only_model(const fs::path &folder) {
     return found;
 }
 }
+
+bool converted(const fs::path &file) {return lower(utf8(file.extension()))==".efmotion";}
 
 bool read_set(const fs::path &folder,Set &out,std::string &problem) {
     out={};
@@ -113,13 +123,24 @@ bool read_set(const fs::path &folder,Set &out,std::string &problem) {
         else if (key=="music") {if (!file(out.music)) return false;}
         else if (key=="model") {if (!file(out.model)) return false;model=true;}
         else if (key=="audio_offset") {
-            double v{};
-            const auto parsed=std::from_chars(value.data(),value.data()+value.size(),v);
-            if (parsed.ec!=std::errc{} || parsed.ptr!=value.data()+value.size() || !std::isfinite(v) || std::abs(v)>3600) {
+            if (!number(value,-3600,3600,out.audioOffset)) {
                 problem=out.id+": audio_offset is not a number of seconds";
                 return false;
             }
-            out.audioOffset=v;
+        } else if (key=="volume") {
+            double v{};
+            if (!number(value,0,2,v)) {
+                problem=out.id+": volume is not a number from 0 to 2";
+                return false;
+            }
+            out.volume=float(v);
+        } else if (key=="loop") {
+            const auto state=lower(value);
+            if (state!="on" && state!="off") {
+                problem=out.id+": loop is neither on nor off";
+                return false;
+            }
+            out.loop=state=="on";
         } else if (const int motion=numbered("motion",motions);motion>=0) {if (!motion) return false;}
         else if (const int face=numbered("face",faces);face>=0) {if (!face) return false;}
     }

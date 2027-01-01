@@ -22,20 +22,24 @@ std::string plain(std::string_view name) {
     return out;
 }
 
-Retarget::Retarget(const Skeleton &source,std::vector<GameBone> game):bones(std::move(game)),
-    localPosition(bones.size()),localRotation(bones.size()),drive(bones.size(),-1),
-    position(bones.size()),rotation(bones.size()) {
-    std::vector<std::string> names;
+void local_bind(std::vector<GameBone> &bones,std::vector<Vec3> &position,std::vector<Quat> &rotation) {
     for (size_t i=0;i<bones.size();++i) {
         auto &b=bones[i];
         if (b.parent>=int(i)) throw std::runtime_error("character bones out of order");
-        names.push_back(plain(b.name));
         b.rotation=normalize(b.rotation);
-        if (b.parent<0) {localPosition[i]=b.position;localRotation[i]=b.rotation;continue;}
+        if (b.parent<0) {position[i]=b.position;rotation[i]=b.rotation;continue;}
         const auto &p=bones[size_t(b.parent)];
-        localPosition[i]=rotate(inverse(p.rotation),b.position-p.position);
-        localRotation[i]=normalize(inverse(p.rotation)*b.rotation);
+        position[i]=rotate(inverse(p.rotation),b.position-p.position);
+        rotation[i]=normalize(inverse(p.rotation)*b.rotation);
     }
+}
+
+Retarget::Retarget(const Skeleton &source,std::vector<GameBone> game):bones(std::move(game)),
+    localPosition(bones.size()),localRotation(bones.size()),drive(bones.size(),-1),
+    position(bones.size()),rotation(bones.size()) {
+    local_bind(bones,localPosition,localRotation);
+    std::vector<std::string> names;
+    for (const auto &b:bones) names.push_back(plain(b.name));
     for (const auto &b:source.bones) sourceRest.push_back(b.rest);
     const auto find=[&](const std::string &name) {
         const auto it=std::find(names.begin(),names.end(),name);

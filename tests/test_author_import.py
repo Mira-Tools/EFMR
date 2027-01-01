@@ -219,7 +219,8 @@ class AuthorFixture(unittest.TestCase):
         plan = self.path / "map.json"
         plan.write_bytes(encoded(mapping))
         result = author.run(src, plan, dest)
-        if os.environ.get("EFMR_AUDIT"):
+        # A package of dances alone holds no script.
+        if os.environ.get("EFMR_AUDIT") and (dest / "ef-vulkan.mod").exists():
             run = subprocess.run([os.environ["EFMR_AUDIT"], str(dest.parent), "--probe"],
                                  capture_output=True, encoding="utf-8", check=True)
             self.assertIn("Native entries=1 fallback packs=0", run.stdout)

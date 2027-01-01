@@ -41,6 +41,31 @@ The inventory contains source identities and a template under `bindings`. Comple
 - Map scalar `parameters` to `intensity`, `hue`, `saturation`, `value`, `mix` or `opacity`. Emission parameters need a glow texture. The EFF `material.color` binding of channel a on `_BaseColor` uses the key `_BaseColor.a`. Translucent draws currently use a single instance at first instance zero. Other batches keep the ordinary replacement mesh.
 - Set `menu_key` on the outer JSON object to a chord such as `F7` to create a paged native menu. The original program's panel layout is replaced by labelled buttons, sliders and actions. The importer keeps active character keys scoped to matched draws. Leave out the menu key to omit the panel.
 
+## Dances of EFF packages
+
+A package for EFF's stage holds sampled poses, a camera, music and timelines that join them. The importer writes one folder per timeline for EFMR's [performances](motion.md#performances-converted-from-eff). No draws and no character metadata are needed.
+
+```powershell
+python -B -m tools.migration .\Dances\mod.ini --author inspect > dances.json
+python -B -m tools.migration .\Dances\mod.ini --author convert --mapping .\dances.json --output .\Converted
+```
+
+`motions` in the inventory lists the performances. Remove those you do not want. You can change `name`, which also names the folder. Everything else has to stay as it is. `unused_motions` in the report names those you left out. Copy the folders from `Converted\Motions` into `data\EFMR\Motions` and press F10. A package that also holds an outfit converts both at once; without entries in `bindings` only the dances are written.
+
+| In the package | Result |
+|---|---|
+| `[Animation…]` with bone tracks, also through `[Variant…]` | `dance.efmotion`, one body per build. The builds `loli`, `girl`, `lady` and `male` start at 0, 0.752, 0.830 and 0.900 m of leg, and `default` serves those without an entry. With other names only, the limits lie halfway between the legs the poses were made for. |
+| `face.N.control` | Expressions in the same file, as keys at 30 per second with an error below 0.0005 |
+| `camera.curve` | `camera.efmotion` with the same keys, curves and cuts. `camera.height_ref` is worked into distance and height. Without one EFMR still follows the height of the character, where EFF keeps the camera as it is. |
+| `camera.transform`, `camera.fov`, `camera.cuts` | The same file with a key for each thirtieth of a second |
+| `[Audio…]` of the timeline | The music file with `offset` and `volume`. The game's own music is always muted meanwhile. |
+| Several slots | Up to four dancers in the order of the stage. Further ones are reported. |
+| A bone animation without a timeline | A performance of its own |
+
+Both encodings of `.effanim` files are read: plain samples and those packed with the Animation Compression Library. The importer decodes the latter itself, so nothing has to be installed. Rotations are stored in 48 bits, which is exact to about 0.005 degrees.
+
+Not converted, and listed under `issues`: props, which need a model that no draw of the game replaces, `[StageRule…]`, contacts between characters, offsets of a slot, changes in the size of bones, and value tracks of the package's own models. Slopes, story scenes and everything else around a performance follow EFMR's own rules. The result has to be checked in the game.
+
 ## Use BEM character metadata
 
 If you have the BEM tools' verified character catalog, the matching skeleton metadata and a known working EFMI or EFMR script, use them together. No game assets or third-party catalog are distributed with EFMR.
@@ -114,7 +139,7 @@ Output includes `ef-vulkan.mod`, `author.efvk`, deduplicated resources under `da
 
 | Source | Supported operations | Limitations |
 |---|---|---|
-| EFF Format 3 | INI assembly, EFFMESH v6 editable geometry, DDS, skinned and static parts, visible conditions, shape weights, parameter defaults, derived values, material values of bindings, tracks and lasting rules, simple press/cycle/hold keys, numeric actions, parameter-change rules and scalar sampled channels | Requires an editable snapshot. Event processing uses changes at frame boundaries in source order. Uncompressed scalar EFF_ANIMATION_SAMPLES/1 clips use native playback. Physics, game animation graphs, bone tracks, shader changes, transitions, normal deltas and lower LOD substitutions need separate adaptation. |
+| EFF Format 3 | INI assembly, EFFMESH v6 editable geometry, DDS, skinned and static parts, visible conditions, shape weights, parameter defaults, derived values, material values of bindings, tracks and lasting rules, simple press/cycle/hold keys, numeric actions, parameter-change rules, sampled channels, dances with camera, expressions and music | Requires an editable snapshot. Event processing uses changes at frame boundaries in source order. Value tracks use native playback and bone tracks become [performances](#dances-of-eff-packages). Physics, game animation graphs, shader changes, transitions, normal deltas and lower LOD substitutions need separate adaptation. |
 | BEM v1 | Fixed appearances, option groups and constraints, component keep/hide/replace, conditional draws, texture slots, static resource targets, body parameters, sparse shape frames, looping and one-shot waveforms, morph and material drivers, material values, keywords, passes and queues, prop and root offsets, changed and added bones | Atypical material donors retain the current shader. Unsupported target declarations fail conversion. Web UI, executable code and audio are outside the importer. |
 
 EFF material values arrive as [`NativeEngineMaterial`](live-objects.md#引擎材质) sections for slot 0 of the target's mesh, unless `parameters` in the binding names a role for them. This covers `[Binding…]`, `[MaterialTrack…]` and rules without `on` and `scope` on a `Material…` or a `Part….material_slots[0]`, including `animation.sampled(…)`. Colours and vectors need all four channels, because the game's material takes them together. A single channel can still be mapped, for example `"_BaseColor.a": "opacity"`. Parts that show together share one material of the game, so their own values only apply while the others are hidden.
@@ -125,4 +150,4 @@ The native menu follows `selection_constraints` and `available_when`. A group wi
 
 Supported BEM texture payloads are RGBA32, BC1, BC3, BC4, BC5, BC7 and R8 with data length checked across every mip. The installer and external BEM runtime remain available for features that require the original engine integration.
 
-Run `tests/test_author_import.py`, `tests/test_author_bem.py`, `tests/test_author_skeleton.py` and `tests/test_author_eff.py` with `python -B` for generated fixtures. Set the environment variable `EFMR_AUDIT` to the local audit executable to also check the generated native entries and replacement plans through EFMR.
+Run `tests/test_author_import.py`, `tests/test_author_bem.py`, `tests/test_author_skeleton.py`, `tests/test_author_eff.py` and `tests/test_author_motion.py` with `python -B` for generated fixtures. Set the environment variable `EFMR_AUDIT` to the local audit executable to also check the generated native entries and replacement plans through EFMR.

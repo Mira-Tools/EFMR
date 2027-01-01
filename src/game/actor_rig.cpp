@@ -120,7 +120,8 @@ bool Engine::members(const engine::Live &,std::array<Object,4> &out) const {
     for (int32_t i=0;i<count;++i) out[size_t(i)]=member(manager,i);
     return true;
 }
-bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string &problem,bool hanging) const {
+bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string &problem,bool hanging,
+                     const std::unordered_set<std::string> *also) const {
     const auto refuse=[&](const char *why) {
         problem=why;
         release(live,out);
@@ -150,7 +151,7 @@ bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string
             nodes.push_back({t,int(i),live.text(name(t))});
         }
     }
-    for (size_t i=1;i<nodes.size();++i) if (body_bone(nodes[i].name))
+    for (size_t i=1;i<nodes.size();++i) if (body_bone(nodes[i].name) || (also && also->contains(motion::plain(nodes[i].name))))
         for (int n=int(i);n>=0 && !nodes[size_t(n)].used;n=nodes[size_t(n)].parent) nodes[size_t(n)].used=true;
     if (hanging) {
         std::vector<char> below(nodes.size());

@@ -4,6 +4,7 @@ import configparser
 import re
 from itertools import combinations
 
+from . import eff_motion
 from .common import asset, check, identity, join, sha
 from .controls import controls, expression
 from .eff_mesh import convert_mesh, mesh_metadata
@@ -39,6 +40,8 @@ class EffPackage:
         self.parts = {}
         self.names = {}
         self.metadata = {}
+        self.clips = {}
+        self.unreadable = {}
         # Conditional values per author material or part, the first that applies counts.
         self.layers = {}
         for name, replacement in self.items("Replace"):
@@ -53,6 +56,26 @@ class EffPackage:
 
     def items(self, prefix):
         return ((key, value) for key, value in self.sections.items() if key.startswith(prefix))
+
+    def file(self, name):
+        """The file of a resource section, or one that is named directly."""
+        return asset(self.root, self.sections[name]["path"] if name in self.sections else name)
+
+    def clip(self, name):
+        # A dance takes a hundred megabytes, so only the last one stays in memory.
+        path = self.file(name)
+        if path not in self.clips:
+            self.clips = {path: eff_motion.Clip(path)}
+        return self.clips[path]
+
+    def motions(self):
+        return eff_motion.plan(self)
+
+    def perform(self, chosen, root):
+        return eff_motion.build(self, chosen, root)
+
+    def leftovers(self):
+        return eff_motion.leftovers(self)
 
     def geometry(self, part, with_data=False):
         mesh = self.sections[part]["mesh"]
@@ -99,9 +122,11 @@ class EffPackage:
             self.layers.setdefault(track["material"], []).append((sampled[0] if sampled else "1", values))
         for material, values in always.items():
             self.layers.setdefault(material, []).append(("1", values))
-        for name in self.sections:
-            if name.startswith(("Event", "Effect", "Resource", "Physics")):
+        for name, section in self.sections.items():
+            if name.startswith(("Event", "Effect", "Resource", "Physics")) and section.get("type") not in ("animation-samples", "audio"):
                 script.issue(f"{name} needs a native binding")
+        for issue in self.leftovers():
+            script.issue(issue)
         if any(name.startswith("UI") for name in self.sections):
             script.issue("the author panel layout is replaced by a flat native control list")
         if any(target["lod"] for target in self.targets.values()):

@@ -15,7 +15,11 @@ struct Set {
     std::vector<std::filesystem::path> faces;   // may be shorter, or empty
     std::filesystem::path camera,music,model;
     double audioOffset{}; // music time = motion time + offset
+    float volume=1;       // of the music, on top of the player's setting
+    bool loop{};          // repeats unless the player ends it
 };
+// A file that tools/migration wrote, see baked.h.
+bool converted(const std::filesystem::path &file);
 // Reads one folder. set.ini names the files and is shared with other tools.
 // Without it the names and kinds of the files decide. False when the folder
 // holds neither a motion nor a camera, with the reason in `problem`.

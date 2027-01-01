@@ -107,6 +107,10 @@ def next_choice(variable, step, legal):
     return body + [f"if {step}<{count}", f"{variable}=({variable}+{step})%{count}", "endif"]
 
 
+def write_report(root, report):
+    (root / "import-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
 class Script:
     """Generate all names internally. No package statement is copied verbatim."""
 
@@ -263,8 +267,7 @@ class Script:
         for control in self.controls:
             control.pop("rules", None)
         self.report.update(capabilities=sorted(self.features), resources=len(self.resources), variables=self.values)
-        (self.root / "import-report.json").write_text(json.dumps(self.report, ensure_ascii=False, indent=2) + "\n",
-                                                       encoding="utf-8")
+        write_report(self.root, self.report)
         return self.report
 
     def style(self, body, when):

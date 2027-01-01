@@ -1,4 +1,5 @@
 #pragma once
+#include "baked.h"
 #include "library.h"
 #include "skeleton.h"
 #include <memory>
@@ -12,10 +13,13 @@ struct Performance {
     struct Dancer {
         std::unique_ptr<const Vmd> motion,face; // face null: in the motion
         std::unique_ptr<const Solver> solver;
+        // A converted performance has this in place of all three.
+        std::unique_ptr<const Baked> baked;
         const Vmd &expression() const {return face?*face:*motion;}
     };
     std::vector<Dancer> dancers;
     std::unique_ptr<const Vmd> cameraFile;
+    std::unique_ptr<const Baked> bakedCamera;
     const Track<CameraKey> *camera{}; // null without a camera
     double length{};
     std::string note; // what was left out, for the log
