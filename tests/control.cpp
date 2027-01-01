@@ -3,6 +3,7 @@
 #include "game/dance.h"
 #include "game/login.h"
 #include "game/squad_shortcut.h"
+#include "game/voices.h"
 #include "menu/controller.h"
 #include "script/key_latch.h"
 #include "script/mods_shortcut.h"
@@ -31,6 +32,21 @@ int protocol() {
     CHECK(parse("efmr/1 l list").request.command==Command::List);
     CHECK(parse("efmr/1 h hotkeys").request.command==Command::Hotkeys && command_name(Command::Hotkeys)=="hotkeys");
     CHECK(error("efmr/1 h hotkeys 0")==Error::Malformed);
+    {
+        const auto p=parse("efmr/1 v voices");
+        CHECK(p.error==Error::None && p.request.command==Command::Voices && command_name(Command::Voices)=="voices" && error("efmr/1 v voices x")==Error::Malformed);
+        CHECK(admit(p.request,Status{true,true})==Error::None && admit(p.request,Status{})==Error::NotReady);
+        CHECK(voices_reply("v",{})=="{\"protocol\":1,\"id\":\"v\",\"ok\":true,\"state\":\"off\",\"language\":null,\"shortLines\":\"off\",\"languages\":[],"
+            "\"heard\":[],\"packs\":[],\"translated\":0,\"supplied\":0,\"failures\":0,\"missing\":null}");
+        ef::voices::Status s;
+        s.state="active";s.language="chinese";s.shortLines="following";s.languages={{"japanese","loaded"}};s.heard={"chr_a"};s.missing="X";
+        s.packages={{"a.bevoice","\xe5\xa3\xb0","1.0","","",12,11,10,true,{"entry 2: no"}}};
+        s.translated=3;s.supplied=2;s.failures=1;
+        CHECK(voices_reply("v",s)=="{\"protocol\":1,\"id\":\"v\",\"ok\":true,\"state\":\"active\",\"language\":\"chinese\",\"shortLines\":\"following\","
+            "\"languages\":[{\"name\":\"japanese\",\"state\":\"loaded\"}],\"heard\":[\"chr_a\"],\"packs\":[{\"file\":\"a.bevoice\",\"name\":\"\xe5\xa3\xb0\","
+            "\"version\":\"1.0\",\"author\":\"\",\"enabled\":true,\"entries\":12,\"recognised\":11,\"used\":10,\"error\":null,\"problems\":[\"entry 2: no\"]}],"
+            "\"translated\":3,\"supplied\":2,\"failures\":1,\"missing\":\"X\"}");
+    }
     CHECK(parse("efmr/1 m motion").request.motion==MotionPart::Show && command_name(Command::Motion)=="motion");
     {
         const auto play=parse("efmr/1 m motion play 3 12").request,seek=parse("efmr/1 m motion seek 12.5").request;

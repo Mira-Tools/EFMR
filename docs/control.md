@@ -59,6 +59,7 @@ Clients should ignore unknown fields, which future versions may add.
 | `perf compare`, `perf cancel` | Measures the scene with and without the Mods, or ends that early. |
 | `layers` | Lists the canvases of the game's interface and the groups in them. |
 | `layers hide <ids>`, `layers show <ids>`, `layers show all` | Hides or shows some of them. |
+| `voices` | Reports the [voice languages and packages](voices.md). |
 | `hotkeys` | Lists the loaded key bindings, their source files and shortcut conflicts. |
 | `files <generation> <offset>` | Lists the current script sources one page at a time. |
 | `list` | Lists script keys, native menu controls and available animation tracks. |
@@ -98,6 +99,30 @@ When the scripts provide [animation tracks](animation.md), `list` includes an `a
 `cast` lists who dances now, and is empty while nobody does. `standIn` marks a [copy](motion.md#who-dances) of somebody who is not in the squad. `places` lists what was [moved](motion.md#placing-the-dancers): `dancer` 0 is the stage, `x`, `y` and `z` are metres to the right, up and forward, and `turn` is in degrees. `motion place` sets one of them, also while nothing plays, and the runtime saves it after a second. Numbers beyond 5 m, 2 m in height or 360 degrees, and a dancer above 8, return `range`. Runtimes without this command return `malformed` and leave both fields out.
 
 `motion reload` answers at once and reads the folders in the background. A performance goes on with the new settings, also one with stand-ins, which a reload of the scripts would end. Runtimes before 1.1.0.435 return `malformed`.
+
+### voices
+
+`voices` reports what `efmr-voices.ini` does. It changes nothing. Older runtimes return `unknown_command`.
+
+```json
+{"protocol":1,"id":"v","ok":true,"state":"active","language":"chinese","shortLines":"following","languages":[{"name":"japanese","state":"loaded"}],"heard":["chr_0000_example"],
+ "packs":[{"file":"example.bevoice","name":"Example","version":"1.0.0","author":"Example","enabled":true,"entries":12,"recognised":11,"used":10,"error":null,"problems":["entry 3 chr_0000_example_line: the file is not in the package"]}],
+ "translated":30,"supplied":5,"failures":0,"missing":null}
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `off` without the file or with `enabled = off`, `waiting` and `starting` until the game runs, then `active`, or `unavailable` if this version of the game lacks something. |
+| `language` | The voice language of the game, `null` while unknown. |
+| `shortLines` | `off`, `idle` while nobody needs another version, `following`, or `unavailable`. |
+| `languages` | The other languages that are needed, and whether their recordings are `loaded`, `not downloaded` or `failed`. |
+| `heard` | Speakers so far, at most 256, by the names that the settings take. |
+| `packs` | The enabled packages that can be read, in their order, then the others in the `Voices` folder. They are empty while the feature is off. |
+| `entries`, `recognised`, `used` | Lines in the package, those that the game knows, and those that no package above it has. The last two are 0 until the game was asked. |
+| `error` | Why none of the package can be used, otherwise `null`. |
+| `problems` | The first lines that were left out, and why. |
+| `translated`, `supplied` | Short lines read in another language, and recordings of packages given to the sound engine. |
+| `missing` | What this version of the game lacks, otherwise `null`. |
 
 ### login
 

@@ -2,6 +2,7 @@
 #include "perf.h"
 #include "game/dance.h"
 #include "game/login.h"
+#include "game/voices.h"
 #include "menu/controller.h"
 #include "script/syntax.h"
 #include "uid/layers.h"
@@ -18,9 +19,9 @@ constexpr std::array<std::string_view,20> errorNames{
     "", "malformed", "version", "too_long", "unknown_command", "not_ready", "stale", "not_found", "unsupported",
     "inactive", "unavailable", "range", "menu_disabled", "mods_hidden", "failed", "reload_failed", "too_large",
     "timeout", "closing", "required"};
-constexpr std::array<std::string_view,21> commandNames{
+constexpr std::array<std::string_view,22> commandNames{
     "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion","pack","perf","layers","values","set",
-    "login"};
+    "login","voices"};
 
 bool valid_id(std::string_view id) {
     if (id.empty() || id.size()>MaxId) return false;
@@ -254,6 +255,9 @@ Parsed parse(std::string_view message) {
     } else if (name=="hotkeys") {
         r.command=Command::Hotkeys;
         valid=args.empty();
+    } else if (name=="voices") {
+        r.command=Command::Voices;
+        valid=args.empty();
     } else if (name=="files") {
         r.command=Command::Files;
         valid=args.size()==2 && whole(args[0],r.generation) && whole(args[1],r.target);
@@ -437,6 +441,36 @@ std::string motion_reply(std::string_view id,uint32_t library,std::span<const da
         w.open('{').field("dancer",i).key("x").number(p.x,3).key("y").number(p.y,3).key("z").number(p.z,3).key("turn").number(p.turn,1).close('}');
     }
     auto out=w.close(']').close('}').take();
+    return out.size()<=MaxReply?out:error_reply(id,Error::TooLarge);
+}
+
+std::string voices_reply(std::string_view id,const voices::Status &s) {
+    const auto text=[](Writer &w,std::string_view name,const std::string &value) {
+        w.key(name);
+        if (value.empty()) w.null();
+        else w.text(value);
+    };
+    auto w=head(id,true);
+    w.field("state",std::string_view(s.state));
+    text(w,"language",s.language);
+    w.field("shortLines",std::string_view(s.shortLines)).key("languages").open('[');
+    for (const auto &[name,state]:s.languages) w.open('{').field("name",std::string_view(name)).field("state",std::string_view(state)).close('}');
+    w.close(']').key("heard");
+    strings(w,s.heard);
+    w.key("packs").open('[');
+    for (const auto &p:s.packages) {
+        w.open('{').field("file",std::string_view(p.file)).field("name",std::string_view(p.name)).field("version",std::string_view(p.version))
+         .field("author",std::string_view(p.author)).field("enabled",p.enabled).field("entries",p.entries)
+         .field("recognised",p.recognised).field("used",p.used);
+        text(w,"error",p.error);
+        w.key("problems");
+        strings(w,p.problems);
+        w.close('}');
+        if (w.size()>MaxReply) break;
+    }
+    w.close(']').field("translated",s.translated).field("supplied",s.supplied).field("failures",s.failures);
+    text(w,"missing",s.missing);
+    auto out=w.close('}').take();
     return out.size()<=MaxReply?out:error_reply(id,Error::TooLarge);
 }
 

@@ -4,6 +4,7 @@
 #include "game/phone_layout.h"
 #include "game/login.h"
 #include "game/squad_fx.h"
+#include "game/voices.h"
 #include "uid/layers.h"
 #include "uid/service.h"
 #include "vulkan/runtime_state.h"
@@ -208,6 +209,11 @@ bool take_control() {
             }
             note(request,error);
             reply(*exchange,error==Error::None?control::done_reply(request.id):control::error_reply(request.id,error));
+            break;
+        }
+        case control::Command::Voices: {
+            try {reply(*exchange,control::voices_reply(request.id,voices::status()));}
+            catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
             break;
         }
         case control::Command::Login: {
