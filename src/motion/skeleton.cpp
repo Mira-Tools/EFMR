@@ -67,6 +67,9 @@ static std::string canonical(std::string_view name) {
         if (code>=0xff01 && code<=0xff5e) {out+=char(code-0xfee0);i+=2;}
         else out+=name[i];
     }
+    // Two spellings of the index finger.
+    constexpr std::string_view index="人差指";
+    if (const auto at=out.find(index);at!=out.npos) out.replace(at,index.size(),"人指");
     constexpr std::string_view kana="れ";
     if (out.ends_with("捩れ")) out.resize(out.size()-kana.size());
     return out;
@@ -226,6 +229,17 @@ Solver::Solver(const Skeleton &skeleton,const Vmd &motion):rig(skeleton),tracks(
     }
     for (const auto &[name,track]:motion.ik)
         if (const int goal=rig.find(name);goal>=0) for (const int c:goals[size_t(goal)]) switches[size_t(c)]=&track;
+    // Motions captured joint by joint turn the legs and never mention IK.
+    // A goal left at rest would nail their feet to the floor.
+    static const Track<IkKey> off{{{0,false}}};
+    for (size_t i=0;i<rig.chains.size();++i) {
+        const auto &c=rig.chains[i];
+        const int up=rig.bones[size_t(c.goal)].parent;
+        const bool aimed=tracks[size_t(c.goal)] ||
+            (up>=0 && tracks[size_t(up)] && canonical(rig.bones[size_t(up)].name).find("IK")!=std::string::npos);
+        if (!switches[i] && !aimed && std::any_of(c.links.begin(),c.links.end(),[&](const Link &l) {return tracks[size_t(l.bone)]!=nullptr;}))
+            switches[i]=&off;
+    }
 }
 void Solver::place(Pose &p,int bone) const {
     const auto i=size_t(bone);
@@ -304,7 +318,8 @@ void Solver::evaluate(double frame,Pose &p) const {
             const auto from=size_t(b.inherit);
             if (b.turns) {
                 const auto part=b.ratio<0?inverse(p.own[from]):p.own[from];
-                p.own[i]=normalize(slerp({0,0,0,1},part,std::abs(b.ratio))*p.own[i]);
+                // The inherited turn comes first, the bone's own on top.
+                p.own[i]=normalize(p.own[i]*slerp({0,0,0,1},part,std::abs(b.ratio)));
             }
             if (b.moves) p.offset[i]=p.offset[i]+p.offset[from]*b.ratio;
         }
