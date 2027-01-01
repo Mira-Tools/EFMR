@@ -194,6 +194,16 @@ struct ControlAction {
     float value{};
     Outcome outcome=Pending;
 };
+// A variable that the menus and keys of one pack write, and the values they
+// can give it. `any` means that one of them knows no limits.
+struct PublicValue {
+    std::string name;
+    float value{};
+    std::vector<float> choices; // ascending
+    std::optional<std::pair<float,float>> range;
+    bool any{};
+    bool takes(float v) const;
+};
 // Who has a key: a script key or, with binding, a native menu.
 struct KeyClaim {
     u32 index{};
@@ -270,6 +280,13 @@ public:
     std::optional<u32> animation_at(std::string_view source,std::string_view section) const;
     struct SliderState {float value,low,high;};
     std::optional<SliderState> slider(u32 menu,u32 control);
+    // What the keys and menus of a pack write, in a fixed order until the
+    // next load. Frame thread only.
+    std::vector<PublicValue> public_values(u32 pack);
+    // Gives several of them new values at once, by their index in
+    // public_values. Nothing changes unless every value is one that a key
+    // or menu of the pack can set.
+    ControlAction::Outcome assign(u32 pack,std::span<const std::pair<u32,float>> values);
     // Present only for the single verified legacy UI script.
     std::optional<bool> legacy_hud_hidden() const;
     std::vector<std::filesystem::path> compute_files() const;

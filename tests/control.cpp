@@ -324,6 +324,89 @@ int large_library() {
     return 0;
 }
 
+int values() {
+    const auto request=parse("efmr/1 v set 7 2 0=1,12=-0.5,3=1e2").request;
+    CHECK(request.command==Command::Set && request.generation==7 && request.target==2 && command_name(Command::Set)=="set");
+    CHECK(request.values==(std::vector<std::pair<uint32_t,float>>{{0,1.f},{12,-.5f},{3,100.f}}));
+    const auto show=parse("efmr/1 v values 7 2").request;
+    CHECK(show.command==Command::Values && show.target==2 && command_name(Command::Values)=="values");
+    for (const char *bad:{"values","values 7","values 7 2 3","set 7 2","set 7 2 1","set 7 2 1=","set 7 2 =1","set 7 2 1=2,","set 7 2 ,1=2",
+                          "set 7 2 1=2,1=3","set 7 2 01=2","set 7 2 1=nan","set 7 2 1=inf","set 7 2 1=1=1","set 7 2 1,2=3","set 7 2 -1=3",
+                          "set 7 2 1=1 2=2"})
+        CHECK(parse(std::string("efmr/1 v ")+bad).error==Error::Malformed);
+    Status status{true,true};
+    status.generation=7;
+    CHECK(admit(show,status)==Error::None && admit(request,status)==Error::ModsHidden);
+    status={true};
+    CHECK(admit(show,status)==Error::Stale && admit(request,status)==Error::Stale);
+
+    const auto root=fs::absolute("values-case"),mods=root/"Mods";
+    fs::remove_all(root); // created by this test only
+    fs::create_directories(mods/"Coat");
+    fs::create_directories(mods/"Shoes");
+    std::ofstream(mods/"Coat"/"ef-vulkan.mod")<<"version=1\nrequires=base-textures,menu,menu-actions\nentry=main.ini\n";
+    std::ofstream(mods/"Coat"/"main.efvk")<<R"(namespace=Coat
+[Constants]
+global persist $outfit=0
+global persist $length=0.5
+global persist $inner=3
+global $private=0
+global $pose=0
+global $seen=0
+[Present]
+$seen=$outfit*10+$pose
+[KeyPose]
+key=f8
+type=cycle
+$pose=0,-1,2
+[CommandListFix]
+$private=$outfit
+[NativeActionNext]
+cycle=$outfit,3
+run=CommandListFix
+[NativeActionFive]
+set=$outfit,5
+[NativeMenuMain]
+active=0
+toggle=f7
+button=1,0,0,10,10,none,NativeActionNext,NativeActionFive
+slider=1,0,20,100,10,none,$length,-1,2
+)";
+    std::ofstream(mods/"Shoes"/"shoes.ini")<<"[Constants]\nglobal persist $heel=0\n[KeyHeel]\nkey=f6\ntype=toggle\n$heel=1\n";
+    Scripts vm;
+    vm.load(mods);
+    CHECK(!vm.stats().fallbackPacks && vm.packs().size()==2 && vm.packs()[0].path=="Mods\\Coat");
+    auto known=vm.public_values(0);
+    CHECK(known.size()==3 && vm.public_values(2).empty());
+    CHECK(known[0].name=="$\\coat\\pose" && known[0].choices==(std::vector<float>{-1,0,2}) && !known[0].any && !known[0].range);
+    CHECK(known[1].name=="$\\coat\\outfit" && known[1].choices==(std::vector<float>{0,1,2,5}) && !known[1].takes(3));
+    CHECK(known[2].name=="$\\coat\\length" && known[2].range==(std::pair{-1.f,2.f}) && known[2].takes(1.5f) && !known[2].takes(2.1f));
+    CHECK(values_reply("v",7,0,known)==
+          R"({"protocol":1,"id":"v","ok":true,"generation":7,"pack":0,"values":[)"
+          R"({"index":0,"name":"$\\coat\\pose","value":0,"choices":[-1,0,2],"min":null,"max":null,"any":false},)"
+          R"({"index":1,"name":"$\\coat\\outfit","value":0,"choices":[0,1,2,5],"min":null,"max":null,"any":false},)"
+          R"({"index":2,"name":"$\\coat\\length","value":0.5,"choices":[0.5],"min":-1,"max":2,"any":false}]})");
+    using Outcome=ControlAction::Outcome;
+    const auto set=[&](uint32_t pack,std::vector<std::pair<uint32_t,float>> edits) {return vm.assign(pack,edits);};
+    // One bad entry, wherever it stands, leaves all of them alone.
+    CHECK(set(0,{{1,2.f},{2,9.f}})==Outcome::Range && set(0,{{1,2.f},{3,0.f}})==Outcome::NotFound && set(9,{{0,0.f}})==Outcome::NotFound);
+    CHECK(set(0,{{1,3.f},{2,1.f}})==Outcome::Range && set(0,{{2,NAN}})==Outcome::Range);
+    CHECK(vm.value("$\\coat\\outfit")==0 && vm.value("$\\coat\\length")==.5f);
+    // The menu need not be active. The commands of the next frame see all.
+    CHECK(set(0,{{1,2.f},{2,-.25f},{0,-1.f}})==Outcome::Applied);
+    vm.present(Frame{});
+    CHECK(vm.value("$\\coat\\outfit")==2 && vm.value("$\\coat\\length")==-.25f && vm.value("$\\coat\\seen")==19);
+    CHECK(vm.value("$\\coat\\private")==0);
+    // Another pack only reaches its own.
+    known=vm.public_values(1);
+    CHECK(known.size()==1 && known[0].choices==(std::vector<float>{0,1}) && set(1,{{0,1.f}})==Outcome::Applied);
+    CHECK(vm.persist(root/"efmr-user.ini"));
+    std::ifstream saved(root/"efmr-user.ini");
+    const std::string text{std::istreambuf_iterator<char>(saved),{}};
+    CHECK(text.find("$\\coat\\outfit = 2")!=text.npos && text.find("$\\coat\\length = -0.25")!=text.npos && text.find("heel = 1")!=text.npos);
+    return 0;
+}
+
 int reserved_keys() {
     const auto root=fs::absolute("reserved-keys-case"),mods=root/"Mods",pack=mods/"Role"/"Pack";
     fs::create_directories(pack);
@@ -782,6 +865,7 @@ int main() {
     if (const int failed=protocol()) return failed;
     if (const int failed=files()) return failed;
     if (const int failed=hotkeys()) return failed;
+    if (const int failed=values()) return failed;
     if (const int failed=reserved_keys()) return failed;
     if (const int failed=large_library()) return failed;
     if (const int failed=scripts()) return failed;

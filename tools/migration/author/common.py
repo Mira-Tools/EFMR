@@ -97,14 +97,15 @@ def negate(expression):
     return {"0": "1", "1": "0"}.get(expression, f"!({expression})")
 
 
-def next_choice(variable, step, legal):
-    """Move on to the nearest choice whose test holds. Stay where none does."""
+def legal_choice(variable, step, legal):
+    """After a step to the next choice, go on to the nearest one whose test holds. Where no other does,
+    that leads back around to the choice before the step."""
     count = len(legal)
-    body = [f"{step}={count}"]
+    body = [f"{step}={count - 1}"]
     for i, test in enumerate(legal):
         distance = f"({i}-{variable}+{count})%{count}"
-        body += [f"if {variable}!={i} && {distance}<{step} && ({test})", f"{step}={distance}", "endif"]
-    return body + [f"if {step}<{count}", f"{variable}=({variable}+{step})%{count}", "endif"]
+        body += [f"if {distance}<{step} && ({test})", f"{step}={distance}", "endif"]
+    return body + [f"{variable}=({variable}+{step})%{count}"]
 
 
 def write_report(root, report):
@@ -319,8 +320,9 @@ class Script:
                 if legal:
                     self.features.add("menu-actions")
                     command = self.name("CommandListCycle")
-                    self.section(command, next_choice(variable, self.name("$step"), legal))
-                    self.section(action, [f"run={command}"])
+                    self.section(command, legal_choice(variable, self.name("$step"), legal))
+                    # The plain step also tells tools which values the option has.
+                    self.section(action, [f"cycle={variable},{len(legal)}", f"run={command}"])
                 elif lo == 0:
                     self.section(action, [f"cycle={variable},{int(hi) + 1}"])
                 else:

@@ -21,7 +21,7 @@ constexpr size_t MaxRequest=1024;
 constexpr size_t MaxReply=size_t(1)<<20;
 constexpr size_t MaxId=64;
 
-enum class Command : uint8_t { Status, Reload, Mods, List, Key, Button, Slider, Hotkeys, Files, Play, Pause, Speed, Diagnostics, Stop, Motion, Pack, Perf, Layers };
+enum class Command : uint8_t { Status, Reload, Mods, List, Key, Button, Slider, Hotkeys, Files, Play, Pause, Speed, Diagnostics, Stop, Motion, Pack, Perf, Layers, Values, Set };
 enum class Error : uint8_t {
     None, Malformed, Version, TooLong, UnknownCommand, NotReady, Stale, NotFound, Unsupported,
     Inactive, Unavailable, Range, MenuDisabled, ModsHidden, Failed, ReloadFailed, TooLarge, Timeout, Closing, Required
@@ -50,6 +50,8 @@ struct Request {
     // Packs to switch on and off, or whose keys to switch on and off, or
     // layers of the interface to show and hide.
     std::vector<uint32_t> on,off;
+    // Index and new value of variables that change together.
+    std::vector<std::pair<uint32_t,float>> values;
 };
 // On error, request.id holds the identifier if it was valid.
 struct Parsed {
@@ -176,6 +178,8 @@ std::string mods_reply(std::string_view id,bool hidden,bool changed);
 // The performances and what plays now. `library` belongs to the indices.
 std::string motion_reply(std::string_view id,uint32_t library,std::span<const dance::Listed> sets,const dance::Status &status);
 std::string reload_reply(std::string_view id,const Reload &reload);
+// The variables that the menus and keys of a pack write.
+std::string values_reply(std::string_view id,uint32_t generation,uint32_t pack,std::span<const PublicValue> values);
 // Applies a pack request to the session's choices. Nothing changes on an
 // error. `blocking` receives the needs that refuse it.
 Error choose_packs(const Request &request,const Scripts &scripts,PackChoices &choices,std::vector<const PackNeed *> &blocking);

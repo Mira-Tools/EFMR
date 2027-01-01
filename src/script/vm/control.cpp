@@ -4,6 +4,7 @@
 #include "game/camera_settings.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <tuple>
 #include <variant>
 
@@ -104,6 +105,89 @@ std::optional<Scripts::SliderState> Scripts::slider(u32 menu,u32 control) {
         break;
     }
     return {};
+}
+
+bool PublicValue::takes(float v) const {
+    return any || std::binary_search(choices.begin(),choices.end(),v) || (range && v>=range->first && v<=range->second);
+}
+
+std::vector<PublicValue> Scripts::public_values(u32 pack) {
+    auto &vm=*impl;
+    const auto &p=vm.program;
+    std::vector<PublicValue> out;
+    std::unordered_map<script::Id,size_t> index;
+    const auto owns=[&](script::SectionSource site) {return p.sources.at(site.file).pack==pack;};
+    const auto entry=[&](script::Id id) -> PublicValue * {
+        const auto &s=p.symbols[id];
+        if (s.kind!=script::Name::Scalar || s.passId) return nullptr;
+        const auto [it,added]=index.try_emplace(id,out.size());
+        if (added) {
+            out.push_back({s.name,s.val});
+            // Releasing a held key or resetting leads back to it.
+            if (s.persist) out.back().choices.push_back(s.persistBase);
+        }
+        return &out[it->second];
+    };
+    for (const auto &key:p.keys) if (owns(key.source))
+        for (const auto &step:key.steps) for (const auto &[id,expr]:step.values) if (auto *v=entry(id)) {
+            const auto &e=p.exprs.at(expr);
+            const bool minus=e.op==script::Code::Neg;
+            if (const auto &n=minus?p.exprs.at(e.a):e;n.op==script::Code::Num) v->choices.push_back(minus?-n.value:n.value);
+            else v->any=true;
+        }
+    for (const auto &panel:p.menus) {
+        if (!owns(panel.source)) continue;
+        const auto &model=panel.controller.definition();
+        const auto free=[&](menu::Id field) {
+            if (field!=menu::none) if (auto *v=entry(panel.variables.at(field))) v->any=true;
+        };
+        const auto widen=[](PublicValue &v,float low,float high) {
+            v.range=v.range?std::pair{std::min(v.range->first,low),std::max(v.range->second,high)}:std::pair{low,high};
+        };
+        for (const auto &c:model.controls) {
+            if (c.slider) {
+                const auto [low,high]=ends(*c.slider);
+                if (auto *v=entry(panel.variables.at(c.slider->field))) widen(*v,low,high);
+                free(c.slider->yField);
+            }
+            if (c.pad) {free(c.pad->x);free(c.pad->y);}
+            for (const auto id:{c.primary,c.secondary}) if (id<model.actions.size())
+                for (const auto &write:model.actions[id].fields) {
+                    auto *v=entry(panel.variables.at(write.field));
+                    if (!v) continue;
+                    if (const auto *set=std::get_if<float>(&write.value)) v->choices.push_back(*set);
+                    else if (const auto *cycle=std::get_if<menu::Cycle>(&write.value);cycle && cycle->count<=4096)
+                        for (menu::Id i=0;i<cycle->count;++i) v->choices.push_back(float(i));
+                    else if (const auto *copy=std::get_if<menu::Copy>(&write.value);
+                             copy && copy->low>std::numeric_limits<float>::lowest() && copy->high<std::numeric_limits<float>::max())
+                        widen(*v,copy->low,copy->high);
+                    else v->any=true;
+                }
+        }
+    }
+    for (auto &v:out) {
+        std::erase_if(v.choices,[](float c) {return !std::isfinite(c);});
+        std::sort(v.choices.begin(),v.choices.end());
+        v.choices.erase(std::unique(v.choices.begin(),v.choices.end()),v.choices.end());
+    }
+    return out;
+}
+
+ControlAction::Outcome Scripts::assign(u32 pack,std::span<const std::pair<u32,float>> values) {
+    auto &vm=*impl;
+    if (pack>=vm.program.packs.size()) return ControlAction::NotFound;
+    const auto known=public_values(pack);
+    for (const auto &[index,value]:values) {
+        if (index>=known.size()) return ControlAction::NotFound;
+        if (!std::isfinite(value) || !known[index].takes(value)) return ControlAction::Range;
+    }
+    for (const auto &[index,value]:values) {
+        const auto id=vm.program.names.at(known[index].name);
+        // A key's transition must not go on towards its own value.
+        vm.transitions.erase(id);
+        vm.set(id,value);
+    }
+    return ControlAction::Applied;
 }
 
 std::span<const std::string_view> Scripts::loaded_files() const {

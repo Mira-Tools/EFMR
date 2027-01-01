@@ -17,8 +17,8 @@ constexpr std::array<std::string_view,20> errorNames{
     "", "malformed", "version", "too_long", "unknown_command", "not_ready", "stale", "not_found", "unsupported",
     "inactive", "unavailable", "range", "menu_disabled", "mods_hidden", "failed", "reload_failed", "too_large",
     "timeout", "closing", "required"};
-constexpr std::array<std::string_view,18> commandNames{
-    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion","pack","perf","layers"};
+constexpr std::array<std::string_view,20> commandNames{
+    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion","pack","perf","layers","values","set"};
 
 bool valid_id(std::string_view id) {
     if (id.empty() || id.size()>MaxId) return false;
@@ -45,6 +45,19 @@ bool numbers(std::string_view text,std::vector<uint32_t> &out) {
         uint32_t n{};
         if (!whole(text.substr(0,end),n) || std::find(out.begin(),out.end(),n)!=out.end()) return false;
         out.push_back(n);
+        if (end==text.npos) return true;
+        text.remove_prefix(end+1);
+    }
+}
+bool real(std::string_view text,float &out);
+// index=value pairs joined by commas, each index once.
+bool edits(std::string_view text,std::vector<std::pair<uint32_t,float>> &out) {
+    for (;;) {
+        const auto end=text.find(','),equal=text.find('=');
+        std::pair<uint32_t,float> edit;
+        if (equal>=end || !whole(text.substr(0,equal),edit.first) || !real(text.substr(0,end).substr(equal+1),edit.second) ||
+            std::any_of(out.begin(),out.end(),[&](const auto &e) {return e.first==edit.first;})) return false;
+        out.push_back(edit);
         if (end==text.npos) return true;
         text.remove_prefix(end+1);
     }
@@ -285,6 +298,11 @@ Parsed parse(std::string_view message) {
             valid=args.size()==4 && (args[1]=="on" || args[1]=="off") && whole(args[2],r.generation) &&
                   numbers(args[3],args[1]=="on"?r.on:r.off);
         }
+    } else if (name=="values" || name=="set") {
+        // The pack is the target.
+        const bool set=name=="set";
+        r.command=set?Command::Set:Command::Values;
+        valid=args.size()==(set?3:2) && whole(args[0],r.generation) && whole(args[1],r.target) && (!set || edits(args[2],r.values));
     } else if (name=="perf") {
         r.command=Command::Perf;
         valid=args.empty();
@@ -319,11 +337,12 @@ Parsed parse(std::string_view message) {
 
 Error admit(const Request &request,const Status &status) {
     if (!status.ready) return Error::NotReady;
-    if (request.command==Command::Files || (request.command==Command::Pack && request.pack!=PackPart::Show))
+    if (request.command==Command::Files || request.command==Command::Values ||
+        (request.command==Command::Pack && request.pack!=PackPart::Show))
         return request.generation==status.generation?Error::None:Error::Stale;
     if (request.command!=Command::Key && request.command!=Command::Button && request.command!=Command::Slider &&
         request.command!=Command::Play && request.command!=Command::Pause &&
-        request.command!=Command::Stop && request.command!=Command::Speed)
+        request.command!=Command::Stop && request.command!=Command::Speed && request.command!=Command::Set)
         return Error::None;
     if (request.generation!=status.generation) return Error::Stale;
     if (status.hidden) return Error::ModsHidden;
@@ -444,6 +463,22 @@ std::string packs_reply(std::string_view id,uint32_t generation,const Scripts &s
             for (auto user:users) w.integer(user);
         }
         w.close(']').close('}');
+        if (w.size()>MaxReply) return error_reply(id,Error::TooLarge);
+    }
+    return w.close(']').close('}').take();
+}
+
+std::string values_reply(std::string_view id,uint32_t generation,uint32_t pack,std::span<const PublicValue> values) {
+    auto w=head(id,true);
+    w.field("generation",generation).field("pack",pack).key("values").open('[');
+    for (size_t i=0;i<values.size();++i) {
+        const auto &v=values[i];
+        w.open('{').field("index",i).field("name",std::string_view(v.name)).field("value",v.value).key("choices").open('[');
+        for (const float c:v.choices) w.number(c);
+        w.close(']').key("min");
+        if (v.range) w.number(v.range->first).key("max").number(v.range->second);
+        else w.null().key("max").null();
+        w.field("any",v.any).close('}');
         if (w.size()>MaxReply) return error_reply(id,Error::TooLarge);
     }
     return w.close(']').close('}').take();

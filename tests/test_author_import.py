@@ -42,12 +42,14 @@ def bem_file(manifest, payloads, version=5, codec=0):
             + raw + b"".join(directory + chunks))
 
 
-def native_zip(manifest, payloads):
+def native_zip(manifest, payloads, extra=None):
     out = BytesIO()
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("manifest.json", encoded(manifest))
         for i, payload in enumerate(payloads):
             archive.writestr(f"payloads/{i:04d}.bin", payload)
+        for name, data in (extra or {}).items():
+            archive.writestr(name, data)
     return out.getvalue()
 
 

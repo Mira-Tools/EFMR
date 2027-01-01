@@ -5,11 +5,13 @@ from io import BytesIO, StringIO
 import copy
 import json
 import re
+import shutil
 import struct
 import unittest
 import zipfile
 
 from test_author_import import AuthorFixture, author, bem, bem_file, encoded, main, native_zip
+from tools.migration.author import bem_page
 
 
 def archive(files):
@@ -55,7 +57,11 @@ class BemContainers(AuthorFixture):
             dest = self.path / name / "Mods" / "A"
             report = self.convert(self.bem, self.mapping(self.bem), dest)
             self.assertEqual((dest / "author.efvk").read_bytes(), expected)
-            self.assertEqual(report["extras"], ["preview", "ui"] if name == "folder" else [])
+            # A cover that is no picture is not worth failing for, and a folder's page comes along.
+            self.assertEqual(any("cover" in x for x in report["issues"]), name == "folder")
+            self.assertNotIn("preview", report)
+            self.assertEqual("ui" in report, name == "folder")
+            self.assertEqual((dest / "ui" / "index.html").exists(), name == "folder")
         broken = dict(layouts["bare"])
         del broken["0003.bin"]
         self.bem.write_bytes(archive(broken))
@@ -68,6 +74,88 @@ class BemContainers(AuthorFixture):
         self.bem.write_bytes(archive({"a/manifest.json": encoded(m), "b/manifest.json": encoded(m)}))
         with self.assertRaisesRegex(ValueError, "missing manifest"):
             self.mapping(self.bem)
+
+    def test_web_page(self):
+        """The page comes along as it is, with what a manager needs to answer it."""
+        m, data = bem()
+        m["parameters"] = [{"id": "size", "name": "Size", "min": 0, "max": 1000, "step": 10, "default": 100, "neutral": 0,
+                            "available_when": {"eq": ["look", "on"]}}]
+        m["drivers"] = [{"id": "sway", "name": "Sway", "waveform": "sine", "base_frequency": 1,
+                         "bindings": [{"target": "size"}]}]
+        m["selection_constraints"] = [{"any": [{"eq": ["look", "on"]}, {"eq": ["look", "off"]}]}]
+        m.update(name="Fixture", author="Somebody")
+        cover = b"\x89PNG\r\n\x1a\n" + b"kept closed"
+        files = {"index.html": b"<script src=./app/main.js></script>", "app/main.js": b"bem.getState()", "font.WOFF2": b"f",
+                 "\u56fe/\u5c01\u9762.webp": b"p", "LICENSE": b"MIT"}
+        others = {"run.ini": b"[Present]", "app/mod.efvk": b"x", "tool.exe": b"MZ", "data": b"?"}
+        containers = {
+            "zip": native_zip(m, data, {**{f"ui/{k}": v for k, v in {**files, **others}.items()}, "preview.png": cover}),
+            "binary": bem_file({**m, "ui": len(data), "preview": len(data) + 1}, [*data, archive({**files, **others}), cover]),
+        }
+        for name, container in containers.items():
+            self.bem.write_bytes(container)
+            plan = self.mapping(self.bem)
+            dest = self.path / name / "Mods" / "A"
+            report = self.convert(self.bem, plan, dest)
+            page = report["ui"]
+            found = {p.relative_to(dest / "ui").as_posix(): p.read_bytes() for p in (dest / "ui").rglob("*") if p.is_file()}
+            self.assertEqual(found, files)
+            self.assertEqual((page["entry"], page["files"], page["bytes"]), ("ui/index.html", 5, sum(map(len, files.values()))))
+            self.assertEqual(sorted(page["omitted"]), sorted(others))
+            self.assertEqual((dest / report["preview"]).read_bytes(), cover)
+            self.assertEqual(page["info"], {"name": "Fixture", "author": "Somebody", "version": "1", "targetId": m["target"]["character_id"]})
+            look, size = page["groups"][0], page["parameters"][0]
+            self.assertEqual(look["variable"], f"$\\{report['namespace']}\\{report['variables']['look'][1:]}")
+            self.assertEqual([c["id"] for c in look["choices"]], [c["id"] for c in m["option_groups"][0]["choices"]])
+            self.assertEqual((size["min"], size["max"], size["step"], size["neutral"], size["available_when"]), (0, 1000, 10, 0, {"eq": ["look", "on"]}))
+            self.assertEqual(page["constraints"], m["selection_constraints"])
+            self.assertEqual(page["drivers"], [{"id": "sway", "name": "Sway", "section": "nativeanimationdriver1"}])
+            del plan["menu_key"]
+            report = self.convert(self.bem, plan, self.path / name / "Plain" / "B")
+            self.assertTrue(any("set menu_key" in x for x in report["issues"]))
+
+    def test_unsafe_web_page(self):
+        m, data = bem()
+        page = {"index.html": b"x"}
+
+        def attempt(files, binary):
+            self.bem.write_bytes(bem_file({**m, "ui": len(data)}, [*data, archive(files)]) if binary
+                                 else native_zip(m, data, {f"ui/{k}": v for k, v in files.items()}))
+            return self.convert(self.bem, self.mapping(self.bem), self.path / "Mods" / "Page")
+
+        for name in ("../out.js", "a/../../out.js", "/out.js", "a//b.js", "c:/out.js", "a:b.js", "./x.js", "nul.js",
+                     "COM1", "x./a.js", "a .js ", "a\x07.js", "q?.js", "/".join("a" * 20) + ".js", "a" * 210 + ".js"):
+            for binary in (True, False):
+                with self.assertRaises(ValueError, msg=name) as caught:
+                    attempt({**page, name: b"x"}, binary)
+                self.assertIn("page", str(caught.exception))
+        for names in (("A.js", "a.js"), ("lib", "LIB/x.js"), ("lib/x.js", "Lib")):
+            with self.assertRaises(ValueError):
+                attempt({**page, **dict.fromkeys(names, b"x")}, True)
+        for files in ({"main.html": b"x"}, {"index.html": b""}):
+            report = attempt(files, True)
+            self.assertNotIn("ui", report)
+            self.assertFalse((self.path / "Mods" / "Page" / "ui").exists())
+            shutil.rmtree(self.path / "Mods" / "Page")
+        link = zipfile.ZipInfo("link.js")
+        link.external_attr = 0o120777 << 16
+        out = BytesIO()
+        with zipfile.ZipFile(out, "w") as target:
+            target.writestr("index.html", b"x")
+            target.writestr(link, b"../../secret")
+        self.bem.write_bytes(bem_file({**m, "ui": len(data)}, [*data, out.getvalue()]))
+        with self.assertRaisesRegex(ValueError, "link"):
+            self.convert(self.bem, self.mapping(self.bem), self.path / "Mods" / "Page")
+        # More than it says, more than is allowed, and more files than is allowed.
+        entry = zipfile.ZipInfo("big.js")
+        entry.file_size = bem_page.MOST_BYTES + 1
+        with self.assertRaisesRegex(ValueError, "512 MiB"):
+            bem_page.page_files(None, {"big.js": entry})
+        with self.assertRaisesRegex(ValueError, "too many"):
+            bem_page.page_files(None, {f"{i}.js": zipfile.ZipInfo(f"{i}.js") for i in range(bem_page.MOST_FILES + 1)})
+        self.bem.write_bytes(bem_file({**m, "ui": len(data)}, [*data, b"no archive at all"]))
+        with self.assertRaises(ValueError):
+            self.convert(self.bem, self.mapping(self.bem), self.path / "Mods" / "Page")
 
     def test_collection(self):
         m, data = bem()
@@ -252,7 +340,9 @@ class BemContainers(AuthorFixture):
                     self.assertEqual(bool(evaluate(buttons[names[name], i], values)), wanted, (name, chosen, choice))
             # The longer list has one button that skips what the package cannot show.
             belt = names["belt"]
-            values.update({belt: index[belt]})
+            # The button steps on first and runs its list afterwards.
+            self.assertIn(f"cycle={belt},8\nrun=CommandListCycle1", sections["NativeActionCycle1"])
+            values.update({belt: (index[belt] + 1) % 8})
             legal = [all(holds(rule, {**chosen, "belt": f"b{i}"}, groups) for rule in rules) for i in range(8)]
             lines, skip = sections["CommandListCycle1"].splitlines()[1:], False
             for line in lines:

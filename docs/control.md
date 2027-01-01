@@ -73,6 +73,8 @@ Clients should ignore unknown fields, which future versions may add.
 | `key <generation> <key> [back]` | Uses a script key once. |
 | `button <generation> <menu> <control> [secondary]` | Uses a native menu button. |
 | `slider <generation> <menu> <control> <value>` | Sets a native menu slider. |
+| `values <generation> <pack>` | Lists the variables that the menus and keys of a Mod folder write. |
+| `set <generation> <pack> <index>=<value>[,<index>=<value>…]` | Changes several of them at once, or none. |
 
 ### Animation tracks
 
@@ -365,6 +367,36 @@ The menu does not need to be open, the control does not need to be on the curren
 {"protocol":1,"id":"b1","ok":true}
 ```
 
+### values and set
+
+`button` and `slider` change one control at a time. A page with its own controls, such as the web page of a converted package, needs to change several options together, because a step on the way may be a combination that the package does not allow. Older runtimes return `unknown_command` for both requests.
+
+`values 5 0` lists what the menus and script keys of pack 0 can change. The pack's index comes from [`pack`](#pack) with the generation of the same reply.
+
+```json
+{"protocol":1,"id":"v1","ok":true,"generation":5,"pack":0,"values":[
+ {"index":0,"name":"$\\panel\\outfit","value":0,"choices":[0,1,2],"min":null,"max":null,"any":false},
+ {"index":1,"name":"$\\panel\\tint","value":0.5,"choices":[0.5],"min":0,"max":1,"any":false}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `index` | The number for `set`. It stays the same until the generation changes. |
+| `name`, `value` | The variable, as in the `writes` of a button, and what it holds now. |
+| `choices` | Single values that a button or key can give it, in ascending order, and the starting value of a persistent one. |
+| `min`, `max` | The range of its sliders, or `null` without one. |
+| `any` | A drag pad or a computed assignment writes it, so every finite number counts as allowed. |
+
+```
+> efmr/1 s1 set 5 0 0=2,1=0.25
+< {"protocol":1,"id":"s1","ok":true}
+```
+
+* All values change before the scripts of the same frame run, so no frame shows a part of them. Persistent ones are saved to `efmr-user.ini` as after a click.
+* Each value has to be one of the `choices` or within the range. If one of them is not, the reply is `range`, and for an unknown index `not_found`. Nothing changes in either case.
+* Other variables of the pack cannot be read or written. Those of a pack that is switched off are not listed.
+* The menu need not be open or active, so options can be set before the character appears. The runtime does not check `enabled_if` and does not run the command list of a button. A tool that offers combinations has to know which ones the package allows; for converted packages [`import-report.json`](author-import.md#web-pages-of-bem-packages) holds the rules.
+
 ## User shortcuts
 
 From version 1.1.0.367, players can give their own keys to the animations, buttons and sliders of any loaded Mod without changing the Mod. The runtime reads the optional `efmr-binds.ini` beside the runtime DLL at startup and on F10. Without the file nothing is sampled.
@@ -392,7 +424,7 @@ User shortcuts come last. A line loses its keys when the same press already work
 
 ## Generations
 
-`generation` changes whenever another script set takes over, after a reload or when the game recreates its device. Indices of keys and menus are valid only within the generation that `list` reported. A `key`, `button` or `slider` request with any other generation returns `stale`. List again before retrying.
+`generation` changes whenever another script set takes over, after a reload or when the game recreates its device. Indices of keys and menus are valid only within the generation that `list` reported. A `key`, `button`, `slider`, `values` or `set` request with any other generation returns `stale`. List again before retrying.
 
 ## Errors
 
@@ -404,11 +436,11 @@ User shortcuts come last. A line loses its keys when the same press already work
 | `unknown_command` | The command is not known. |
 | `not_ready` | No frames are running, or the game's device closed while the request waited. |
 | `stale` | The generation does not match. |
-| `not_found` | No key, menu, control, pack or layer has that index. |
+| `not_found` | No key, menu, control, pack, variable or layer has that index. |
 | `unsupported` | A `hold` key, `back` on a key that is not a cycle, a slider used as a button or the reverse, or a button without that action. |
 | `inactive` | The menu's `active` expression is zero. |
 | `unavailable` | The control is hidden or disabled, or the key did nothing. |
-| `range` | The slider value is outside `min` and `max` or the file cursor is out of bounds. |
+| `range` | The slider value is outside `min` and `max`, a value of `set` is not allowed, or the file cursor is out of bounds. |
 | `menu_disabled` | `menu=off` in `efmr-options.ini`. |
 | `mods_hidden` | All mods are hidden. Keys and controls do not change while hidden. |
 | `failed` | A script fault stopped the action. A menu action is rolled back. The log's fault summary counts the fault. |
@@ -421,7 +453,7 @@ User shortcuts come last. A line loses its keys when the same press already work
 ## Timing
 
 * The pipe has its own thread. `status` never waits for the game.
-* Every other request runs on the render thread at the next presented frame, where the scripts run. `reload`, `mods`, `pack`, `hotkeys`, `files` and `list` run before the scripts. Keys apply where pressed script keys apply, and buttons and sliders where native menus handle input, both after the `[Present]` commands and before the `post` commands of that frame. The next frame draws with the result.
+* Every other request runs on the render thread at the next presented frame, where the scripts run. `reload`, `mods`, `pack`, `hotkeys`, `files`, `list`, `values` and `set` run before the scripts. Keys apply where pressed script keys apply, and buttons and sliders where native menus handle input, both after the `[Present]` commands and before the `post` commands of that frame. The next frame draws with the result.
 * A reply to `key`, `button` or `slider` is sent after that frame's scripts. The next `list` shows the new values.
 * A menu takes at most one button or slider request per frame. Further requests for the same menu run on the following frames in order.
 * If the game presents no frames, for example while minimised, a request waits up to 10 seconds and a reload, also by `pack`, up to 120 seconds, then returns `timeout`. A request that had not started by then never runs. A reload that had started still completes. Its result appears in the log and in `status`.
@@ -467,7 +499,7 @@ Each load writes one line for each [user shortcut](#user-shortcuts), for example
 
 After a load with choices from `pack`, the log records `Packs switched for this session disabled=<n> keys=<n>` and one `Pack off <path>` line for each folder that is switched off. `Pack kept for <path> name=<name>` explains a refused request.
 
-The log also records `Control reload request=<id>` when a reload request arrives, and `Control <command> request=<id> result=<ok or error>` for `mods`, `key`, `button` and `slider`.
+The log also records `Control reload request=<id>` when a reload request arrives, and `Control <command> request=<id> result=<ok or error>` for `mods`, `key`, `button`, `slider` and `set`.
 
 ## Menu-only setting
 

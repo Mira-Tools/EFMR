@@ -156,6 +156,20 @@ bool take_control() {
             } catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
             break;
         }
+        case control::Command::Values: {
+            try {
+                reply(*exchange,request.target>=rt->scripts.packs().size()?control::error_reply(request.id,Error::NotFound):
+                    control::values_reply(request.id,c.generation,request.target,rt->scripts.public_values(request.target)));
+            } catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
+            break;
+        }
+        case control::Command::Set: {
+            auto error=Error::Failed;
+            try {error=control::outcome_error(rt->scripts.assign(request.target,request.values));} catch (...) {}
+            note(request,error);
+            reply(*exchange,error==Error::None?control::done_reply(request.id):control::error_reply(request.id,error));
+            break;
+        }
         case control::Command::Perf: {
             const auto now=rt->frameTimes.last;
             using enum control::PerfPart;

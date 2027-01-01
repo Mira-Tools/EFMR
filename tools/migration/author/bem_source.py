@@ -76,6 +76,7 @@ class Source:
         self.path = path
         self.zip_entries = {}
         self.extras = set()
+        self.root = ""
         self.chunks = []
         size = path.stat().st_size
         check(4 <= size <= 2 << 30, "BEM size out of range")
@@ -108,6 +109,7 @@ class Source:
             files = zip_files(archive)
             root = zip_root(files)
             check(root is not None, "missing manifest.json in the BEM ZIP")
+            self.root = root
             for name, entry in files.items():
                 # Hand-made archives may leave out the folder or the leading zeros.
                 payload = re.fullmatch(r"(?:payloads/)?([0-9]{1,5})\.bin", name[len(root):])
@@ -124,6 +126,22 @@ class Source:
 
     def motions(self):
         return {}
+
+    def cover(self):
+        """The picture of the whole package, or None."""
+        if self.minor is not None:
+            return self.payload(self.manifest["preview"]) if "preview" in self.manifest else None
+        if "preview" not in self.extras:
+            return None
+        with zipfile.ZipFile(self.path) as archive:
+            with archive.open(self.root + "preview.png") as cover:
+                return cover.read((8 << 20) + 1)
+
+    def page(self):
+        """The archive that holds the package's web page: its bytes, the package itself, or None."""
+        if self.minor is not None:
+            return self.payload(self.manifest["ui"]) if "ui" in self.manifest else None
+        return self.path if "ui" in self.extras else None
 
     def payload(self, index):
         if self.minor is None:

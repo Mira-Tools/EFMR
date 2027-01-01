@@ -4,6 +4,7 @@ import re
 from itertools import combinations, product
 from math import prod
 
+from . import bem_page
 from .bem_source import Source, bone_aliases, deformation, vertex_data
 from .common import check, fmt, identity, join, lookup, negate, number, sha, switch, uint
 from .engine import Materials, lerp, move_nodes
@@ -39,6 +40,7 @@ class BemPackage(Source):
         self.dynamic = {}
         self.material_drivers = {}
         self.sliders = {}
+        self.players = {}  # section of each driver, for a page
         self.reached = set()
         self.rules = {}
         self.slots = {identity(s["id"]): s["candidates"] for s in m.get("texture_slots", [])}
@@ -144,11 +146,7 @@ class BemPackage(Source):
         m = self.manifest
         self.capabilities(script)
         self.materials = Materials(script)
-        # Files beside the model. Named only, never opened.
-        extras = self.extras | {name for name in ("preview", "ui") if m.get(name) is not None}
-        script.report["extras"] = sorted(extras)
-        if "ui" in extras:
-            script.issue("embedded Web UI not executed")
+        page = bem_page.publish(self, script, script.root)
         self.baseline(script)
         groups = m.get("option_groups", [])
         if "appearances" in m:
@@ -219,6 +217,8 @@ class BemPackage(Source):
                 active, wave, a, b = self.dynamic[name]
                 script.present += [f"if {active}", f"{effective}={lo}+({hi}-{lo})*({a}+({b}-{a})*{wave})", "endif"]
             script.present += ["else", *(f"{v}={p['neutral']}" for v in dict.fromkeys((effective, slider))), "endif"]
+        if page:
+            bem_page.describe(self, script)
         self.nodes(script)
         self.skeletons = skeletons(self, script)
         for skeleton in self.skeletons.values():
@@ -245,7 +245,10 @@ class BemPackage(Source):
                 continue
             enabled, weight = script.name("$active"), script.name("$wave")
             script.features.update(("animation", "animation-drivers"))
-            script.section(script.name("NativeAnimationDriver"), [
+            section = script.name("NativeAnimationDriver")
+            # The control channel lists sections in lower case.
+            self.players[name] = controller.get("name") or name, section.lower()
+            script.section(section, [
                 f"name={name}", f"waveform={wave}", f"playback={mode}", f"active={enabled}", f"value={weight}",
                 f"base_frequency={fmt(number(controller['base_frequency'],0,10))}",
                 f"speed_multiplier={fmt(number(controller.get('speed_multiplier',1),0,10))}",

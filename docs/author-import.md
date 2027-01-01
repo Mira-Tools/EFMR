@@ -1,6 +1,6 @@
 # Importing EFF and BEM author packages
 
-The offline importer builds an independent EFMR native package. It reads EFF Format 3 author data, BEM v1 binary containers and BEM native ZIPs. The game never runs an EFF action interpreter, Web UI, external shader source or Lua program from the input. The original package and the user's saved choices stay in place.
+The offline importer builds an independent EFMR native package. It reads EFF Format 3 author data, BEM v1 binary containers and BEM native ZIPs. The game never runs an EFF action interpreter, web page, external shader source or Lua program from the input. The original package and the user's saved choices stay in place.
 
 Run the commands at the EFMR repository root. Source checkouts use `python -B -m tools.migration`. The installed command is `efvk-migrate` after installing `tools/migration[author]` with pip. Conversion uses NumPy. A native menu also uses Pillow, and Zstandard payloads need Python 3.14 or later. Use a separate output directory that does not exist.
 
@@ -116,6 +116,24 @@ python -B -m tools.migration .\Model.bem --author inspect --catalog .\catalog\ac
 
 Weapons and props stay on the game's hands. A package's own `prop_offsets` still apply. The scene and menu models share their draws, so the scene model's skeleton serves both, and an issue says when the two differ. Pieces on a skeleton of their own cannot be translucent. Draws with several instances or with matrices in a constant buffer keep the original.
 
+## Web pages of BEM packages
+
+A BEM package can hold a page of its own, `ui/index.html` with everything it loads, and a cover. The importer copies both into the converted folder and never opens them. EFMR does not show pages. A manager that does has to serve only the files of `ui`, without access to the network, and to answer the page's requests through the [control channel](control.md#values-and-set). `import-report.json` describes the options for this under `ui`.
+
+| Field of `ui` | Meaning |
+|---|---|
+| `entry`, `files`, `bytes` | The start page, relative to the folder of the Mod, and the size of what was copied. |
+| `omitted` | Files that no page can load, such as scripts for other programs. They are not copied, because EFMR reads the scripts of every subfolder. |
+| `info` | Name, author and version of the package and the character it is for. |
+| `groups` | Option groups with their choices in order. The value of `variable` is the index of the choice. |
+| `parameters` | Sliders with `min`, `max`, `step`, `default` and `neutral`. The value of `variable` is the one of the package. |
+| `available_when`, `constraints` | The package's own conditions, unchanged. The whole selection has to fulfil every constraint; otherwise the game's own model is shown. |
+| `drivers` | `section` is the one that [`list`](control.md#animation-tracks) reports for `play`, `pause`, `speed` and `stop`. |
+
+`variable` is spelled as in the reply to `values`, which gives the index for `set`. Changes that belong together go into one `set`, so that the page's choices take effect at once or not at all. This needs a native menu: convert with `menu_key`. An issue says so when it is missing.
+
+A page with a path that leaves its folder, a name that Windows treats specially, two names that only differ in case, or a link makes the conversion fail. A page may have up to 8192 files and 512 MiB. Without an `index.html` the page is left out.
+
 ## Cross-component EFF poses
 
 For a confirmed rolling pose layout add `--rolling-cb 2` to the catalog inspection to use VS constant buffer 2 and the matrix stream at VS t0. Set the slot to the actual captured configuration. Omit it for ordinary in-component binding.
@@ -140,11 +158,11 @@ Output includes `ef-vulkan.mod`, `author.efvk`, deduplicated resources under `da
 | Source | Supported operations | Limitations |
 |---|---|---|
 | EFF Format 3 | INI assembly, EFFMESH v6 editable geometry, DDS, skinned and static parts, visible conditions, shape weights, parameter defaults, derived values, material values of bindings, tracks and lasting rules, simple press/cycle/hold keys, numeric actions, parameter-change rules, sampled channels, dances with camera, expressions and music | Requires an editable snapshot. Event processing uses changes at frame boundaries in source order. Value tracks use native playback and bone tracks become [performances](#dances-of-eff-packages). Physics, game animation graphs, shader changes, transitions, normal deltas and lower LOD substitutions need separate adaptation. |
-| BEM v1 | Fixed appearances, option groups and constraints, component keep/hide/replace, conditional draws, texture slots, static resource targets, body parameters, sparse shape frames, looping and one-shot waveforms, morph and material drivers, material values, keywords, passes and queues, prop and root offsets, changed and added bones | Atypical material donors retain the current shader. Unsupported target declarations fail conversion. Web UI, executable code and audio are outside the importer. |
+| BEM v1 | Fixed appearances, option groups and constraints, component keep/hide/replace, conditional draws, texture slots, static resource targets, body parameters, sparse shape frames, looping and one-shot waveforms, morph and material drivers, material values, keywords, passes and queues, prop and root offsets, changed and added bones | Atypical material donors retain the current shader. Unsupported target declarations fail conversion. Executable code is outside the importer, and sounds are only listed. A web page and a cover are [copied](#web-pages-of-bem-packages) for the manager. |
 
 EFF material values arrive as [`NativeEngineMaterial`](live-objects.md#引擎材质) sections for slot 0 of the target's mesh, unless `parameters` in the binding names a role for them. This covers `[Binding…]`, `[MaterialTrack…]` and rules without `on` and `scope` on a `Material…` or a `Part….material_slots[0]`, including `animation.sampled(…)`. Colours and vectors need all four channels, because the game's material takes them together. A single channel can still be mapped, for example `"_BaseColor.a": "opacity"`. Parts that show together share one material of the game, so their own values only apply while the others are hidden.
 
-A BEM package that asks for a capability the importer does not know is converted without it and the report names it under `unsupported_capabilities`. The conversion fails when the name concerns meshes, bones or skinning, and for ASTC pictures, which desktop graphics cards cannot read. `sounds` lists the sounds of drivers, `extras` a cover or Web UI beside the model, and `game_baseline` the game version the package was made for. An issue points out a catalog of another game version.
+A BEM package that asks for a capability the importer does not know is converted without it and the report names it under `unsupported_capabilities`. The conversion fails when the name concerns meshes, bones or skinning, and for ASTC pictures, which desktop graphics cards cannot read. `sounds` lists the sounds of drivers and `game_baseline` the game version the package was made for. An issue points out a catalog of another game version.
 
 The native menu follows `selection_constraints` and `available_when`. A group with up to six choices under such rules has one button per choice, and the choices that would leave the package's combinations are greyed out. Longer lists keep a single button that skips them.
 
