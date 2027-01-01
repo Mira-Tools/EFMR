@@ -162,7 +162,8 @@ def controls(package, script):
         script.parameter(variable, start, switch(entry.get("persist", False)),
                          entry.get("label", variable) if public else None, low, high, integer)
     mapped = dict(script.values)
-    for variable, (enabled, sampled) in animations(package, script).items():
+    package.sampled = animations(package, script)
+    for variable, (enabled, sampled) in package.sampled.items():
         mapped[variable] = f"({enabled}*{sampled}+(1-{enabled})*{script.values[variable]})"
     package.names = mapped
     recalc = []
@@ -192,7 +193,11 @@ def controls(package, script):
             if script.mapping.get("menu_key"):
                 script.features.add("menu-actions")
     events, remember = [], {}
+    package.material_rules = []
     for name, item in package.items("Rule"):
+        if "on" not in item and "scope" not in item and item.get("target", "").strip().startswith(("Material", "Part")):
+            package.material_rules.append((name, item))
+            continue
         on = re.fullmatch(r"parameter\.changed\((\$\w+)\)", item.get("on", ""))
         if not on or on[1] not in script.values or "scope" in item or "target" in item:
             script.issue(f"{name} needs an external event or target binding")
