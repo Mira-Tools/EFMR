@@ -79,7 +79,7 @@ A frame measures at most 192 images, and a recording at most 96. A row with `ski
 | `limit`, `capacity`, `resources`, `stale` | A budget was reached, an allocation failed or the view was destroyed. |
 | `discarded`, `unfinished`, `unadopted` | The recording never ran, was reset inside the pass, or was never executed by a parent. |
 
-`shaders=1` also writes the fragment program of each candidate draw to `ShaderCache/EFMR/hunting/<psHash>.frag.spv` beside the active DLL, once per program. Programs already rewritten for visibility are left out. Use `python tools/hdr/luminance.py efmr.log --text` to [review the rows](../tools/hdr/README.md#measured-luminance). Neither option works with `temporary=1`. Both add work to the captured frame, so leave them off for timing comparisons.
+`shaders=1` also writes the fragment program of each candidate draw to `ShaderCache/EFMR/hunting/<psHash>.frag.spv` beside the active DLL, once per program. Programs already rewritten for visibility are left out. Their draw rows carry `visibilityEdit=1` even when the script decision is `action=original`. Use `python tools/hdr/luminance.py efmr.log --text` to [review the rows](../tools/hdr/README.md#measured-luminance). Neither option works with `temporary=1`. Both add work to the captured frame, so leave them off for timing comparisons.
 
 ### Compute dispatches
 

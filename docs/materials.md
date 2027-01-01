@@ -319,7 +319,7 @@ The applied numeric fields have already been mixed. `hue_turns` is measured in f
 
 ## Camera fade
 
-The runtime removes recognized screen-space camera dithering at shader creation, including game draws without a Mod entry. The same code is used for subsequent material and vertex overrides. Texture cutouts, zero alpha and independent discard tests remain active. The interval log reports distance, opacity and coverage edits under `visible modules`.
+The runtime removes recognized screen-space camera dithering at shader creation, including game draws without a Mod entry. The same code is used for subsequent material and vertex overrides. Texture cutouts, zero alpha and independent discard tests remain active. For soft surfaces the opacity edit requires two instance thresholds tested against the same noise and a zero result on rejection. Effects that select a material weight instead keep their original opacity. The interval log reports distance, opacity and coverage edits under `visible modules`.
 
 Declare `camera-fade` in `requires` to request the additional per-draw fade rule. The value can come from a key, a preference or a menu variable.
 

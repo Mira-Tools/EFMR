@@ -208,6 +208,7 @@ bool Hunting::append(const CommandState &s,const GraphicsPipeline &p,const DrawE
     }
     stage(out,s,p.vs,"vs");
     stage(out,s,p.ps,"ps");
+    if (p.pixelSource && p.pixelSource->visibilityEdit) out<<" visibilityEdit=1";
     out<<'\n';
     auto row=out.str();
     if (row.size()>limit-rows.size()) return false;

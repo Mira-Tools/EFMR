@@ -37,6 +37,19 @@ OpStore %color %result
     auto alpha=ef::visible_shader(assemble(mix));
     CHECK(alpha.modes==V::Opacity && !alpha.words.empty());
     CHECK(ef::visible_shader(alpha.words).words.empty());
+    // VFXBaseV2 uses the same instance lanes but lets the material decide
+    // how much light remains when a pixel fails the noise test.
+    auto effect=mix;
+    effect.insert(effect.find("%void ="),"OpDecorate %material DescriptorSet 1\nOpDecorate %material Binding 0\n");
+    effect.insert(effect.find("%main ="),"%material = OpVariable %uniform Uniform\n");
+    effect.replace(effect.find("%d2 ="),effect.find("%base =")-effect.find("%d2 ="),R"(
+%control = OpAccessChain %scalar %material %i0 %i0
+%amount = OpLoad %f %control
+%remaining = OpFSub %f %one %amount
+%test = OpFOrdGreaterThan %bool %d1 %zero
+%gate = OpSelect %f %test %one %remaining
+)");
+    CHECK(ef::visible_shader(assemble(effect)).words.empty());
     mix.replace(mix.find("%one %first"),11,"%one %d");
     CHECK(ef::visible_shader(assemble(mix)).words.empty());
     // A separate real alpha threshold and zero coverage must survive.

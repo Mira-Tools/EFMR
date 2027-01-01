@@ -138,11 +138,16 @@ int main() {
     CHECK(h.consider(s,draw));
     CHECK(!h.consider(s,{9,2,0,1,-3,true,0x100abe}));
     CHECK(!h.consider(s,{9,2,0,1,-3,true,{}}));
+    auto pixel=std::make_shared<GraphicsShader>();
+    pixel->visibilityEdit=true;
+    p.pixelSource=pixel;
     h.advance(2,log,true,true,false);
     CHECK(h.active() && !h.consider(s,draw));
     h.advance(3,log,true,true,false);
     CHECK(!h.active());
     auto text=log.str();
+    CHECK(text.find(" visibilityEdit=1")!=text.npos);
+    CHECK(text.find(" visibilityEdit=1")==text.rfind(" visibilityEdit=1"));
     CHECK(text.find("target0=i55/64x32/10/1/2/a3")!=text.npos);
     CHECK(text.find("rgb0=direct")!=text.npos && text.find("filtered=1")!=text.npos);
     CHECK(text.find("pst0.7=i55/64x32/10/1/2/a3")!=text.npos);

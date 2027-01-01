@@ -131,19 +131,16 @@ struct FadeGraph : shader::SampleGraph {
         auto test=op(select[3],SpvOpFOrdGreaterThan,5);
         auto inverse=op(scaled[4],SpvOpFSub,5);
         if (!test || !number(test[4],0) || !inverse || !number(inverse[3],1)) return 0;
-        auto d=test[3];
-        if (auto min=ext(d,GLSLstd450NMin,7);min || (min=ext(d,GLSLstd450FMin,7))) {
-            d=min[5];
-            auto second=op(min[6],SpvOpFSub,5);
-            if (!second || second[3]!=scaled[4] || second[4]!=noise_id(d) || !number(select[5],0)) return 0;
-        } else {
-            auto alternate=op(select[5],SpvOpFSub,5);
-            auto load=alternate?op(alternate[4],SpvOpLoad,4):nullptr;
-            auto path=load?op(load[3],SpvOpAccessChain):nullptr;
-            auto uniform=path?op(path[3],SpvOpVariable,4):nullptr;
-            if (!uniform || uniform[3]!=SpvStorageClassUniform || !number(alternate[3],1)) return 0;
-        }
-        if (!noise_id(d)) return 0;
+        // The character gate uses both instance thresholds and rejects a
+        // pixel completely. VFXBaseV2 instead selects 1 - material weight
+        // on a miss. Its instance opacity controls the effect itself.
+        auto min=ext(test[3],GLSLstd450NMin,7);
+        if (!min) min=ext(test[3],GLSLstd450FMin,7);
+        if (!min || !number(select[5],0)) return 0;
+        auto d=min[5];
+        auto noiseValue=noise_id(d);
+        auto second=op(min[6],SpvOpFSub,5);
+        if (!noiseValue || !second || second[3]!=scaled[4] || second[4]!=noiseValue) return 0;
         auto distance=component(op(d,SpvOpFSub,5)[3]),other=component(inverse[4]);
         if (!distance || !other || distance[0]!=other[0]) return 0;
         const auto last=(distance[0]>>16)-1;
