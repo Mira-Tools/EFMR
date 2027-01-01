@@ -56,7 +56,7 @@ struct HistoryStreams {
     }
     // Both views read the same version of the same bytes.
     static bool same(const View &a,const View &b) {
-        return a.data && b.data && a.data->bytes && a.data->bytes==b.data->bytes &&
+        return a.data && b.data && (a.data==b.data?!a.data->mapped:a.data->bytes && a.data->bytes==b.data->bytes) &&
             a.offset==b.offset && a.size()==b.size();
     }
     // Records this frame's positions and returns last frame's result for

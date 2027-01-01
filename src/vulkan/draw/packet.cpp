@@ -94,8 +94,8 @@ static bool prepare_geometry(VkCommandBuffer cmd,const CommandState &s,const Gra
         if (!s.ib.buffer) return false;
         const auto width=slots.ib.index_width();
         if (!width) return false;
-        auto data=slots.ib.read();
-        if ((uint64_t(draw.draw.first)+draw.draw.count)*width>data.size()) return false;
+        const auto end=(uint64_t(draw.draw.first)+draw.draw.count)*width;
+        if (end>slots.ib.size()) return false;
         Upload *cached{};
         draw.ib=geometry(cmd,slots.ib,&cached);
         if (!draw.ib.buffer || draw.ib.offset%width!=0) return false;
@@ -111,6 +111,8 @@ static bool prepare_geometry(VkCommandBuffer cmd,const CommandState &s,const Gra
             std::tie(smallest,largest)=*bounds;
             ++rt->meshes.indexHits;
         } else {
+            const auto data=slots.ib.read();
+            if (end>data.size()) return false;
             for (size_t i=draw.draw.first;i<uint64_t(draw.draw.first)+draw.draw.count;++i) {
                 const auto idx=index_at(data.data(),i,width);
                 largest=std::max(largest,idx);smallest=std::min(smallest,idx);

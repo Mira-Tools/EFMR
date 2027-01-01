@@ -115,6 +115,17 @@ void Machine::init_view(Id id) {
         data->bytes=std::make_shared<Bytes>(bytes);
         data->zeroFrom=0;
     }
+    if (data->fileBuffers) fileViews.push_back(id);
     s.resource()={std::move(data)};
+}
+
+// Visit each file once in 256 frames. Bytes that nothing read for about a
+// minute are the second copy of something that already left for the card.
+void Machine::rest_files() {
+    for (size_t n=(fileViews.size()+255)/256;n;--n) {
+        if (restCursor>=fileViews.size()) restCursor=0;
+        const auto &binding=program.symbols[fileViews[restCursor++]].binding;
+        if (binding && binding->data) binding->data->rest();
+    }
 }
 } // namespace ef::script

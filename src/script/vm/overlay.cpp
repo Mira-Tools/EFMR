@@ -183,5 +183,6 @@ void Machine::present_frame(const Frame &f) {
         p[6]=1;p[7]=-1;p[12]=float(menu::PaletteIcon::Marker);
     }
     frame.actions={};
+    rest_files();
 }
 } // namespace ef::script

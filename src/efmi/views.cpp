@@ -77,7 +77,26 @@ void FileBuffers::share(std::shared_ptr<Bytes> &bytes) {
     buckets.emplace(key,bytes);
 }
 
+// One step of a slow pass over the files of the scripts. Meshes and the
+// inputs of an outfit stay on the graphics card and are rarely read again.
+void Data::rest() {
+    if (file.empty() || image || revision || mapped || !bytes || bytes->size()<65536) return;
+    if (resting<rested) ++resting;
+    if (recorded) {
+        // A snapshot shares the bytes and may still belong to a draw.
+        if (!recorded->bytes) recorded->resting=rested;
+        else if (recorded->resting<rested) {++recorded->resting;return;}
+        if (resting<rested) return;
+        if (recorded->bytes) recorded->released=recorded->bytes->size();
+        recorded->bytes.reset();
+    }
+    if (resting<rested) return;
+    released=bytes->size();
+    bytes.reset();
+}
+
 bool Data::load() {
+    resting=0;
     if (bytes) return !bytes->empty();
     if (file.empty() || image) return false;
     auto f=open_binary(file);
@@ -87,12 +106,15 @@ bool Data::load() {
     bytes=std::make_shared<Bytes>(size_t(length));
     if (std::fread(bytes->data(),1,bytes->size(),f.get())!=bytes->size()) {bytes.reset();return false;}
     if (fileBuffers && !revision) fileBuffers->share(bytes);
+    released=0;
     return true;
 }
 size_t View::size() const {
     if (length) return length;
-    if (!data || !data->load() || offset > data->bytes->size()) return 0;
-    return data->bytes->size()-offset;
+    if (!data) return 0;
+    const auto total=data->bytes?data->bytes->size():data->released?data->released:
+        data->load()?data->bytes->size():0;
+    return offset>total?0:total-offset;
 }
 std::span<const unsigned char> View::read() const {
     if (data && data->mapped) {
@@ -179,15 +201,15 @@ const View &DrawSlots::get(Stage stage,u32 slot) const {
 View View::repack(u32 stride) const {
     if (!data || !data->stride || !stride || stride>256 || !size() || size()%data->stride) return {};
     if (data->stride==stride) return *this;
-    const auto source=read();
-    if (source.empty()) return {};
-    const auto count=source.size()/data->stride;
-    if (count>256ull*1024*1024/stride) return {};
     bool cacheable=!offset && !length && !data->mapped;
     if (cacheable) {
         for (const auto &[known,copy]:data->converted)
             if (known==stride && copy->revision==data->revision) return {copy};
     }
+    const auto source=read();
+    if (source.empty()) return {};
+    const auto count=source.size()/data->stride;
+    if (count>256ull*1024*1024/stride) return {};
     auto result=std::make_shared<Data>();
     result->revision=data->revision;result->stride=stride;result->sourceStride=data->stride;
     result->bytes=std::make_shared<Bytes>(count*stride);

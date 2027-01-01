@@ -60,6 +60,15 @@ struct Data {
     // Script aliases follow this object. Draws pin one snapshot per version,
     // sharing its backing storage until the next write through any alias.
     std::shared_ptr<Bytes> bytes;
+    // The size of an unmodified file whose bytes were let go after a while
+    // without a read (rest). The next read loads them again.
+    size_t released{};
+    uint8_t resting{};
+    static constexpr uint8_t rested=16;
+    void rest();
+    // The resident upload of this file, for one generation of FileMeshes.
+    const void *mesh{};
+    uint64_t meshGeneration{};
     // Bytes from this point to the end are known to be zero. Arbitrary
     // writes and file loads have no such guarantee.
     size_t zeroFrom=SIZE_MAX;

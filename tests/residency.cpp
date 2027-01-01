@@ -256,11 +256,59 @@ int shared_meshes() {
     CHECK(untouched.read()[3000]==1);
     files.reload(1);
     pool=std::make_shared<FileBuffers>();
-    auto edited=view("a.buf",6),other=view("b.ib",4);
+    // Writing a file again, even with the same bytes, is a new version.
+    auto edited=view("a.buf",6);
+    View other{std::make_shared<Data>()};
+    other.data->file=dir/"b.ib";
+    other.data->fileBuffers=pool;
     CHECK(files.get(*edited.data,create)!=first && files.get(*other.data,create)==first);
     CHECK(files.changed==1 && files.reused==1);
     files.clear();
     CHECK(files.get(*other.data,create)!=first && files.shared==0);
+    return 0;
+}
+
+int released_meshes() {
+    struct Mesh { Bytes bytes; };
+    FileMeshes<Mesh> files;
+    namespace fs=std::filesystem;
+    const auto path=fs::absolute("residency-case/released.buf");
+    fs::create_directories(path.parent_path());
+    {
+        std::string s(1<<17,'a');
+        s[100]='b';
+        std::ofstream(path,std::ios::binary).write(s.data(),s.size());
+    }
+    View v{std::make_shared<Data>()};
+    v.data->file=path;v.data->stride=4;
+    auto create=[](const Data &d){return std::make_shared<Mesh>(*d.bytes);};
+    const auto snapshot=v.record();
+    files.expire(1,false);
+    const auto pinned=files.get(*snapshot.data,create);
+    CHECK(pinned && snapshot.data->bytes && v.read()[100]=='b');
+    auto rest=[&](unsigned n) {while (n--) v.data->rest();};
+    // Any read starts the wait again. Asking for the size does not.
+    rest(Data::rested-1);
+    CHECK(v.data->bytes && snapshot.data->bytes && v.read().size()==1<<17);
+    rest(Data::rested);
+    CHECK(!v.data->bytes && !snapshot.data->bytes);
+    CHECK(v.size()==1<<17 && snapshot.size()==1<<17 && !v.data->bytes && !snapshot.data->bytes);
+    CHECK(files.get(*snapshot.data,create)==pinned && files.get(*v.data,create)==pinned && !snapshot.data->bytes);
+    View window{v.data,96,16};
+    CHECK(window.read().size()==16 && window.read()[4]=='b' && v.data->bytes);
+    // A modified resource and a small file keep their only copy.
+    v.write()[0]='c';
+    rest(40);
+    CHECK(v.read()[0]=='c' && !files.get(*v.data,create));
+
+    // Memory pressure drops an upload that no draw has used for a minute.
+    std::weak_ptr stale=pinned;
+    files.expire(files.idle,true);
+    CHECK(files.get(*snapshot.data,create)==pinned && !files.dropped);
+    files.expire(3*files.idle,false);
+    CHECK(!files.dropped);
+    files.expire(3*files.idle,true);
+    CHECK(files.dropped==1 && files.get(*snapshot.data,create)!=pinned && files.get(*snapshot.data,create)->bytes[100]=='b');
     return 0;
 }
 
@@ -640,6 +688,7 @@ int main() {
     CHECK(!reload_images());
     CHECK(!reload_meshes());
     CHECK(!shared_meshes());
+    CHECK(!released_meshes());
     vk::MemoryBudget budget;
     VkPhysicalDeviceMemoryProperties props{};
     props.memoryHeapCount=3;

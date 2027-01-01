@@ -327,6 +327,10 @@ struct Machine {
     std::array<u32,5> indirect_arguments(const Instruction &i);
     void dispatch_shader(const List &list,const Instruction &i);
     void present_frame(const Frame &f);
+    // Resources with a file, in the order of their first use.
+    std::vector<Id> fileViews;
+    size_t restCursor{};
+    void rest_files();
     void update_animations();
     void update_engine();
     // Values of the section being evaluated, kept for its memory.
