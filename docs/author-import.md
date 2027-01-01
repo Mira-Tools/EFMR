@@ -65,6 +65,14 @@ The game draws each material of a mesh separately. In most meshes all materials 
 
 Each replacement piece then uses the game's material of its own slot, and pictures for a kept mesh reach the right one. Take the hashes from a capture. An inspection with a catalog lists the ranges under `slots` in `review` with the local selectors that match them. Materials over a shared range cannot be told apart: pieces are drawn with every shader of the range, and different pictures for a kept mesh are reported and left out. Pieces with the material of another component keep the shader of the first slot.
 
+The remaining values of `material_overrides`, `material_parameter_bindings` and the material bindings of drivers go to the game's own materials as [`NativeEngineMaterial`](live-objects.md#引擎材质) sections. The report lists them under `engine_materials`. A scalar property named under `parameters` in the binding stays with the draw instead. Three rules decide what arrives:
+
+- A material of the game has one set of values. Pieces that show together, share a slot and ask for different values leave it as the game sets it, and an issue names the properties. Pieces that never show together each get their own section.
+- `material_slot` of a driver counts the pieces that are visible at that moment, or the materials of a kept mesh. While the driver plays it overrides sliders and fixed values. When it stops without either, the material goes back to the game's value instead of the lower end of its range.
+- Shader pass names with other characters than letters, digits and underscores have no native setting.
+
+`root_offset` and `target.prop_offsets` become [`NativeNode`](live-objects.md#节点偏移) sections for the scene and menu models, listed under `nodes`. A root path that starts at `Bip001` is placed below `Root`.
+
 `bone_aliases` in `sources` shows the other names a package knows for its bones. The `bones` of a binding may use any of them.
 
 ## Cross-component EFF poses
@@ -91,7 +99,7 @@ Output includes `ef-vulkan.mod`, `author.efvk`, deduplicated resources under `da
 | Source | Supported operations | Limitations |
 |---|---|---|
 | EFF Format 3 | INI assembly, EFFMESH v6 editable geometry, DDS, skinned and static parts, visible conditions, shape weights, parameter defaults, derived values, simple press/cycle/hold keys, numeric actions, parameter-change rules and scalar sampled channels | Requires an editable snapshot. Event processing uses changes at frame boundaries in source order. Uncompressed scalar EFF_ANIMATION_SAMPLES/1 clips use native playback. Physics, game animation graphs, bone tracks, arbitrary Unity material properties, normal deltas and lower LOD substitutions need separate adaptation. |
-| BEM v1 | Fixed appearances, option groups and constraints, component keep/hide/replace, conditional draws, texture slots, static resource targets, body parameters, sparse shape frames, looping and one-shot waveforms, morph and mapped scalar material drivers | Atypical material donors retain the current shader. Unsupported target declarations fail conversion. Custom skeleton replacement, animation retargeting, Web UI, executable code, keywords, prop offsets and audio are outside the importer. |
+| BEM v1 | Fixed appearances, option groups and constraints, component keep/hide/replace, conditional draws, texture slots, static resource targets, body parameters, sparse shape frames, looping and one-shot waveforms, morph and material drivers, material values, keywords, passes and queues, prop and root offsets | Atypical material donors retain the current shader. Unsupported target declarations fail conversion. Custom skeleton replacement, animation retargeting, Web UI, executable code and audio are outside the importer. |
 
 A BEM package that asks for a capability the importer does not know is converted without it and the report names it under `unsupported_capabilities`. The conversion fails when the name concerns meshes, bones or skinning, and for ASTC pictures, which desktop graphics cards cannot read. `sounds` lists the sounds of drivers, `extras` a cover or Web UI beside the model, and `game_baseline` the game version the package was made for. An issue points out a catalog of another game version.
 

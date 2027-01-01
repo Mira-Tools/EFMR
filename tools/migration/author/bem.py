@@ -1,36 +1,21 @@
 """Project BEM resource and option identities onto verified Vulkan draws."""
 
 import re
+from itertools import combinations, product
+from math import prod
 
 from .bem_source import Source, bone_aliases, deformation, vertex_data
-from .common import check, fmt, identity, lookup, number, sha, switch, uint
+from .common import check, fmt, identity, join, lookup, negate, number, sha, switch, uint
+from .engine import Materials, lerp, move_nodes
 from .mesh import indexed, sparse_target, streams, texture_dds
 from .rolling import draw_ranges
-
-
-def join(operator, values):
-    """Join expressions, folding constants. Halving keeps the depth of long lists small."""
-    neutral, final = ("1", "0") if operator == "&&" else ("0", "1")
-    values = [v for v in values if v != neutral]
-    if final in values:
-        return final
-    if len(values) < 2:
-        return values[0] if values else neutral
-    if len(values) > 8:
-        half = len(values) // 2
-        values = [join(operator, values[:half]), join(operator, values[half:])]
-    return "(" + operator.join(values) + ")"
-
-
-def all_of(values):
-    return join("&&", values)
 
 
 BASE = {"native-materials", "palette-u8", "indices-u32"}
 KNOWN = BASE | {"fixed-appearances", "composable-options", "keep-material-textures", "texture-slots",
                 "resource-bone-aliases", "body-parameters", "mesh-position-deltas", "multi-resource-targets",
                 "static-meshes", "dynamic-drivers-v1", "material-overrides-v1", "material-render-state-v1",
-                "root-offset-v1"}
+                "material-parameter-bindings-v1", "root-offset-v1", "prop-offsets-v1"}
 # A mesh built for one of these looks broken without it, so the package cannot be converted in part.
 SHAPING = re.compile("skelet|bone|skin|weight|mesh|geometr|vert|ind(ex|ic)|palette|morph|shape|deform|pose|bind")
 
@@ -51,6 +36,8 @@ class BemPackage(Source):
         self.parameters = {}
         self.dynamic = {}
         self.material_drivers = {}
+        self.sliders = {}
+        self.reached = set()
         self.rules = {}
         self.slots = {identity(s["id"]): s["candidates"] for s in m.get("texture_slots", [])}
         for i, c in enumerate(self.parts):
@@ -102,7 +89,7 @@ class BemPackage(Source):
             return join("&&", [available, test]), initial
         if op == "not":
             expr, result = self.condition(args, depth + 1, change)
-            return {"0": "1", "1": "0"}.get(expr, f"!({expr})"), not result
+            return negate(expr), not result
         check(op in ("all", "any") and 1 <= len(args) <= 32, "invalid BEM condition operator")
         values = [self.condition(arg, depth + 1, change) for arg in args]
         return (join("&&" if op == "all" else "||", [v for v, _ in values]),
@@ -154,8 +141,7 @@ class BemPackage(Source):
     def prepare(self, script):
         m = self.manifest
         self.capabilities(script)
-        if m.get("root_offset"):
-            script.issue("root offset needs a verified game-space transform")
+        self.materials = Materials(script)
         # Files beside the model. Named only, never opened.
         extras = self.extras | {name for name in ("preview", "ui") if m.get(name) is not None}
         script.report["extras"] = sorted(extras)
@@ -198,7 +184,7 @@ class BemPackage(Source):
         rules = m.get("selection_constraints", [])
         constraints = [self.condition(t) for t in rules]
         check(all(initial for _, initial in constraints), "invalid BEM default selection")
-        self.valid = all_of([expr for expr, _ in constraints])
+        self.valid = join("&&", [expr for expr, _ in constraints])
         for name in self.options:
             legal = self.reachable(rules, name)
             if sum(map(len, legal)) > 30000:
@@ -216,14 +202,22 @@ class BemPackage(Source):
             effective = script.name("$tick")
             self.parameters[name] = (effective, param, manual, when)
         self.drivers(script)
+        # Material sliders follow the player's value, also while a driver holds the shape.
+        bound = {item["parameter"] for mesh in m.get("meshes", []) for draw in mesh["draws"]
+                 for group in draw.get("material_parameter_bindings", {}).values() for item in group.values()}
+        check(bound <= self.parameters.keys(), "unknown BEM material slider")
         for name, (effective, p, manual, when) in self.parameters.items():
             lo, hi, step = p["min"], p["max"], p["step"]
+            slider = self.sliders[name] = script.name("$slider") if name in self.dynamic and name in bound else effective
             script.present += [f"if {when}",
                                f"{effective}=clamp({lo}+round(({manual}-{lo})/{step})*{step},{lo},{hi})"]
+            if slider != effective:
+                script.present.append(f"{slider}={effective}")
             if name in self.dynamic:
                 active, wave, a, b = self.dynamic[name]
                 script.present += [f"if {active}", f"{effective}={lo}+({hi}-{lo})*({a}+({b}-{a})*{wave})", "endif"]
-            script.present += ["else", f"{effective}={p['neutral']}", "endif"]
+            script.present += ["else", *(f"{v}={p['neutral']}" for v in dict.fromkeys((effective, slider))), "endif"]
+        self.nodes(script)
         # Re-evaluate option and slider values after a key or menu edit.
         if script.present:
             script.section("CommandListInputs", script.present)
@@ -252,24 +246,91 @@ class BemPackage(Source):
                 f"speed_multiplier={fmt(number(controller.get('speed_multiplier',1),0,10))}",
                 f"default_playing={int(switch(controller.get('default_playing', False)))}"])
             for item in controller["bindings"]:
-                if item.get("type") == "material_float":
-                    owner = self.component(item["component"])
-                    lookup(owner["materials"], item["material_slot"])
-                    key = (owner["id"], item["material_slot"])
-                    lo, hi = [number(x, -128, 128) for x in item.get("range", [0, 1])]
-                    check(lo <= hi, "invalid BEM material range")
-                    values = self.material_drivers.setdefault(key, {})
-                    check(item["property"] not in values, "duplicate BEM material driver")
-                    values[item["property"]] = (enabled, weight, fmt(lo), fmt(hi))
+                kind = item.get("type", "morph_parameter")
+                if kind.startswith("material_"):
+                    self.material_driver(script, name, item, enabled, weight)
                     continue
-                if item.get("type", "morph_parameter") not in ("morph_parameter", "blend_shape"):
-                    script.issue(f"{name} needs an explicit keyword mapping")
+                if kind not in ("morph_parameter", "blend_shape"):
+                    script.issue(f"driver {name} has an unknown binding {kind}")
                     continue
                 channel = item["target"]
                 check(channel in self.parameters and channel not in self.dynamic, "ambiguous BEM morph driver")
                 lo, hi = [number(x, 0, 1) for x in item.get("range", [0, 1])]
                 check(lo <= hi, "invalid BEM driver range")
                 self.dynamic[channel] = (enabled, weight, fmt(lo), fmt(hi))
+
+    def material_driver(self, script, name, item, enabled, weight):
+        """A driver names the finished renderer of a component and a place in its list of materials."""
+        owner = self.component(item.get("component", 0))
+        kind = item["type"].removeprefix("material_")
+        if kind == "float":
+            low, high = ([number(x, -128, 128)] for x in item.get("range", [0, 1]))
+        elif kind == "color":
+            low, high = ([number(x, 0, 8) for x in c] for c in item["colors"])
+            check(len(low) == len(high) == 4, "invalid BEM driver colour")
+        elif kind == "keyword":
+            low = high = []
+        else:
+            script.issue(f"driver {name} has an unknown binding material_{kind}")
+            return
+        key = owner["id"], uint(item.get("material_slot", 0), 4095)
+        values = ([lerp(a, b, weight) for a, b in zip(low, high)] if low else
+                  [f"({weight}>{fmt(number(item.get('threshold', 0.5), 0, 1))})"])
+        self.material_drivers.setdefault(key, []).append(
+            (enabled, kind, item["keyword" if kind == "keyword" else "property"], values, fmt(low[0]) if low else "0"))
+
+    def nodes(self, script):
+        """Props and the root node move in the game itself, so what hangs on them follows."""
+        target, m = self.manifest["target"], self.manifest
+        models = ({r["id"]: r["name"] for r in target["resources"] if "windows-x64" in r["platforms"]}
+                  if "resources" in target else {target[k]: target[k] for k in ("world_resource", "ui_resource") if k in target})
+        root = m.get("root_offset") or m.get("visual_root_offset")
+        for resource, model in models.items():
+            rules = list(target.get("prop_offsets", {}).get(resource, []))
+            if root:
+                rules.append({"node": root["path"], "translation": root["translation"]})
+            move_nodes(script, model, rules, self.valid)
+        if unknown := target.get("prop_offsets", {}).keys() - models.keys() - {
+                r["id"] for r in target.get("resources", [])}:
+            check(False, f"prop offsets of unknown resources {sorted(unknown)}")
+
+    def holds(self, condition, chosen):
+        if type(condition) is bool:
+            return condition
+        op, args = next(iter(condition.items()))
+        if op == "eq":
+            return chosen[args[0]] == args[1] and self.holds(self.options[args[0]]["when"], chosen)
+        if op == "not":
+            return not self.holds(args, chosen)
+        return (all if op == "all" else any)(self.holds(arg, chosen) for arg in args)
+
+    def shown(self, conditions):
+        return join("||", [self.condition(condition, -1)[0] for condition in conditions])
+
+    def meetings(self, conditions, most=20000):
+        """Pairs of lists of which some selection of the package fulfils a condition each. Without room
+        to try every selection, all pairs count."""
+        conditions = [{"any": found} for found in conditions]
+        rules = self.manifest.get("selection_constraints", [])
+        names = set().union(*map(self.groups_in, conditions))
+        for rule in rules:
+            wider = names | self.groups_in(rule)
+            if wider & names and self.selections(wider) <= most:
+                names = wider
+        pairs = set()
+        if self.selections(names) > most:
+            return {(i, j) for j in range(len(conditions)) for i in range(j)}
+        names = sorted(names)
+        rules = [rule for rule in rules if self.groups_in(rule) <= set(names)]
+        for picked in product(*(self.options[name]["choices"] for name in names)):
+            chosen = dict(zip(names, picked))
+            if all(self.holds(rule, chosen) for rule in rules):
+                true = [i for i, condition in enumerate(conditions) if self.holds(condition, chosen)]
+                pairs.update(combinations(true, 2))
+        return pairs
+
+    def selections(self, names):
+        return prod(len(self.options[name]["choices"]) for name in names)
 
     def shape_inputs(self, script, mesh_index, base, vertices):
         inputs = []
@@ -306,14 +367,47 @@ class BemPackage(Source):
             script.section(script.name("NativeCurvePosition"), curve)
         return inputs
 
-    def material_values(self, script, component, slot, overrides):
-        values = {k: fmt(number(x, -128, 128)) for k, x in overrides.get("floats", {}).items()}
-        if set(overrides) - {"floats"}:
-            script.issue("non-scalar BEM material properties need explicit Vulkan equivalents")
-        for prop, (enabled, wave, low, high) in self.material_drivers.get((component, slot), {}).items():
-            base = values.get(prop, low)
-            values[prop] = f"({enabled}*({low}+({high}-{low})*{wave})+(1-{enabled})*{base})"
-        return values
+    def material_values(self, binding, drivers, overrides=None, sliders=None):
+        """Split what a draw asks of its material into the values the draw itself can carry, which the
+        mapping names, and layers for the game's own material. The first layer that applies counts."""
+        mapped = binding.get("parameters", {})
+        overrides, sliders = overrides or {}, sliders or {}
+        base = {}
+        for prop, value in overrides.get("floats", {}).items():
+            base["float", prop] = [fmt(number(value, -128, 128))]
+        for group, kind, low, high in (("colors", "color", 0, 8), ("vectors", "vector", -65536, 65536)):
+            for prop, value in overrides.get(group, {}).items():
+                check(len(value) == 4, f"invalid BEM {kind}")
+                base[kind, prop] = [fmt(number(x, low, high)) for x in value]
+        for group, state in (("disable_keywords", "0"), ("enable_keywords", "1")):
+            for keyword in overrides.get(group, []):
+                base["keyword", keyword] = [state]
+        for name, state in overrides.get("shader_passes", {}).items():
+            base["pass", name] = [str(int(switch(state)))]
+        if "render_queue" in overrides:
+            base["queue", ""] = [fmt(number(overrides["render_queue"], -1, 5000))]
+        check(not set(sliders) - {"floats", "colors"}, "unknown BEM material slider")
+        for group, kind, low, high in (("floats", "float", -128, 128), ("colors", "color", 0, 8)):
+            for prop, item in sliders.get(group, {}).items():
+                param = self.parameters[item["parameter"]][1]
+                share = f"(({self.sliders[item['parameter']]}-{param['min']})/{param['max'] - param['min']})"
+                ends = [[x] if kind == "float" else x for x in item["range"]]
+                check(len(ends) == 2 and len(ends[0]) == len(ends[1]) == (1 if kind == "float" else 4),
+                      "invalid BEM material slider")
+                base[kind, prop] = [lerp(number(a, low, high), number(b, low, high), share) for a, b in zip(*ends)]
+        own = {prop: values[0] for (kind, prop), values in base.items() if kind == "float" and prop in mapped}
+        layers = []
+        for enabled, kind, prop, values, _ in drivers:
+            if kind != "float" or prop not in mapped:
+                layers.append((enabled, {(kind, prop): values}))
+        for enabled, kind, prop, values, low in reversed(drivers):
+            if kind == "float" and prop in mapped:
+                # A stopped driver leaves the lower end of its range where nothing else is set.
+                own[prop] = f"({enabled}*{values[0]}+(1-{enabled})*{own.get(prop, low)})"
+        rest = {key: values for key, values in base.items() if key[0] != "float" or key[1] not in mapped}
+        if rest:
+            layers.append(("1", rest))
+        return own, layers
 
     def textures(self, script, ids):
         inputs = {}
@@ -335,6 +429,25 @@ class BemPackage(Source):
                 inputs[name] = choices
         return inputs
 
+    def drivers_at(self, component, position, earlier):
+        """Drivers of the material at this place, which the pieces shown before it decide."""
+        shown = [expr for expr in earlier if expr != "1"]
+        found = []
+        for (owner, slot), drivers in self.material_drivers.items():
+            if owner != component or not position - len(shown) <= slot <= position:
+                continue
+            self.reached.add((owner, slot))
+            count = "+".join([str(position - len(shown)), *(f"({expr})" for expr in shown)])
+            for enabled, *rest in drivers:
+                found.append((f"({enabled} && {count}=={slot})" if shown else enabled, *rest))
+        return found
+
+    def finish(self, script):
+        for component, slot in sorted(self.material_drivers.keys() - self.reached):
+            if str(component) in script.targets:
+                script.issue(f"drivers of material {slot} of {self.component(component)['mesh_name']} reach nothing")
+        self.materials.finish(self)
+
     def keep(self, script, binding, component, candidate, draws):
         """New pictures on the game's own mesh."""
         target = self.component(component)
@@ -344,6 +457,11 @@ class BemPackage(Source):
             check(slot not in changes and change["material_name"] == target["materials"][slot],
                   "BEM keep material identity differs")
             changes[slot] = change["textures"]
+        mapped = {}
+        for slot in range(len(target["materials"])):
+            self.reached.add((component, slot))
+            mapped[slot], layers = self.material_values(binding, self.material_drivers.get((component, slot), []))
+            self.materials.claim(target["mesh_name"], slot, candidate.get("when", True), layers)
         if not changes:
             return
         for body, covered in draws:
@@ -356,8 +474,7 @@ class BemPackage(Source):
                 script.issue(f"{target['mesh_name']}: kept pictures of materials that share one index range ({names})")
                 continue
             body.append("material=clear")
-            properties = self.material_values(script, component, covered[0], {})
-            if script.material(binding, self.textures(script, wanted[0]), body, properties)[0]:
+            if script.material(binding, self.textures(script, wanted[0]), body, mapped[covered[0]])[0]:
                 body += ["handling=skip", "draw=from_caller"]
 
     def replace(self, script, binding, component, candidate, default, draws):
@@ -375,7 +492,8 @@ class BemPackage(Source):
         legacy = self.payload(mesh["indices"]) if "indices" in mesh else None
         start = 0
         seen = [{} for _ in draws]
-        for draw, (rule, _) in zip(mesh["draws"], selected):
+        when = candidate.get("when", True)
+        for position, (draw, (rule, _)) in enumerate(zip(mesh["draws"], selected)):
             material = self.component(draw["material_component"])
             slot = draw["material_slot"]
             check(material.get("resource") == target.get("resource")
@@ -394,13 +512,17 @@ class BemPackage(Source):
                 data = legacy[start * width:(start + count) * width]
                 start += count
             # A piece repeated for the other materials of a shared range is drawn by each of their draws already.
-            piece = rule, sha(data), repr(draw.get("textures", [])), repr(draw.get("material_overrides", {}))
+            overrides, sliders = draw.get("material_overrides", {}), draw.get("material_parameter_bindings", {})
+            drivers = self.drivers_at(component, position, [expr for expr, _ in selected[:position]])
+            properties, layers = self.material_values(binding, drivers, overrides, sliders)
+            self.materials.claim(target["mesh_name"], slot if own else draws[at][1][0],
+                                 {"all": [when, draw.get("when", True)]}, layers)
+            piece = rule, sha(data), repr(draw.get("textures", [])), repr((overrides, sliders, drivers))
             slots = seen[at].setdefault(piece, set())
             repeated = bool(slots)
             slots.update([slot] if own else draws[at][1])
             if repeated:
                 continue
-            properties = self.material_values(script, draw["material_component"], slot, draw.get("material_overrides", {}))
             body += [f"if {rule}", "material=clear"]
             _, alpha = script.material(binding, self.textures(script, draw.get("textures", [])), body, properties)
             indexed(script, data, width, count, vertices, body, alpha)

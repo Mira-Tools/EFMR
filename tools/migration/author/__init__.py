@@ -71,6 +71,7 @@ def build(package, mapping, root):
         draws, parts = package.emit(script, name, binding)
         sections = [script.selector(route, rigs.commands(route, body)) for route, body in draws]
         script.targets[name] = {"section": sections[0], "sections": sections, "mapping": binding, "parts": parts}
+    package.finish(script)
     omitted = sorted(package.targets.keys() - mapping["bindings"].keys())
     if omitted:
         script.report["unmapped_targets"] = omitted

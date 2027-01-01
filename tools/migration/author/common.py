@@ -79,8 +79,22 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def both(a, b):
-    return "0" if "0" in (a, b) else b if a == "1" else a if b == "1" else f"({a}) && ({b})"
+def join(operator, values):
+    """Join expressions, folding constants. Halving keeps the depth of long lists small."""
+    neutral, final = ("1", "0") if operator == "&&" else ("0", "1")
+    values = [v for v in values if v != neutral]
+    if final in values:
+        return final
+    if len(values) < 2:
+        return values[0] if values else neutral
+    if len(values) > 8:
+        half = len(values) // 2
+        values = [join(operator, values[:half]), join(operator, values[half:])]
+    return "(" + operator.join(values) + ")"
+
+
+def negate(expression):
+    return {"0": "1", "1": "0"}.get(expression, f"!({expression})")
 
 
 def next_choice(variable, step, legal):
@@ -283,7 +297,7 @@ class Script:
                     action = self.name("NativeActionChoice")
                     self.section(action, [f"set={item['variable']},{option}"])
                     body.append(f"button={place}{labels.image(captions[option], width - 6)},{action}")
-                    self.style(body, both(when, test))
+                    self.style(body, join("&&", [when, test]))
                     values += [f"panel={place}{labels.image(captions[option], width - 6, True)}",
                                f"visible_if={item['variable']}=={option}"]
                     self.features.add("menu-visuals")

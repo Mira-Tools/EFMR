@@ -298,6 +298,125 @@ class BemContainers(AuthorFixture):
             with self.assertRaisesRegex(ValueError, message):
                 self.convert(self.bem, self.mapping(self.bem), self.path / "Refused")
 
+    def engine_sections(self, report):
+        """Settings of every material section: mesh and slot, active expression and values by property."""
+        found = []
+        for item in report.get("engine_materials", []):
+            lines = self.sections()[item["section"]].strip().splitlines()[1:]
+            fields = [line.partition("=")[::2] for line in lines]
+            values = {v.partition(",")[0] if k != "queue" else k: v.partition(",")[2] if k != "queue" else v
+                      for k, v in fields if k not in ("mesh", "slot", "active")}
+            head = dict(f for f in fields if f[0] in ("mesh", "slot", "active"))
+            found.append((int(head["slot"]), head.get("active", "1"), values, [k for k, _ in fields]))
+        return found
+
+    def test_material_overrides(self):
+        m, data, plan = self.material_slots()
+        m["required_capabilities"] += ["material-render-state-v1", "material-parameter-bindings-v1"]
+        first, second = m["meshes"][0]["draws"]
+        first["material_overrides"] = {
+            "floats": {"_Smoothness": 0.25, "_Glow": 2}, "colors": {"_BaseColor": [1, 0.5, 0, 1]},
+            "vectors": {"_Tiling": [1, 2, 3, 4]}, "enable_keywords": ["_CLEARCOAT"], "disable_keywords": ["_RIM"],
+            "shader_passes": {"DepthOnly": False, "Odd pass": True}, "render_queue": -1}
+        first["material_parameter_bindings"] = {
+            "floats": {"_Smoothness": {"parameter": "size", "range": [0.5, 0.25]}},
+            "colors": {"_BaseColor": {"parameter": "size", "range": [[0, 0, 0, 1], [1, 1, 1, 1]]}}}
+        second["when"] = {"eq": ["trim", "t1"]}
+        second["material_overrides"] = {"floats": {"_Smoothness": 1}}
+        m["option_groups"].append({"id": "trim", "default": "t1", "choices": [{"id": "t0"}, {"id": "t1"}]})
+        m["drivers"].append({"id": "pulse", "waveform": "sine", "base_frequency": 2, "bindings": [
+            {"type": "material_float", "component": 0, "property": "_Smoothness", "range": [0.5, 1]},
+            {"type": "material_color", "component": 0, "material_slot": 1, "property": "_BaseColor",
+             "colors": [[0, 0, 0, 1], [2, 0, 0, 1]]},
+            {"type": "material_keyword", "component": 0, "material_slot": 1, "keyword": "_CLEARCOAT", "threshold": 0.25},
+            {"type": "material_float", "component": 0, "material_slot": 7, "property": "_Smoothness"}]})
+        self.bem.write_bytes(bem_file(m, data))
+        plan["source_sha256"] = author.run(self.bem)["source_sha256"]
+        plan["bindings"]["0"].update(
+            textures={"paint": "glow", "trim_d": "diffuse"}, parameters={"_Glow": "intensity"},
+            slots=[{"hash": "abcd1234", "count": 6, "first": 0}, {"hash": "abcd5678", "count": 3, "first": 6}])
+        report = self.convert(self.bem, plan)
+        self.assertIn("engine-materials", report["capabilities"])
+        sections = self.engine_sections(report)
+        names = report["variables"]
+        look, trim = names["look"], names["trim"]
+        # The manual slider reaches the material, the driven one the shape.
+        values = {look: 0, trim: 1, "$slider1": 250, "$tick1": 900, "$active1": 1, "$active2": 1,
+                  "$wave1": 0.9, "$wave2": 0.5}
+
+        def current(slot):
+            """What the first active section gives each property."""
+            result = {}
+            for at, active, entries, _ in sections:
+                if at == slot and evaluate(active, values):
+                    for name, text in entries.items():
+                        result.setdefault(name, [evaluate(x, values) for x in text.split(",")])
+            return result
+
+        self.assertEqual(current(0), {
+            "_Smoothness": [0.75], "_BaseColor": [0.25, 0.25, 0.25, 1], "_Tiling": [1, 2, 3, 4],
+            "_CLEARCOAT": [1], "_RIM": [0], "DepthOnly": [0], "queue": [-1]})
+        self.assertEqual(current(1), {"_Smoothness": [1], "_BaseColor": [1, 0, 0, 1], "_CLEARCOAT": [True]})
+        values["$active2"] = 0
+        self.assertEqual(current(0)["_Smoothness"], [0.4375])
+        self.assertEqual(current(1), {"_Smoothness": [1]})
+        values[trim] = 0
+        self.assertEqual(current(1), {})
+        # The kept mesh has its own drivers, and none of the values of the pieces.
+        values.update({look: 1, trim: 1, "$active2": 1})
+        self.assertEqual(current(0), {"_Smoothness": [0.75]})
+        text = (self.dst / "author.efvk").read_text(encoding="utf-8")
+        self.assertIn("material.intensity=2", text)
+        issues = "\n".join(report["issues"])
+        self.assertIn("'Odd pass' has no native setting", issues)
+        self.assertIn("material 7 of coat reach nothing", issues)
+        self.assertNotIn("stay as the game sets them", issues)
+
+    def test_pieces_of_one_material_cannot_differ(self):
+        m, data = bem()
+        m["option_groups"].append({"id": "trim", "default": "t0", "choices": [{"id": f"t{i}"} for i in range(3)]})
+        draw = m["meshes"][0]["draws"][0]
+        m["meshes"][0]["draws"] = [
+            {**draw, "when": {"eq": ["trim", "t0"]}, "material_overrides": {"floats": {"_Gloss": 1}}},
+            {**draw, "when": {"not": {"eq": ["trim", "t0"]}}, "material_overrides": {"floats": {"_Gloss": 0}}},
+            {**draw, "when": {"eq": ["trim", "t2"]}}]
+        self.bem.write_bytes(bem_file(m, data))
+        report = self.convert(self.bem, self.mapping(self.bem))
+        names = report["variables"]
+        found = {}
+        for trim in range(3):
+            values = {names["look"]: 0, names["trim"]: trim}
+            found[trim] = [entries for _, active, entries, _ in self.engine_sections(report) if evaluate(active, values)]
+        # The third choice shows a piece without the value beside one with it.
+        self.assertEqual(found, {0: [{"_Gloss": "1"}], 1: [{"_Gloss": "0"}], 2: []})
+        self.assertEqual(sum("_Gloss stay as the game sets them" in issue for issue in report["issues"]), 1)
+
+    def test_moved_nodes(self):
+        m, data = bem()
+        m["required_capabilities"] += ["prop-offsets-v1", "root-offset-v1"]
+        m["root_offset"] = {"path": "Bip001", "translation": [0, 0.04, 0]}
+        m["target"]["prop_offsets"] = {"post": [
+            {"anchor_path": "Root/PropBone_Root/PropBone_01", "translation": [0, 0.035, 0]},
+            {"anchor_path": "Root/Hand", "prop_name": "wpn_example", "rotation": [0, 0.6, 0, 0.8]}]}
+        self.bem.write_bytes(bem_file(m, data))
+        report = self.convert(self.bem, self.mapping(self.bem))
+        self.assertIn("engine-nodes", report["capabilities"])
+        self.assertEqual([(n["model"], n.get("node", n.get("anchor_path"))) for n in report["nodes"]],
+                         [("post", "Root/PropBone_Root/PropBone_01"), ("post", "Root/Hand"), ("post", "Bip001"), ("ui", "Bip001")])
+        sections = [self.sections()[n["section"]].strip().splitlines()[1:] for n in report["nodes"]]
+        self.assertEqual(sections[0], ["model=post", "anchor=Root/PropBone_Root/PropBone_01", "offset=0,0.035,0"])
+        self.assertEqual(sections[1], ["model=post", "anchor=Root/Hand", "child=wpn_example", "offset=0,0,0", "rotate=0,0.6,0,0.8"])
+        self.assertEqual(sections[3], ["model=ui", "node=Root/Bip001", "offset=0,0.04,0"])
+        for key, bad in (("anchor_path", "Root//Hand"), ("anchor_path", "Root/A\n[Present]"), ("prop_name", "a;b")):
+            m["target"]["prop_offsets"]["post"][1] = {"anchor_path": "Root", "translation": [0, 0, 0], key: bad}
+            self.bem.write_bytes(bem_file(m, data))
+            with self.assertRaisesRegex(ValueError, "invalid object name"):
+                self.convert(self.bem, self.mapping(self.bem), self.path / "Refused")
+        m["target"]["prop_offsets"] = {"elsewhere": []}
+        self.bem.write_bytes(bem_file(m, data))
+        with self.assertRaisesRegex(ValueError, "unknown resources"):
+            self.convert(self.bem, self.mapping(self.bem), self.path / "Refused")
+
 
 if __name__ == "__main__":
     unittest.main()

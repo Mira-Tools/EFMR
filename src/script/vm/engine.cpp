@@ -60,7 +60,7 @@ void Machine::update_engine() {
                 }
                 // Switches and queues only differ by what they come to.
                 if (properties[p].switches()) out[0]=out[0]>.5f?1.f:0.f;
-                else if (properties[p].kind==EngineMaterial::Property::Queue) out[0]=std::clamp(std::round(out[0]),0.f,5000.f);
+                else if (properties[p].kind==EngineMaterial::Property::Queue) out[0]=std::clamp(std::round(out[0]),-1.f,5000.f);
             }
             return true;
         });

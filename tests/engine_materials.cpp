@@ -131,9 +131,11 @@ $outfit=2+(time>5)
     vm.present(Frame{6});
     CHECK(e.materialRevision==3 && !e.materialValues[0].active && !v[3][0]);
     // A value that is no number switches the whole section off.
-    load("[Constants]\nglobal $zero=0\n[NativeEngineMaterialA]\nmesh=S_a\nfloat=_X,1/$zero\n[NativeEngineMaterialB]\nmesh=S_a\nqueue=99999\n");
+    load("[Constants]\nglobal $zero=0\n[NativeEngineMaterialA]\nmesh=S_a\nfloat=_X,1/$zero\n[NativeEngineMaterialB]\nmesh=S_a\nqueue=99999\n"
+         "[NativeEngineMaterialC]\nmesh=S_b\nqueue=-7\n");
     vm.present(Frame{1});
     CHECK(!vm.engine().materialValues[0].active && vm.engine().materialValues[1].values[0][0]==5000);
+    CHECK(vm.engine().materialValues[2].values[0][0]==-1); // the shader's own queue
     std::error_code ec;
     fs::remove_all(mods.parent_path(),ec);
     return 0;

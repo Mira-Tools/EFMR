@@ -66,7 +66,7 @@ active = $outfit == 2
 | `color`、`vector` | 属性名和四个值，最多 16 行和 8 行 |
 | `keyword` | 关键字和开关，大于 0.5 打开，最多 32 行。关键字只含大写字母、数字和下划线 |
 | `pass` | 着色器 Pass 名和开关，大于 0.5 打开，最多 16 行 |
-| `queue` | 渲染队列，取整后限制在 0 到 5000 |
+| `queue` | 渲染队列，取整后限制在 0 到 5000。-1 用着色器自己的队列 |
 | `active` | 为零时还原全部值 |
 
 - 值是标量表达式，与节点偏移同时求值，所以菜单滑条、[动画驱动器和曲线](animation.md#duration-and-frequency-drivers)的输出可以直接写进来，例如 `float = _EmissionWeight, $glow` 或 `keyword = _CLEARCOAT, $glow > 1`。只在数值变化时写材质。任何一个值算出来不是数，整段当帧停用。

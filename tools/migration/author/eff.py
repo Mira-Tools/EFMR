@@ -82,6 +82,9 @@ class EffPackage:
         if any(target["lod"] for target in self.targets.values()):
             script.issue("only explicitly mapped draws are replaced; lower LOD aliases require separate bindings")
 
+    def finish(self, script):
+        pass
+
     def emit(self, script, name, binding):
         check(binding.get("path") == self.targets[name]["path"], f"source path mismatch for {name}")
         check(len(binding["strides"]) == 3, "EFF bindings require [position, UV, skinning] strides")
