@@ -73,7 +73,7 @@ class Rigs:
         self.routes = {}
         slots = set()
         for name, route in script.mapping["bindings"].items():
-            for part, _ in draw_ranges(route):
+            for part in [*(part for part, _ in draw_ranges(route)), *route.get("also", ())]:
                 key = draw_key(part)
                 check(key not in self.routes, f"duplicate draw binding {name}")
                 self.routes[key] = route

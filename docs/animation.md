@@ -76,6 +76,7 @@ baseline = $manual
 phase = $phase
 active = $enabled
 finished = $done
+playing = $moving
 
 [NativeCurveLight]
 source = $phase
@@ -86,7 +87,7 @@ samples = 0, 0.3, 1, 0.3, 0
 - Specify a positive duration in seconds or `base_frequency` in Hz from 0 through 10. Zero Hz holds the starting phase. The optional starting `speed_multiplier` is in 0–10. Live speed control retains its usual 0.1–4 range. `default_playing` defaults to true.
 - `playback=loop` wraps at phase 1. `once` holds the last sample and sets the optional finished output to 1. `release` stops and hands the value back at the end. An explicit `stop` on the [control channel](control.md#animation-tracks) resets the phase and hands the value back in all modes. Play restarts a stopped or finished track. Pause keeps the current sample. A group switch deselects its old track and retains its clock for a later resume.
 - `phase` is the normalized position. `value` scales the selected waveform to `range` (default 0 to 1). `sawtooth` is a linear ramp, `step` jumps at the midpoint, `pingpong` rises and falls linearly, `sine` is a smooth pulse, and `jitter` holds a repeatable value in each of 64 phase intervals. The last sample of a one-shot ramp or step is the upper endpoint. The pulse and ping-pong end at the lower endpoint.
-- `baseline` points at a separate local variable. Stopped or deselected drivers deliver that value, or the lower endpoint if omitted. The manual variable retains its saved preference. Their script `active` output is 0. A finished one-shot still delivers its last sample. The manager's `active` flag continues to indicate group selection.
+- `baseline` points at a separate local variable. Stopped or deselected drivers deliver that value, or the lower endpoint if omitted. The manual variable retains its saved preference. Their script `active` output is 0. A finished one-shot still delivers its last sample. The manager's `active` flag continues to indicate group selection. `playing` is 1 only while the clock runs, so not while the track is paused, stopped or finished, for example to keep a [sound](native-sound.md) with it.
 - The existing `time` and `frame` outputs remain available. Time is seconds within this cycle. The frame counter advances with playback and resets on stop or restart. On reload, matching drivers with unchanged playback mode inherit their normalized position and controls. Existing tracks without duration or frequency continue using their original clocks.
 
 ## Parameter curves

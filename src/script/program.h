@@ -354,7 +354,7 @@ struct Program {
             visit(clock.seconds);visit(clock.frame);visit(clock.active);
         }
         for (const auto &driver:animationDrivers) {
-            visit(driver.phase);visit(driver.value);visit(driver.finished);
+            visit(driver.phase);visit(driver.value);visit(driver.finished);visit(driver.playing);
         }
         for (const auto &curve:animationCurves) {
             visit(curve.target);

@@ -160,16 +160,20 @@ class Script:
             if control["id"] == source_id:
                 control["rules"] = when, legal
 
+    def store(self, data, kind):
+        """Write a file once under a name of its content."""
+        file = "data/" + sha(data) + "." + kind
+        if not (self.root / file).exists():
+            (self.root / file).write_bytes(data)
+        return file
+
     def resource(self, data, stride=0, kind="buf", view=None):
         digest = sha(data)
         signature = (digest, stride, kind, view)
         if signature in self.resources:
             return self.resources[signature]
         name = self.name("ResourceData")
-        file = "data/" + digest + "." + kind
-        if not (self.root / file).exists():
-            (self.root / file).write_bytes(data)
-        body = [f"filename={file}"]
+        body = ["filename=" + self.store(data, kind)]
         if stride:
             body.append(f"stride={stride}")
         if view:

@@ -6,7 +6,7 @@ struct AnimationDriver {
     enum Playback { Loop, Once, Release } playback=Loop;
     enum Wave { Sawtooth, Pingpong, Sine, Jitter, Step } wave=Sawtooth;
     double duration{};
-    Id phase{},value{},finished{},baseline{};
+    Id phase{},value{},finished{},playing{},baseline{};
     float low{},high=1;
 };
 

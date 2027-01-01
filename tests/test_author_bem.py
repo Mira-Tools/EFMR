@@ -362,16 +362,18 @@ class BemContainers(AuthorFixture):
         m["required_capabilities"] += ["future-sparkles-v3"]
         m["game_baseline"] = {"windows-x64": "1.6.3", "android-arm64": "1.6.4", "hotfix": 0}
         m["drivers"] += [{"id": "hum", "waveform": "sine", "base_frequency": 1,
-                          "sound": {"payload": 4, "format": "ogg", "gain": 0.5}},
+                          "sound": {"payload": len(data), "format": "ogg", "gain": 0.5}},
                          {"id": "empty", "waveform": "sine", "base_frequency": 1, "bindings": []},
                          {**m["drivers"][0], "id": "odd", "waveform": "spiral"}]
+        data.append(b"no sound at all, whatever it says")
+        m["drivers"][-3]["sound"]["format"] = "xyz"
         self.bem.write_bytes(bem_file(m, data))
         plan = self.mapping(self.bem)
         self.assertEqual(plan["inventory"]["game_baseline"]["windows-x64"], "1.6.3")
         plan["catalog"] = {"game": {"windows-x64": "1.7.2", "hotfix": "1"}}
         report = self.convert(self.bem, plan)
         self.assertEqual(report["unsupported_capabilities"], ["future-sparkles-v3"])
-        self.assertEqual(report["sounds"], [{"driver": "hum", "payload": 4, "format": "ogg", "gain": 0.5}])
+        self.assertEqual(report["sounds"], [{"driver": "hum", "payload": len(data) - 1, "format": "xyz", "gain": 0.5}])
         self.assertEqual(report["game_baseline"], m["game_baseline"])
         text = "\n".join(report["issues"])
         for part in ("future-sparkles-v3", "sound of driver hum", "driver empty drives nothing", "driver odd has an unknown",
@@ -383,6 +385,85 @@ class BemContainers(AuthorFixture):
             self.bem.write_bytes(bem_file(m, data))
             with self.assertRaisesRegex(ValueError, message):
                 self.convert(self.bem, self.mapping(self.bem), self.path / "Refused")
+
+    def test_driver_sounds(self):
+        m, data = bem()
+        wave = lambda seconds: struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + 8000 * seconds, b"WAVE", b"fmt ", 16, 1, 1, 8000,
+                                           8000, 1, 8, b"data", 8000 * seconds) + bytes(8000 * seconds)
+        first = len(data)
+        data += [b"OggS" + bytes(60), wave(3), wave(11)]
+        driver = {"waveform": "sine", "base_frequency": 1}
+        m["drivers"] = [{**m["drivers"][0], "id": "sway", "sound": {"payload": first, "gain": 0.5, "offset_seconds": 0.25}},
+                        {**driver, "id": "hum", "playback": "once", "sound": {"payload": first + 1, "loop": False}},
+                        {**driver, "id": "song", "sound": {"payload": first + 2, "format": "wav"}}]
+        self.bem.write_bytes(bem_file(m, data))
+        report = self.convert(self.bem, self.mapping(self.bem))
+        self.assertIn("native-sound", report["capabilities"])
+        self.assertTrue(any("driver song lasts 11 seconds" in x for x in report["issues"]), report["issues"])
+        sway, hum, song = report["sounds"]
+        self.assertNotIn("section", song)
+        sections = self.sections()
+        self.assertEqual(sections[sway["section"]].strip().splitlines()[1:], [f"file={sway['file']}", "volume=0.5", "loop=on"])
+        self.assertEqual(sections[hum["section"]].strip().splitlines()[1:], [f"file={hum['file']}", "volume=1", "loop=off"])
+        self.assertTrue(sway["file"].endswith(".ogg") and hum["file"].endswith(".wav"))
+        self.assertEqual((self.dst / hum["file"]).read_bytes(), data[first + 1])
+        self.assertIn("waveform=", sections["NativeAnimationDriver1"])
+        self.assertNotIn("waveform=", sections["NativeAnimationDriver2"])
+        self.assertIn("playing=$playing2", sections["NativeAnimationDriver2"])
+
+        # What [Present] does with a driver that starts, pauses and leaves with its model.
+        lines = sections["Present"].splitlines()[1:]
+        lines = lines[lines.index("if $drawn"):]
+        lines = lines[:len(lines) - 1 - lines[::-1].index("endif") + 1]
+        values = dict.fromkeys(re.findall(r"\$\w+", "\n".join(lines)), 0)
+
+        def frame(playing, drawn=1, step=.1):
+            heard, stack = [], []
+            values.update({"$playing1": playing, "$drawn": drawn})
+            for line in lines:
+                # Each level: whether it runs, and whether a branch of it ran already.
+                live = all(level[0] for level in stack)
+                if line.startswith("if "):
+                    ran = live and bool(evaluate(line[3:], values))
+                    stack.append([ran, ran or not live])
+                elif line.startswith("elif ") or line == "else":
+                    level = stack[-1]
+                    test = not level[1] and all(x[0] for x in stack[:-1]) and (line == "else" or bool(evaluate(line[5:], values)))
+                    stack[-1] = [test, level[1] or test]
+                elif line == "endif":
+                    stack.pop()
+                elif live:
+                    target, _, value = line.partition("=")
+                    if target.startswith("sound."):
+                        heard.append(target[6:])
+                    else:
+                        value = value.replace("frame_time", str(step)).replace("min(", "__min(")
+                        values[target] = eval(re.sub(r"\$\w+", lambda x: repr(values[x[0]]), value), {"__min": min})
+            return heard
+
+        self.assertEqual([frame(1) for _ in range(6)], [[], [], [], ["play"], [], []])
+        self.assertEqual([frame(0), frame(0), frame(1)], [["stop"], [], []])
+        self.assertEqual([frame(1) for _ in range(4)], [[], [], ["play"], []])
+        out = [frame(1, 0) for _ in range(30)]
+        self.assertEqual([x for x in out if x], [["stop"]])
+        self.assertEqual(out.index(["stop"]), 20 if out[20] else 19)
+
+    def test_scene_and_menu_models(self):
+        """One component, two index buffers: the scene and the menu draw the same replacement."""
+        m, data = bem()
+        self.bem.write_bytes(bem_file(m, data))
+        plan = self.mapping(self.bem)
+        plan["bindings"]["0"]["also"] = [{"hash": "00ab12cd", "count": 6, "first": 9}]
+        report = self.convert(self.bem, plan)
+        names = report["bindings"]["0"]["sections"]
+        self.assertEqual(len(names), 2)
+        first, second = (self.sections()[n].split("$drawn=1", 1) for n in names)
+        self.assertEqual(first[1].strip(), second[1].strip())
+        self.assertIn("hash=00ab12cd\nmatch_index_count=6\nmatch_first_index=9", second[0])
+        for other in ({"hash": "abcd1234", "count": 3, "first": 0}, {"hash": "x", "count": 3, "first": 0}):
+            plan["bindings"]["0"]["also"] = [other]
+            with self.assertRaises(ValueError):
+                self.convert(self.bem, plan, self.path / "Refused")
 
     def engine_sections(self, report):
         """Settings of every material section: mesh and slot, active expression and values by property."""

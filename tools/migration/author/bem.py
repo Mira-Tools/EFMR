@@ -1,6 +1,7 @@
 """Project BEM resource and option identities onto verified Vulkan draws."""
 
 import re
+import struct
 from itertools import combinations, product
 from math import prod
 
@@ -19,8 +20,32 @@ KNOWN = BASE | {"fixed-appearances", "composable-options", "keep-material-textur
                 "static-meshes", "dynamic-drivers-v1", "material-overrides-v1", "material-render-state-v1",
                 "material-parameter-bindings-v1", "root-offset-v1", "prop-offsets-v1", "skeleton-v1",
                 "skeleton-animation-retarget-v1"}
+SOUNDS = {"wav", "mp3", "m4a", "aac", "flac", "ogg", "wma", "mp4"}
 # A mesh built for one of these looks broken without it, so the package cannot be converted in part.
 SHAPING = re.compile("skelet|bone|skin|weight|mesh|geometr|vert|ind(ex|ic)|palette|morph|shape|deform|pose|bind")
+
+
+def sound_kind(data, declared):
+    """The kind of a sound file by its content, which decides, or as declared."""
+    for start, kind in ((b"RIFF", "wav"), (b"OggS", "ogg"), (b"fLaC", "flac"), (b"ID3", "mp3")):
+        if data.startswith(start):
+            return kind
+    if data[4:8] == b"ftyp":
+        return "m4a"
+    return declared if declared in SOUNDS else None
+
+
+def wav_seconds(data):
+    """Length of a wave file, or None."""
+    at, rate = 12, 0
+    while data.startswith(b"RIFF") and at + 8 <= len(data):
+        name, size = struct.unpack_from("<4sI", data, at)
+        if name == b"fmt " and at + 20 <= len(data):
+            rate = struct.unpack_from("<I", data, at + 16)[0]
+        elif name == b"data":
+            return min(size, len(data) - at - 8) / rate if rate else None
+        at += 8 + size + (size & 1)
+    return None
 
 
 class BemPackage(Source):
@@ -41,6 +66,7 @@ class BemPackage(Source):
         self.material_drivers = {}
         self.sliders = {}
         self.players = {}  # section of each driver, for a page
+        self.noises = []  # commands that keep the sounds of drivers with them
         self.reached = set()
         self.rules = {}
         self.slots = {identity(s["id"]): s["candidates"] for s in m.get("texture_slots", [])}
@@ -227,21 +253,25 @@ class BemPackage(Source):
         if script.present:
             script.section("CommandListInputs", script.present)
             script.present = ["run=CommandListInputs", "post run=CommandListInputs"]
+        if self.noises:
+            # Nobody hears a model that left. A moment out of sight does not count.
+            script.constants.append("global $unseen=0")
+            script.present += ["if $drawn", "$unseen=0", "else", "$unseen=min($unseen+frame_time,60)", "endif", *self.noises]
 
     def drivers(self, script):
         for controller in self.manifest.get("drivers", []):
             name = identity(controller["id"])
-            if sound := controller.get("sound"):
-                script.report.setdefault("sounds", []).append({"driver": name, **sound})
-                script.issue(f"the sound of driver {name} is not converted")
-            if not controller.get("bindings"):
-                if not sound:
-                    script.issue(f"driver {name} drives nothing")
+            sound, bindings = controller.get("sound"), controller.get("bindings", [])
+            if not bindings and not sound:
+                script.issue(f"driver {name} drives nothing")
                 continue
             mode = controller.get("playback", "loop")
             wave = controller.get("waveform", "pingpong")
             if mode not in ("loop", "once") or wave not in ("pingpong", "sine", "sawtooth", "step", "jitter"):
                 script.issue(f"driver {name} has an unknown waveform or playback and is left out")
+                continue
+            playing = self.sound(script, name, sound) if sound else None
+            if not bindings and not playing:
                 continue
             enabled, weight = script.name("$active"), script.name("$wave")
             script.features.update(("animation", "animation-drivers"))
@@ -249,11 +279,12 @@ class BemPackage(Source):
             # The control channel lists sections in lower case.
             self.players[name] = controller.get("name") or name, section.lower()
             script.section(section, [
-                f"name={name}", f"waveform={wave}", f"playback={mode}", f"active={enabled}", f"value={weight}",
+                f"name={name}", f"playback={mode}", f"active={enabled}",
+                *([f"waveform={wave}", f"value={weight}"] if bindings else []), *([f"playing={playing}"] if playing else []),
                 f"base_frequency={fmt(number(controller['base_frequency'],0,10))}",
                 f"speed_multiplier={fmt(number(controller.get('speed_multiplier',1),0,10))}",
                 f"default_playing={int(switch(controller.get('default_playing', False)))}"])
-            for item in controller["bindings"]:
+            for item in bindings:
                 kind = item.get("type", "morph_parameter")
                 if kind.startswith("material_"):
                     self.material_driver(script, name, item, enabled, weight)
@@ -266,6 +297,35 @@ class BemPackage(Source):
                 lo, hi = [number(x, 0, 1) for x in item.get("range", [0, 1])]
                 check(lo <= hi, "invalid BEM driver range")
                 self.dynamic[channel] = (enabled, weight, fmt(lo), fmt(hi))
+
+    def sound(self, script, name, sound):
+        """A sound that starts and ends with its driver. Returns the output of the driver that it follows."""
+        made = script.report.setdefault("sounds", [])
+        entry = {"driver": name, **sound}
+        made.append(entry)
+        if sum("section" in x for x in made) == 8:
+            script.issue(f"the sound of driver {name} is one more than a package can have and is left out")
+            return None
+        data = self.payload(sound["payload"])
+        check(16 <= len(data) <= 32 << 20, "invalid BEM sound size")
+        gain, delay = number(sound.get("gain", 1), 0, 2), number(sound.get("offset_seconds", 0), 0, 60)
+        kind, length = sound_kind(data, sound.get("format")), wav_seconds(data)
+        if kind is None or (length or 0) > 10:
+            script.issue(f"the sound of driver {name} " + ("is of no kind that Windows decodes" if kind is None else
+                         f"lasts {length:.0f} seconds, of which a native sound can play 10") + " and is left out")
+            return None
+        entry["section"] = section = script.name("NativeSoundDriver")
+        entry["file"] = script.store(data, kind)
+        loop = switch(sound.get("loop", True))
+        script.section(section, ["file=" + entry["file"], f"volume={fmt(gain)}", "loop=" + ("on" if loop else "off")])
+        script.features.add("native-sound")
+        playing, on, waited = script.name("$playing"), script.name("$sounding"), script.name("$waited")
+        script.constants += [f"global {on}=0", f"global {waited}=0"]
+        self.noises += [f"if {playing} && $unseen<2", f"if {on}==0",
+                        f"if {waited}>={fmt(delay)}", f"sound.play={section}", f"{on}=1", "endif",
+                        f"{waited}={waited}+frame_time", "endif",
+                        f"elif {on} || {waited}", f"sound.stop={section}", f"{on}=0", f"{waited}=0", "endif"]
+        return playing
 
     def material_driver(self, script, name, item, enabled, weight):
         """A driver names the finished renderer of a component and a place in its list of materials."""

@@ -88,6 +88,11 @@ def build(package, mapping, root):
         check(isinstance(binding["strides"], list) and all(uint(n, 256) >= 0 for n in binding["strides"]),
               "invalid target strides")
         draws, parts = package.emit(script, name, binding)
+        if also := binding.get("also"):
+            # The same component under another index buffer, such as the model of the character menu.
+            check(len(draws) == 1 and "rolling" not in binding and not getattr(package, "skeletons", None),
+                  "draws with further index buffers can have neither material slots nor poses of other parts")
+            draws += [({**binding, **{k: other[k] for k in ("hash", "count", "first")}}, draws[0][1]) for other in also]
         sections = [script.selector(route, rigs.commands(route, body)) for route, body in draws]
         script.targets[name] = {"section": sections[0], "sections": sections, "mapping": binding, "parts": parts}
     package.finish(script)

@@ -52,6 +52,7 @@ active=$active
 time=$t
 phase=$phase
 finished=$done
+playing=$runs
 range=10,30
 value=$out
 baseline=$amount
@@ -64,7 +65,7 @@ $copy=$out+$glow
 )";
     load(once);
     CHECK(!vm.stats().fallbackPacks && !vm.stats().unprovided && vm.animations().size()==1);
-    CHECK(value("out")==20 && !value("active") && vm.animations()[0].stopped);
+    CHECK(value("out")==20 && !value("active") && !value("runs") && vm.animations()[0].stopped);
     using namespace ef::control;
     Status status{true};
     status.generation=7;
@@ -76,15 +77,17 @@ $copy=$out+$glow
     };
     CHECK(send("stop 7")==Error::Malformed && send("stop 8 0")==Error::Stale);
     CHECK(send("stop 7 1")==Error::NotFound && send("pause 7 0")==Error::Inactive);
-    CHECK(send("play 7 0")==Error::None && value("active")==1 && value("out")==10);
+    CHECK(send("play 7 0")==Error::None && value("active")==1 && value("runs")==1 && value("out")==10);
     tick(9);tick(9.5f);
     CHECK(value("phase")==.25f && value("out")==15 && value("copy")==15.5f);
     CHECK(send("pause 7 0")==Error::None);tick(20);
+    // A paused driver holds its pose but its clock does not run.
+    CHECK(!value("runs") && value("active")==1);
     CHECK(value("phase")==.25f && send("speed 7 0 2")==Error::None && send("play 7 0")==Error::None);
     tick(20.25f);
-    CHECK(value("phase")==.5f && value("glow")==1);
+    CHECK(value("phase")==.5f && value("glow")==1 && value("runs")==1);
     tick(22);
-    CHECK(value("phase")==1 && value("done")==1 && value("glow")==.5f && value("out")==30);
+    CHECK(value("phase")==1 && value("done")==1 && !value("runs") && value("glow")==.5f && value("out")==30);
     CHECK(vm.animations()[0].paused && vm.animations()[0].finished);
     Snapshot snapshot;
     vm.describe(snapshot);

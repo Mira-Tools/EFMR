@@ -97,6 +97,7 @@ void Compiler::load_animation(const File &file,const Section &section) {
             else if (key=="phase") driver.phase=variable(value);
             else if (key=="value") driver.value=variable(value);
             else if (key=="finished") driver.finished=variable(value);
+            else if (key=="playing") driver.playing=variable(value);
             else throw Fault{"unknown animation setting"};
         }
     }
@@ -105,7 +106,7 @@ void Compiler::load_animation(const File &file,const Section &section) {
             throw Fault{"expected one animation duration or frequency"};
         if (!driver.value && (driver.baseline || keys.contains("range") || keys.contains("waveform")))
             throw Fault{"animation waveform requires value"};
-        if (!driver.phase && !driver.value && !driver.finished && !clock.seconds && !clock.frame)
+        if (!driver.phase && !driver.value && !driver.finished && !driver.playing && !clock.seconds && !clock.frame)
             throw Fault{"expected animation output"};
         program.stats.features.animationDrivers=true;
         program.animationDrivers.push_back(driver);
@@ -185,6 +186,7 @@ void publish_animation(Program &p,size_t index) {
     const double phase=enabled && d.duration?std::clamp(a.seconds/d.duration,0.,1.):0.;
     output(p,d.phase,float(phase));
     output(p,d.finished,enabled && a.finished?1.f:0.f);
+    output(p,d.playing,enabled && !a.paused?1.f:0.f);
     if (!d.value) return;
     const float manual=d.baseline?p.symbols[d.baseline].val:d.low;
     output(p,d.value,enabled?float(std::lerp(double(d.low),double(d.high),waveform(d.wave,phase))):manual);

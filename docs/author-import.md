@@ -116,6 +116,12 @@ python -B -m tools.migration .\Model.bem --author inspect --catalog .\catalog\ac
 
 Weapons and props stay on the game's hands. A package's own `prop_offsets` still apply. The scene and menu models share their draws, so the scene model's skeleton serves both, and an issue says when the two differ. Pieces on a skeleton of their own cannot be translucent. Draws with several instances or with matrices in a constant buffer keep the original.
 
+## Sounds of BEM drivers
+
+A driver's `sound` becomes a [`NativeSound`](native-sound.md) that starts with the driver, after `offset_seconds`, and ends when it pauses, stops or finishes. `gain` is its volume, and `loop` repeats it. A driver that has nothing but a sound is converted too. The sound also ends when the model has been out of sight for two seconds, so nobody keeps hearing a character that left.
+
+`sounds` in the report names the section and the file. At most eight sounds are converted, and only kinds that Windows decodes: WAV, MP3, M4A, AAC, FLAC, OGG and WMA. A native sound lasts ten seconds at most. The importer measures this for WAV files. Others that are longer stay silent and are named in the log as `Sound left out`. Start and end follow the picture to within a frame, but a long loop runs on its own clock and can drift from the movement.
+
 ## Web pages of BEM packages
 
 A BEM package can hold a page of its own, `ui/index.html` with everything it loads, and a cover. The importer copies both into the converted folder and never opens them. EFMR does not show pages. A manager that does has to serve only the files of `ui`, without access to the network, and to answer the page's requests through the [control channel](control.md#values-and-set). `import-report.json` describes the options for this under `ui`.
@@ -133,6 +139,17 @@ A BEM package can hold a page of its own, `ui/index.html` with everything it loa
 `variable` is spelled as in the reply to `values`, which gives the index for `set`. Changes that belong together go into one `set`, so that the page's choices take effect at once or not at all. This needs a native menu: convert with `menu_key`. An issue says so when it is missing.
 
 A page with a path that leaves its folder, a name that Windows treats specially, two names that only differ in case, or a link makes the conversion fail. A page may have up to 8192 files and 512 MiB. Without an `index.html` the page is left out.
+
+## Further index buffers of a component
+
+The scene model and the model of the character menu normally share their meshes. Where they do not, the binding of one of them leaves the other as it was. List the other draw under `also`, and both show the same replacement. The vertex layout and the order of the bones have to agree.
+
+```json
+"hash": "1234abcd", "count": 300, "first": 0,
+"also": [{"hash": "5678abcd", "count": 300, "first": 0}]
+```
+
+This works for a component with a single index range and without a skeleton of its own or poses from other parts.
 
 ## Cross-component EFF poses
 
@@ -158,11 +175,21 @@ Output includes `ef-vulkan.mod`, `author.efvk`, deduplicated resources under `da
 | Source | Supported operations | Limitations |
 |---|---|---|
 | EFF Format 3 | INI assembly, EFFMESH v6 editable geometry, DDS, skinned and static parts, visible conditions, shape weights, parameter defaults, derived values, material values of bindings, tracks and lasting rules, simple press/cycle/hold keys, numeric actions, parameter-change rules, sampled channels, dances with camera, expressions and music | Requires an editable snapshot. Event processing uses changes at frame boundaries in source order. Value tracks use native playback and bone tracks become [performances](#dances-of-eff-packages). Physics, game animation graphs, shader changes, transitions, normal deltas and lower LOD substitutions need separate adaptation. |
-| BEM v1 | Fixed appearances, option groups and constraints, component keep/hide/replace, conditional draws, texture slots, static resource targets, body parameters, sparse shape frames, looping and one-shot waveforms, morph and material drivers, material values, keywords, passes and queues, prop and root offsets, changed and added bones | Atypical material donors retain the current shader. Unsupported target declarations fail conversion. Executable code is outside the importer, and sounds are only listed. A web page and a cover are [copied](#web-pages-of-bem-packages) for the manager. |
+| BEM v1 | Fixed appearances, option groups and constraints, component keep/hide/replace, conditional draws, texture slots, static resource targets, body parameters, sparse shape frames, looping and one-shot waveforms, morph and material drivers, sounds of drivers, material values, keywords, passes and queues, prop and root offsets, changed and added bones | Atypical material donors retain the current shader. Unsupported target declarations fail conversion. Executable code is outside the importer. Sounds of drivers longer than ten seconds are left out. A web page and a cover are [copied](#web-pages-of-bem-packages) for the manager. |
 
 EFF material values arrive as [`NativeEngineMaterial`](live-objects.md#引擎材质) sections for slot 0 of the target's mesh, unless `parameters` in the binding names a role for them. This covers `[Binding…]`, `[MaterialTrack…]` and rules without `on` and `scope` on a `Material…` or a `Part….material_slots[0]`, including `animation.sampled(…)`. Colours and vectors need all four channels, because the game's material takes them together. A single channel can still be mapped, for example `"_BaseColor.a": "opacity"`. Parts that show together share one material of the game, so their own values only apply while the others are hidden.
 
-A BEM package that asks for a capability the importer does not know is converted without it and the report names it under `unsupported_capabilities`. The conversion fails when the name concerns meshes, bones or skinning, and for ASTC pictures, which desktop graphics cards cannot read. `sounds` lists the sounds of drivers and `game_baseline` the game version the package was made for. An issue points out a catalog of another game version.
+A BEM package that asks for a capability the importer does not know is converted without it and the report names it under `unsupported_capabilities`. The conversion fails when the name concerns meshes, bones or skinning, and for ASTC pictures, which desktop graphics cards cannot read. `game_baseline` is the game version the package was made for. An issue points out a catalog of another game version.
+
+What a BEM package can hold beyond that has no counterpart in EFMR:
+
+| Source | Result and reason |
+|---|---|
+| Pieces with the material of another component | They keep the shader of the component's own slot. A draw can only change the material that the game bound for it, and that of the other component is not at hand there. |
+| Pictures for textures other than the base colour, normal map and lightmap | Named in an issue unless `textures` in the binding gives them a role. Which slot such a texture has differs between the variants of a shader, and the package does not say how the game identifies the original. |
+| Weapons and skill models in `inspect --catalog` | Listed in `review`. The catalog describes the scene and menu model of a character only. Their bindings can be filled in by hand. |
+| `normal_encoding` | Not needed. The picture goes into the game's own slot as it is, as BEM does on Windows. Only phones convert it. |
+| ASTC pictures, BC6H, other vertex layouts | Refused, see below. |
 
 The native menu follows `selection_constraints` and `available_when`. A group with up to six choices under such rules has one button per choice, and the choices that would leave the package's combinations are greyed out. Longer lists keep a single button that skips them.
 
