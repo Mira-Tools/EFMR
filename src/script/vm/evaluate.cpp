@@ -38,6 +38,7 @@ float Machine::read(Id id) {
     case Name::FirstVertex: return input?float(input->base):0;
     case Name::InstanceCount: return input?float(input->instances):0;
     case Name::FirstInstance: return input?float(input->start):0;
+    case Name::GameState: return frame.game[s.slot];
     default: break;
     }
     if (names_view(s.kind)) return read_filter(id);

@@ -1385,6 +1385,8 @@ void configure(const std::filesystem::path &base,const Scripts &scripts,std::ost
 
 const Settings &published_settings() {return cam().published;}
 
+bool frozen() noexcept {return cam().frozen.load(std::memory_order_relaxed);}
+
 void stage(const Pose *pose) {
     auto &s=cam();
     if (pose) s.staged=*pose;

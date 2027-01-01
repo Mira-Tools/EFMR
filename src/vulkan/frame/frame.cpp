@@ -11,6 +11,7 @@
 #include "game/model_nodes.h"
 #include "game/engine_material.h"
 #include "game/ink_look.h"
+#include "game/script_state.h"
 #include "game/controllers.h"
 #include "key_input.h"
 #include <algorithm>
@@ -64,6 +65,7 @@ static void present_scripts() {
         nodes::on_frame();
         materials::on_frame();
         ink::on_frame();
+        state::on_frame();
     }
     const auto now=std::chrono::steady_clock::now();
     ef::Frame f;
@@ -94,6 +96,7 @@ static void present_scripts() {
         rt->hunting.advance(rt->frame-1,rt->log,focused,shortcuts.capture.down(keys),shortcuts.skip.down(keys));
     f.hunting=rt->hunting.enabled();
     f.frameAnalysis=rt->hunting.capturing();
+    if (rt->scripts.stats().gameState) f.game=state::values();
     // Control requests run here, between frames, on the thread that owns the scripts.
     const bool requested=rt->control.server.waiting() && take_control();
     const auto generation=rt->control.generation;

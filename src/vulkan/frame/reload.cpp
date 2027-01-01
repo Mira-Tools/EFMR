@@ -10,6 +10,7 @@
 #include "game/model_nodes.h"
 #include "game/engine_material.h"
 #include "game/ink_look.h"
+#include "game/script_state.h"
 #include "game/crash_upload.h"
 #include "hdr_output.h"
 #include "vulkan/draw/hdr_twin.h"
@@ -77,6 +78,7 @@ void reload_scripts(bool pressed,bool requested) {
     nodes::configure(rt->scripts,rt->log);
     materials::configure(rt->scripts,rt->log);
     ink::configure(rt->scripts.options(),rt->log);
+    state::configure(rt->scripts,rt->log);
     crash_upload::configure(rt->scripts.options().blockLogUpload,rt->log);
     if (stats.uidLegacy || stats.uidConflicts) rt->log<<"UID scripts verified="<<stats.uidLegacy
         <<" unrecognised="<<stats.uidConflicts<<'\n';

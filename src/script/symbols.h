@@ -1,5 +1,6 @@
 #pragma once
 #include "efmi/resources.h"
+#include "game_values.h"
 #include "material_fields.h"
 #include "syntax.h"
 #include <memory>
@@ -17,7 +18,8 @@ enum class Name : unsigned char {
     CommandList, SaveTextures, RestoreTextures, UnbindTargets, Filter,
     SlotArray, // A register family without its index, such as ps-t in ps-t[$n].
     DrawType, SourceDrawType, DrawNumber, FrameNumber,
-    VertexCount, IndexCount, FirstIndex, FirstVertex, InstanceCount, FirstInstance
+    VertexCount, IndexCount, FirstIndex, FirstVertex, InstanceCount, FirstInstance,
+    GameState // One of the values in game_values.h.
 };
 constexpr bool names_view(Name kind) {
     return kind==Name::Resource || (kind>=Name::This && kind<=Name::PixelViews) ||
@@ -53,6 +55,7 @@ inline NameClass classify(SV n) {
     if (n=="first_vertex") return {Name::FirstVertex};
     if (n=="instance_count") return {Name::InstanceCount};
     if (n=="first_instance") return {Name::FirstInstance};
+    if (const auto i=game_value(n);i>=0) return {Name::GameState,uint16_t(i)};
     constexpr struct {SV prefix;int limit;Name kind;} registers[]{
         {"cs-t",128,Name::ComputeViews},{"cs-u",16,Name::ComputeOutputs},{"cs-cb",16,Name::ComputeConstants},
         {"vb",16,Name::Vertices},{"vs-cb",16,Name::VertexConstants},{"ps-cb",16,Name::PixelConstants},

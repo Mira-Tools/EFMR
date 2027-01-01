@@ -32,6 +32,8 @@ EFF 和 BEM 作者包可用[离线导入工具](author-import.md)生成单独的
 
 ## 脚本兼容
 
+表达式可以读[战斗、天气、过场等游戏状态](game-state.md)，按场合自动换部件。
+
 [资源和资源池查询](resource-queries.md)可以读取纹理层数、缓冲区大小、资源池容量、槽位和身份。查询文件缓冲区大小时无需载入完整文件。
 
 表达式支持 `tan`、`asin`、`acos`、`atan`、`sign`、`trunc`、`rsqrt`、`exp`、`exp2`、`log`、`saturate` 和 `random`。移位按有符号 32 位整数计算。`random(x)` 产生从零到 x 方向的随机值，不能用于静态文件加载条件或受限的原生菜单命令。

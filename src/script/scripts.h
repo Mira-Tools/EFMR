@@ -4,6 +4,7 @@
 #include "efmi/crossib.h"
 #include "options.h"
 #include "engine.h"
+#include "game_values.h"
 #include <bitset>
 
 namespace ef {
@@ -144,6 +145,7 @@ struct Statistics {
     bool opaqueTranslucency{};
     bool nativeTranslucency{};
     bool cursorShowing{},cursorHotspot{};
+    bool gameState{}; // Some expression names a value of game_values.h.
     bool textureFiltering{};
     std::bitset<128> differenceFormats;
     uint64_t skeletonImports{},skeletonReuses{},skeletonFallbacks{},retargets{};
@@ -203,6 +205,7 @@ struct Frame {
         bool showing{};
     };
     std::optional<Cursor> cursor;
+    GameValues game{};
 };
 struct OverlayItem {
     std::filesystem::path vertex,pixel;

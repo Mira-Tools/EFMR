@@ -185,6 +185,7 @@ Id Compiler::resolve(const string &n) {
         if (n=="cursor_showing") program.stats.cursorShowing=true;
         if (n=="cursor_hotspot_x" || n=="cursor_hotspot_y") program.stats.cursorHotspot=true;
     }
+    if (game_value(n)>=0) program.stats.gameState=true;
     if (n.starts_with("skeleton.")) {
         if (native && n=="skeleton.pass_id") program.stats.features.posePass=true;
         else if (native && pose_field(n)) program.stats.features.poseStatus=true;

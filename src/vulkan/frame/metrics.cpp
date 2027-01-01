@@ -9,6 +9,7 @@
 #include "game/model_nodes.h"
 #include "game/engine_material.h"
 #include "game/ink_look.h"
+#include "game/script_state.h"
 #include "game/crash_upload.h"
 #include "game/controllers.h"
 #include "hdr_output.h"
@@ -212,6 +213,7 @@ void log_frame() {
         nodes::report(rt->log);
         materials::report(rt->log);
         ink::report(rt->log);
+        state::report(rt->log);
         controllers::report(rt->log);
         crash_upload::report(rt->log);
         hdr_report(rt->log);

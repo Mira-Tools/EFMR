@@ -79,7 +79,7 @@ add_library(efrules STATIC
   src/efmi/weighted_bones.cpp src/efmi/weighted_bones.h
   src/efmi/views.cpp
 
-  src/script/program.h src/script/symbols.h src/script/functions.h
+  src/script/program.h src/script/symbols.h src/script/functions.h src/script/game_values.h
   src/script/material_fields.h
   src/script/scripts.cpp src/script/scripts.h src/script/animation.cpp
   src/script/animation_driver.cpp src/script/animation_driver.h src/script/engine.h
@@ -192,7 +192,7 @@ add_library(efruntime STATIC
   src/game/lod_lock.cpp src/game/lod_lock.h
   src/game/actor_lod.cpp src/game/actor_lod.h src/game/actor_lod_state.h
   src/game/camera.cpp src/game/camera.h
-  src/game/game_state.cpp src/game/game_state.h
+  src/game/game_state.cpp src/game/game_state.h src/game/script_state.cpp src/game/script_state.h
   src/game/actor_rig.cpp src/game/actor_rig.h src/game/dance.cpp src/game/dance.h
   src/game/face.cpp src/game/face.h
   src/game/close_view.h src/game/close_view_runtime.cpp src/game/close_view_runtime.h
@@ -406,7 +406,7 @@ add_executable(uid_unity_tests tests/uid_unity.cpp)
 target_link_libraries(uid_unity_tests PRIVATE efruntime)
 add_test(NAME uid_unity COMMAND uid_unity_tests)
 # These compile the module itself, to run it against fake objects.
-foreach(test IN ITEMS model_nodes ink_look engine_material_copies)
+foreach(test IN ITEMS model_nodes ink_look script_state engine_material_copies)
   add_executable(${test}_tests tests/${test}.cpp tests/fake_engine.h)
   target_link_libraries(${test}_tests PRIVATE efruntime minhook user32)
   add_test(NAME ${test} COMMAND ${test}_tests)

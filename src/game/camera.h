@@ -21,5 +21,7 @@ void report(std::ostream &log);
 // null to give it up. The free camera and the game's own scenes go first.
 // The first call connects the module, whatever efmr-camera.ini says.
 void stage(const Pose *pose);
+// Any thread. The free camera has stopped the game's time for a picture.
+bool frozen() noexcept;
 }
 }

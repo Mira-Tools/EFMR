@@ -28,6 +28,19 @@ void Reader::bind(engine::Binder &b) {
     b.call(bossFight,battles,"get_isInBossFight",Boolean,{});
     b.call(scale,b.type("UnityEngine","Time"),"get_timeScale",Float,{},true);
 }
+void Reader::bind_scenery(engine::Binder &b) {
+    const engine::Binder::Part part(b);
+    const auto manager=b.type("Beyond.Gameplay.View","CameraManager");
+    const auto sensors=b.type("Beyond.Gameplay.Water","WaterSensorSystem");
+    cameras=b.statics(b.type("Beyond.Gameplay","GameInstance"),"cameraManager");
+    weather=b.statics(b.type("Beyond.Gameplay.Core","GameWorld"),"waterSensorSystem");
+    b.call(mask,manager,"GetMainCameraCullingMask",Int32,{});
+    b.call(fullMask,manager,"GetMainCamDefaultCullingMask",Int32,{},true);
+    b.call(raining,sensors,"get_raining",Boolean,{});
+    b.call(snowing,sensors,"get_snowing",Boolean,{});
+    b.call(rain,sensors,"get_rainIntensity",Float,{});
+    b.call(snow,sensors,"get_snowIntensity",Float,{});
+}
 Now Reader::read(const engine::Live &live) const {
     Now now;
     if (scale) now.timeScale=scale();
@@ -45,7 +58,17 @@ Now Reader::read(const engine::Live &live) const {
         now.cutscene|=asks(timeline,manager) || asks(before,manager) || asks(after,manager);
     }
     now.dialog=asks(talking,talk) || asks(preparing,talk);
-    now.fight=asks(inFight,fights) || asks(bossFight,fights);
+    now.boss=asks(bossFight,fights);
+    now.fight=now.boss || asks(inFight,fights);
+    now.world=true;
+    if (mask && fullMask)
+        if (const auto manager=live.read_static(cameras)) now.menu=mask(manager)!=fullMask();
+    if (const auto sensors=weather?live.read_static(weather):nullptr) {
+        now.raining=asks(raining,sensors);
+        now.snowing=asks(snowing,sensors);
+        if (rain) now.rain=rain(sensors);
+        if (snow) now.snow=snow(sensors);
+    }
     return now;
 }
 }
