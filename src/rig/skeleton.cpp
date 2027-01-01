@@ -58,6 +58,8 @@ struct Skeleton::State {
     };
     Layout layout;
     std::vector<Last> last;
+    std::vector<uint64_t> revisions;
+    uint64_t serial{};
     Compute cs;
     PaletteSpare spare;
     std::unique_ptr<WeightedPalette> weighted;
@@ -78,6 +80,7 @@ bool Skeleton::reset(Layout layout) {
         layout.weights.clear();
     } else if (layout.components.empty() || !prepare(layout)) return false;
     next->last.resize(layout.components.size()*layout.slots);
+    next->revisions.resize(layout.slots);
     const auto rows=implicitRows+2*layout.slots*layout.bones*rowsPerBone;
     auto &cs=next->cs;
     auto data=std::make_shared<Data>();
@@ -103,6 +106,7 @@ void Skeleton::clear_slot(u32 slot) {
     auto data=view.write();
     std::fill_n(data.data()+begin,bytes,0);
     view.data->zeroFrom=prior;
+    state->revisions[slot]=++state->serial;
     if (state->weighted) state->weighted->clear(slot);
     for (size_t i=slot;i<state->last.size();i+=layout.slots) state->last[i]={};
 }
@@ -201,6 +205,7 @@ Selection Skeleton::update(const Input &in) {
     }
     if (!part.corrections.empty())
         correct_bind(part,in.lod,*cs.uav[0].data->bytes,base,poseRows,selection.written);
+    state->revisions[*in.slot]=++state->serial;
     if (last.frame!=in.frame) last={in.frame};
     if (selection.written&1) {last.current=in.lod;last.currentScale=in.scale;}
     if (selection.written&2) {last.history=in.lod;last.historyScale=in.scale;}
@@ -209,6 +214,10 @@ Selection Skeleton::update(const Input &in) {
     result.written=selection.written;
     result.shortSource=selection.shortSource;
     return result;
+}
+
+uint64_t Skeleton::revision(u32 slot) const {
+    return state && slot<state->revisions.size()?state->revisions[slot]:0;
 }
 
 View Skeleton::record() const {

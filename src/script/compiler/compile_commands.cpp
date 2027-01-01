@@ -176,6 +176,12 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 if (fields.empty()) throw Fault{"invalid pose dependency"};
                 code.push_back({Op::RequirePose,expression(fields[0]),fields.size()==2?expression(fields[1]):none,Id(keep)});
                 program.stats.features.poseDependencies=true;
+            } else if (native && key=="skeleton.retarget") {
+                const auto index=number(value);
+                if (section.name=="present" || section.name=="constants" || section.name.starts_with("key") || index<0)
+                    throw Fault{"invalid retarget command"};
+                code.push_back({Op::RetargetPose,u32(index)});
+                program.stats.features.skeletonRetarget=true;
             } else if (native && (key=="skeleton" || key=="skeleton.observe")) {
                 if (section.name=="present" || section.name=="constants" || section.name=="key")
                     throw Fault{"skeleton outside a draw"};

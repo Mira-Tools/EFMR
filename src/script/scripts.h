@@ -128,7 +128,7 @@ struct Output {
 struct MaterialFeatures {
     bool glow{},cutout{},rain{},state{},active{},discard{},skeleton{},shape{},identity{},proportions{},menu{},cameraFade{};
     bool identityConfig{},identityOnly{},poseStatus{},menuActions{},menuInput{},menuVisuals{},screenOpener{};
-    bool sparseShape{},bindCorrection{},poseDependencies{},posePass{},menuPalette{},translucentDraws{},proportionControls{};
+    bool sparseShape{},bindCorrection{},skeletonRetarget{},poseDependencies{},posePass{},menuPalette{},translucentDraws{},proportionControls{};
     bool identityComponents{},menuState{},wideIdentity{},quantizedShape{},identityQuery{},identityConfirmed{},weightedBones{};
     bool followScale{},animation{},animationDrivers{};
     bool engineNodes{},engineMaterials{};
@@ -146,7 +146,9 @@ struct Statistics {
     bool cursorShowing{},cursorHotspot{};
     bool textureFiltering{};
     std::bitset<128> differenceFormats;
-    uint64_t skeletonImports{},skeletonReuses{},skeletonFallbacks{};
+    uint64_t skeletonImports{},skeletonReuses{},skeletonFallbacks{},retargets{};
+    bool retargetMeshSpace{};
+    float retargetTravel{};
     uint64_t poseKeeps{};
     uint64_t identityOriginal{},identityAmbiguous{},identityRecycled{};
     uint64_t shapeBuilds{},shapeReuses{};

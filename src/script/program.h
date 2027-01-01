@@ -29,7 +29,7 @@ enum class Op : unsigned char {
     Check, Wide, Invalid, Render, Store, Caller, AutoVertices, AutoIndexed, AutoInstanced,
     MaterialTexture, ApplyTextures, ClearMaterial, GlowTexture, GlowParameter, ApplyEffects,
     CutoutTexture, RainTexture, ClearTextures, ClearEffects, SaveMaterial, RestoreMaterial, DiscardTexture,
-    ActiveTexture, ActiveParameter, ImportSkeleton, RequirePose, Shape, Proportions, NoFade, Translucent, Preset,
+    ActiveTexture, ActiveParameter, ImportSkeleton, RequirePose, RetargetPose, Shape, Proportions, NoFade, Translucent, Preset,
     Abort, ResetLimit, CheckRange, FillPool, CaptureOrOpaque, BindBackBuffer, IdentityQuery,
     DrawIndirect, RenderIndirect, DispatchIndirect, Palette, NativeTranslucent, FollowAnchor, Follow,
     BranchInstances, FilterAssign, FilterSlots, ExtractConstants,
@@ -61,9 +61,11 @@ struct FollowOp {
 struct SkeletonLayout {
     struct Part {u32 offset{},bones{};std::vector<Id> maps,corrections;};
     struct Weight {u32 rows{},columns{};Id resource{};};
+    struct Retarget {Id sources{},nodes{},binds{};};
     u32 bones{},instances{};
     std::vector<Part> parts;
     std::map<std::pair<u32,u32>,Weight> weights;
+    std::map<u32,Retarget> retargets;
     std::optional<float> meshScale;
     std::optional<rig::IdentityConfig> identification;
     // Entries outside the palette opt into identity lookup without a pose.

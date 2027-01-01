@@ -50,6 +50,7 @@ add_library(efrules STATIC
   src/rig/weighted.cpp src/rig/weighted.h
   src/rig/pose_links.h
   src/rig/bind_correction.cpp src/rig/bind_correction.h
+  src/rig/retarget.cpp src/rig/retarget.h
   src/rig/identity.cpp src/rig/identity.h
   src/uid/controller.cpp src/uid/controller.h
   src/uid/observation.h
@@ -153,6 +154,7 @@ add_library(efrules STATIC
   src/script/vm/skeleton.cpp
   src/script/vm/rolling_draw.cpp src/script/vm/rolling_draw.h
   src/script/vm/pose_links.cpp
+  src/script/vm/retarget.cpp
   src/script/vm/identity.cpp
   src/script/vm/instance_routes.cpp
   src/script/vm/shape.cpp
@@ -433,6 +435,10 @@ add_executable(pose_gate_tests tests/pose_gate.cpp)
 target_compile_definitions(pose_gate_tests PRIVATE VK_NO_PROTOTYPES)
 target_link_libraries(pose_gate_tests PRIVATE efruntime user32)
 add_test(NAME pose_gate COMMAND pose_gate_tests)
+add_executable(retarget_tests tests/retarget.cpp)
+target_compile_definitions(retarget_tests PRIVATE VK_NO_PROTOTYPES)
+target_link_libraries(retarget_tests PRIVATE efruntime user32)
+add_test(NAME retarget COMMAND retarget_tests)
 add_executable(variant_tests tests/variants.cpp)
 target_compile_definitions(variant_tests PRIVATE VK_NO_PROTOTYPES)
 target_link_libraries(variant_tests PRIVATE efruntime user32)

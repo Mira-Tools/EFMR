@@ -16,13 +16,15 @@ class PoseGates {
         rig::Ticket token;
         unsigned char *dest;
         size_t src,span,bytes;
-        u32 missing;
+        u32 missing,lanes;
+        std::shared_ptr<const rig::PoseRecipe> recipe;
     };
     struct Pending {
         std::vector<Patch> patches;
         unsigned char *args{};
         std::vector<u32> instances;
         bool accept(const rig::PoseArrival &source);
+        bool compute(const Patch &patch,const rig::PoseArrival &source) const;
     };
     friend class PoseUploads;
     std::vector<Pending> pending;

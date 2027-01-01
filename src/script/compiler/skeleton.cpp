@@ -1,4 +1,5 @@
 #include "compiler.h"
+#include "rig/retarget.h"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -42,6 +43,13 @@ void Compiler::load_skeleton(const Section &section) {
                 !fields[2].starts_with("resource")) throw Fault{"invalid bind correction"};
             corrections.push_back({u32(number(fields[0])),u32(number(fields[1])),resolve(fields[2])});
             program.stats.features.bindCorrection=true;
+        } else if (key=="retarget") {
+            const auto fields=split(lower(value));
+            if (fields.size()!=4 || number(fields[0])<0 || !std::all_of(fields.begin()+1,fields.end(),
+                [](const auto &f){return f.starts_with("resource");})) throw Fault{"invalid skeleton retarget"};
+            if (!layout.retargets.try_emplace(u32(number(fields[0])),SkeletonLayout::Retarget{
+                resolve(fields[1]),resolve(fields[2]),resolve(fields[3])}).second) throw Fault{"duplicate skeleton retarget"};
+            program.stats.features.skeletonRetarget=true;
         } else if (key=="weighted") {
             weight_map(layout,value);
         } else if (key=="mesh_scale" && !layout.meshScale) {
@@ -76,7 +84,7 @@ void Compiler::load_skeleton(const Section &section) {
         uint64_t(layout.bones)*layout.instances>((256ull<<20)/16-1536)/6)
         throw Fault{"invalid skeleton capacity"};
     if ((layout.meshScale && layout.weights.empty()) ||
-        (!layout.weights.empty() && (!layout.parts.empty() || layout.identification || !corrections.empty())))
+        (!layout.weights.empty() && (!layout.parts.empty() || layout.identification || !corrections.empty() || !layout.retargets.empty())))
         throw Fault{"weighted skeleton requires a separate explicit layout"};
     std::vector<bool> assigned(layout.bones);
     if (wide && (!layout.identification || layout.parts.size()>layout.identityLods.size()))
@@ -196,6 +204,19 @@ void Compiler::check_skeletons() const {
             throw Fault{"weighted skeleton requires rolling matrices"};
     }
     for (const auto &[_,layout]:program.skeletons) if (!layout.weights.empty()) check_weights(layout);
+    for (const auto &[_,layout]:program.skeletons) for (const auto &[_,r]:layout.retargets) {
+        const std::pair<Id,uint64_t> tables[]{{r.sources,sizeof(rig::SourceBone)},{r.nodes,sizeof(rig::TargetNode)},
+                                              {r.binds,sizeof(rig::TargetBone)}};
+        for (const auto &[resource,record]:tables) {
+            auto it=program.declarations.find(resource);
+            if (it==program.declarations.end()) throw Fault{"missing retarget table"};
+            const auto &d=it->second;
+            const bool rows=d.stride && program.exprs[d.stride].op==Code::Num && program.exprs[d.stride].value==16;
+            std::error_code ec;
+            const auto size=d.path.empty()?0:fs::file_size(d.path,ec);
+            if (!rows || d.image || !size || ec || size%record) throw Fault{"invalid retarget table size"};
+        }
+    }
     for (const auto &[_,layout]:program.skeletons)
         for (const auto &part:layout.parts) for (auto resource:part.corrections) {
             if (!resource) continue;

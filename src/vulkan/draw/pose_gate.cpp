@@ -35,7 +35,7 @@ std::optional<Bound> PoseUploads::bind(VkCommandBuffer cmd,const View &v,size_t 
     auto *ptr=mapping(cmd,buffer);
     if (!ptr) return Bound{};
     for (const auto &w:waits) if (w.target.get()==storage)
-        gate.patches.push_back({w.ticket,ptr+w.destination,w.source,w.span,w.bytes,w.missing});
+        gate.patches.push_back({w.ticket,ptr+w.destination,w.source,w.span,w.bytes,w.missing,w.missing,w.recipe});
     uploads.push_back({storage,capacity,buffer});
     return buffer;
 }
@@ -65,10 +65,30 @@ std::optional<Bound> PoseUploads::arm(VkCommandBuffer cmd,PoseGates &pass,const 
     return bound;
 }
 
+// The lanes of a computed palette wait for several components, one patch
+// each. The last of them has all rows.
+bool PoseGates::Pending::compute(const Patch &patch,const rig::PoseArrival &source) const {
+    u32 lanes=0;
+    for (const auto &p:patches) if (p.recipe==patch.recipe && p.dest==patch.dest) {
+        if (p.missing) return true;
+        lanes|=p.lanes;
+    }
+    const auto bytes=source.palette.read();
+    for (u32 i=0;i<2;++i) if ((lanes&(1u<<i)) &&
+        !patch.recipe->write(bytes,source.revision,i,{patch.dest+i*patch.span,patch.bytes})) return false;
+    return true;
+}
+
 bool PoseGates::Pending::accept(const rig::PoseArrival &source) {
     bool ready=true;
     for (auto &p:patches) {
-        if (p.token==source.ticket && (p.missing&source.written)) {
+        if (p.recipe) {
+            if (p.token==source.ticket && (p.missing&source.written)) {
+                p.missing&=~source.written;
+                // An unusable pose leaves the original draw in place for good.
+                if (!p.missing && !compute(p,source)) p.missing=~0u;
+            }
+        } else if (p.token==source.ticket && (p.missing&source.written)) {
             auto bytes=source.palette.read();
             for (u32 i=0;i<2;++i) if (p.missing&source.written&(1u<<i)) {
                 auto offset=p.src+i*p.span;

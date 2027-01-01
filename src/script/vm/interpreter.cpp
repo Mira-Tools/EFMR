@@ -330,6 +330,7 @@ void Machine::run(Id id,unsigned depth) {
         case Op::Palette: palette_command(i.a,i.b!=0,depth);break;
         case Op::IdentityQuery: query_identity(i.a);break;
         case Op::RequirePose: require_pose(i.a,i.b,i.c!=0);break;
+        case Op::RetargetPose: retarget_pose(i.a);break;
         case Op::Shape: apply_shape(i.a);break;
         case Op::Proportions: apply_proportions(i.a);break;
         case Op::FollowAnchor: follow_anchor(i.a);break;

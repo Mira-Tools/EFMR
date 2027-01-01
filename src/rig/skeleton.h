@@ -75,6 +75,8 @@ public:
     Selection selected(uint64_t frame,u32 slot,u32 component) const;
     // Pin the current version at draw emission, after the required imports.
     View record() const;
+    // Changes with every import into the slot.
+    uint64_t revision(u32 slot) const;
 
 private:
     struct State;

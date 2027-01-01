@@ -277,6 +277,8 @@ void log_frame() {
     if (script.features.skeleton) out<<"native rig totals imports="<<script.skeletonImports
         <<" reused="<<script.skeletonReuses<<" rejected="<<script.skeletonFallbacks
         <<" retained="<<script.poseKeeps<<'\n';
+    if (script.features.skeletonRetarget) out<<"native rig retarget palettes="<<script.retargets
+        <<" space="<<(script.retargetMeshSpace?"mesh":"character")<<" hips="<<script.retargetTravel<<'\n';
     if (rt->metrics.nativeDraws || rt->metrics.emissions || rt->metrics.unavailableGlow ||
         rt->metrics.glowMisses.has_auxiliary()) {
         out<<"nativeDraws="<<std::exchange(rt->metrics.nativeDraws,0ull)

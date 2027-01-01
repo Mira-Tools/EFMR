@@ -21,7 +21,7 @@ Machine::PoseKey Machine::pose_key(u32 component) const {
 }
 
 void Machine::require_pose(Id part,Id mask,bool keep) {
-    if (!input || !out || !poseSlot || !palette) throw Fault{"missing pose for dependency"};
+    if (!input || !out || !poseSlot || !palette || poseRetargeted) throw Fault{"missing pose for dependency"};
     auto index=[&](Id id) {
         const auto x=eval(id);
         if (std::signbit(x) || !(x<4294967296.f && std::trunc(x)==x))
@@ -38,11 +38,11 @@ void Machine::require_pose(Id part,Id mask,bool keep) {
         if (keep) return;
         throw KeepOriginal{};
     }
-    const auto selected=rigs.at(poseLayout).selected(frameNo,*poseSlot,component);
-    if (!selected.scaled(required&selected.mask(),poseScale)) {
-        if (keep) return;
-        throw KeepOriginal{};
-    }
+    // Poses of another scale cannot be mixed in. The last one stays.
+    if (const auto chosen=rigs.at(poseLayout).selected(frameNo,*poseSlot,component);
+        keep && !chosen.scaled(required&chosen.mask(),poseScale)) return;
+    u32 missing{};
+    const auto token=pending_pose(component,required,missing);
     if (rollingPose) {
         // Two LODs can deliver the lanes separately. The last input still
         // has an implicit offset for the other, already valid lane.
@@ -54,19 +54,28 @@ void Machine::require_pose(Id part,Id mask,bool keep) {
                 std::memcpy(config.write().data()+at,bases+side,sizeof(u32));
         }
     }
-    const auto missing=required&~selected.mask();
     if (!missing) return;
 
-    auto &pending=waiting[pose_key(component)];
-    auto token=pending.lock();
-    if (!token) pending=token=std::make_shared<rig::PoseTicket>();
     auto &target=rollingPose?palette:skeleton_config();
     const auto &source=layout.parts[component];
     const size_t span=layout.bones*48ull;
     const size_t start=pose.currentRow*16ull+source.offset*48ull;
     const size_t dest=rollingPose?start:64+source.offset*48ull;
     if (!out->poses) out->poses=std::make_shared<rig::PoseLinks>();
-    out->poses->waits.push_back({token,target.data->bytes,start,dest,span,source.bones*48ull,missing,keep});
+    out->poses->waits.push_back({token,target.data->bytes,start,dest,span,source.bones*48ull,missing,{},keep});
+}
+
+// The lanes that this component still has to deliver in this frame, and the
+// ticket that its import will carry.
+rig::Ticket Machine::pending_pose(u32 component,u32 required,u32 &missing) {
+    const auto selected=rigs.at(poseLayout).selected(frameNo,*poseSlot,component);
+    if (!selected.scaled(required&selected.mask(),poseScale)) throw KeepOriginal{};
+    missing=required&~selected.mask();
+    if (!missing) return {};
+    auto &pending=waiting[pose_key(component)];
+    auto token=pending.lock();
+    if (!token) pending=token=std::make_shared<rig::PoseTicket>();
+    return token;
 }
 
 void Machine::publish_pose(u32 component,const rig::Skeleton &rig) {
@@ -76,7 +85,7 @@ void Machine::publish_pose(u32 component,const rig::Skeleton &rig) {
     // have arrived through a different recording or render pass.
     if (auto token=it->second.lock()) {
         if (!out->poses) out->poses=std::make_shared<rig::PoseLinks>();
-        out->poses->arrivals.push_back({token,rig.record(),pose.written});
+        out->poses->arrivals.push_back({token,rig.record(),pose.written,rig.revision(*poseSlot)});
     } else waiting.erase(it);
 }
 } // namespace ef::script

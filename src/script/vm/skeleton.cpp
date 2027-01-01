@@ -21,6 +21,7 @@ void Machine::import_skeleton(Id command) {
     if (!input) throw Fault{"skeleton outside a draw"};
     const auto &op=program.imports.at(command);
     poseLayout=op.layout;
+    poseRetargeted=false;
     if (op.observe) {
         // Hidden geometry may still contribute transforms. Never expose a
         // previous instance when the current actor is not yet identifiable.

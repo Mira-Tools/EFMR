@@ -5,6 +5,8 @@
 #include "script/material_fields.h"
 #include "rig/skeleton.h"
 #include "rig/pose_links.h"
+#include "rig/retarget.h"
+#include "efmi/core_kernels.h"
 #include "rolling_draw.h"
 #include "frame_streams.h"
 #include <chrono>
@@ -81,14 +83,24 @@ struct Machine {
     View palette,poseConfig,poseSource;
     View poseMatrices;
     RollingDraws rollingDraws;
-    bool rollingPose{};
+    bool rollingPose{},poseRetargeted{};
     float poseScale{};
+    struct RetargetState {
+        struct Slot {View palette;uint64_t revision{};PaletteSpare spare;};
+        std::shared_ptr<const rig::RetargetedMesh> mesh;
+        std::unordered_map<u32,Slot> slots{};
+    };
+    std::unordered_map<Id,std::unordered_map<u32,RetargetState>> retargets;
+    std::map<std::tuple<Id,Id,u32>,std::shared_ptr<const rig::Retarget>> retargetSkeletons;
+    const rig::RetargetedMesh &retargeted_mesh(Id layout,u32 index);
+    void retarget_pose(u32 index);
     using PoseKey=std::tuple<Id,u32,uint64_t,u32,float>;
     std::map<PoseKey,std::weak_ptr<const rig::PoseTicket>> waiting;
     std::unordered_map<uint64_t,u32> posePasses;
     float pose_pass();
     PoseKey pose_key(u32 component) const;
     void require_pose(Id part,Id mask,bool keep=false);
+    rig::Ticket pending_pose(u32 component,u32 required,u32 &missing);
     void publish_pose(u32 component,const rig::Skeleton &rig);
     void import_skeleton(Id command);
     float pose_status(SV field,std::optional<u32> component={}) const;

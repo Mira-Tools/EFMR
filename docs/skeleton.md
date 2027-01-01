@@ -263,6 +263,63 @@ The file holds one row-major 4×4 float matrix per component bone in destination
 
 When replacing an existing compute correction, remove the redundant dispatch only from the corresponding native entry. Preserve the source tables and the legacy correction for the other backends.
 
+## Skeletons of another shape
+
+Declare `skeleton-retarget` with `skeleton` to draw meshes on a skeleton that has longer limbs, moved joints or bones the game does not know. The game animates its own skeleton. The runtime recovers that pose from the matrices of the drawn components, applies it to the other skeleton and hands the mesh a palette of its own. It writes nothing to the game.
+
+```ini
+[NativeSkeletonBody]
+bones=71
+instances=16
+identify=2,0.125,3,1,255
+component=0,41,identity
+component=41,30,identity
+retarget=0,ResourceSources,ResourceNodes,ResourceBodyBones
+retarget=1,ResourceSources,ResourceNodes,ResourceCoatBones
+
+[ResourceSources]
+stride=16
+filename=sources.buf
+
+[TextureOverrideCoat]
+hash=12340000
+match_index_count=3
+handling=skip
+skeleton=NativeSkeletonBody,1,0,auto,0,vs-cb2,vs-t0
+skeleton.retarget=1
+vs-cb2=ref skeleton.config
+vs-t0=ref skeleton.palette
+drawindexed=3,0,0
+```
+
+`retarget` gives a number and three binary tables. The [importer](author-import.md#skeletons-of-bem-16) writes them. `skeleton.retarget` replaces the palette of the import before it. Afterwards `skeleton.palette`, `skeleton.config`, `skeleton.current` and `skeleton.history` refer to the new bones, in the order of the third table. The mesh can use up to 256 of them.
+
+The command waits for every component that owns a needed bone, so it takes no `skeleton.require`. A draw early in the frame follows the rules for [late poses](#cross-component-poses): the original stays until all matrices are in, and the new palette is computed then. Current and previous pose are computed separately. Meshes that name the same first two tables share the work for a character, which is repeated only after one of its components delivered new matrices. Only rolling inputs can be retargeted.
+
+All records are little-endian and consist of rows of 16 bytes. Transforms are three rows of four floats and multiply points as columns. Indices are 32-bit and -1 stands for none. Parents come before their children.
+
+| Table | Record |
+|---|---|
+| Sources, 64 bytes | A transform, the parent, the bone in the merged palette, two reserved words. With a bone, the transform is the inverse of the inverse bind matrix that the game uses for it. Without one, it is the rest pose against the parent. |
+| Nodes, 80 bytes | The node's rest pose against its parent as position, scale and quaternion, the source's rest pose in the same form, the parent, the source, the mode and the height ratio as a float. |
+| Bones, 64 bytes | The inverse bind matrix of the mesh, the node, three reserved words. |
+
+With T for the node's rest pose, S for that of its source and C for the source's current pose, each against its parent, the modes are:
+
+| Mode | Rotation | Position |
+|---|---|---|
+| 0 | T | T |
+| 1 | C | C |
+| 2 | T S⁻¹ C | T |
+| 3 | T S⁻¹ C | T + (C − S) × height ratio |
+| 4 | T S⁻¹ C | T + (C − S), turned by T S⁻¹ and scaled by T / S |
+
+Modes 2 to 4 take the scale of T, mode 1 that of C. A node without a parent stands where the parent of its source stands.
+
+A source without a bone in any component hangs from its parent at its rest pose. What the game does with it is unknown, and its children are off by that much. The game scales parts away by shrinking a bone to nothing. Nodes below it keep their rest pose.
+
+The matrices of a draw lead to the space of its instance record, which is either that of the character or that of the mesh, where Z points up. The runtime reads from the record which axis points up. Sources without a parent or a bone start from there. The interval log shows the choice and a check under `native rig retarget`: `palettes` counts computed palettes, `space` is `mesh` or `character`, and `hips` is the distance in metres between the hips and their rest pose. A value near the height of the hips while the character stands still means that the choice is wrong.
+
 ## LOD0 lock
 
 The runtime asks the game to keep characters, NPCs, enemies and weapons at LOD0. The game selects, poses and simulates the model with its full skeleton, cloth and faces. A native character pack can supply just its LOD0 sections, remaps and resources.
