@@ -18,6 +18,12 @@ EFF 的舞蹈包先用[离线导入工具](author-import.md#dances-of-eff-packag
 
 [`efmr-voices.ini`](voices.md) 可以让某几个说话人用另一种已经下载的配音语言，其余人不变。剧情和长语音的时长、口型一起换。
 
+## 换开屏角色
+
+[`efmr-login.ini`](login.md) 可以把登录画面上的管理员换成游戏里的另一名角色，播放它自己的待机动作。装好的 Mod 照常显示。
+
+## 换成手机布局
+
 `efmr-options.ini` 的 [`phone_layout`](phone-layout.md) 把界面换成游戏自带的触屏布局，操作仍按键盘鼠标处理。
 
 ## 处理快捷键冲突

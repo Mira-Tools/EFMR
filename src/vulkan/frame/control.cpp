@@ -2,6 +2,7 @@
 #include "game/camera.h"
 #include "game/dance.h"
 #include "game/phone_layout.h"
+#include "game/login.h"
 #include "game/squad_fx.h"
 #include "uid/layers.h"
 #include "uid/service.h"
@@ -207,6 +208,11 @@ bool take_control() {
             }
             note(request,error);
             reply(*exchange,error==Error::None?control::done_reply(request.id):control::error_reply(request.id,error));
+            break;
+        }
+        case control::Command::Login: {
+            try {reply(*exchange,control::login_reply(request.id,login::status()));}
+            catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
             break;
         }
         case control::Command::List: {

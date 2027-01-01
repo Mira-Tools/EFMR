@@ -1,6 +1,7 @@
 #include "control/pipe.h"
 #include "game/camera_settings.h"
 #include "game/dance.h"
+#include "game/login.h"
 #include "game/squad_shortcut.h"
 #include "menu/controller.h"
 #include "script/key_latch.h"
@@ -58,6 +59,17 @@ int protocol() {
         now.problem="no";
         CHECK(motion_reply("m",0,{},now).find("\"current\":null")!=std::string::npos &&
               motion_reply("m",0,{},now).find("\"problem\":\"no\",\"sets\":[],\"cast\":[],\"places\":[]")!=std::string::npos);
+    }
+    {
+        CHECK(parse("efmr/1 t login").request.command==Command::Login && command_name(Command::Login)=="login" && error("efmr/1 t login chr_a")==Error::Malformed);
+        CHECK(admit(parse("efmr/1 t login").request,{true,true})==Error::None);
+        login::Status now{"shown","chr_a","","Chr_A","A_idle",true,"",{"Chr_A","chr_b"},{"A_idle","A_run"},"Chr_A"};
+        CHECK(login_reply("t",now)=="{\"protocol\":1,\"id\":\"t\",\"ok\":true,\"state\":\"shown\",\"character\":\"chr_a\",\"motion\":\"\","
+            "\"current\":{\"character\":\"Chr_A\",\"motion\":\"A_idle\",\"automatic\":true},\"problem\":null,"
+            "\"characters\":[\"Chr_A\",\"chr_b\"],\"motionsOf\":\"Chr_A\",\"motions\":[\"A_idle\",\"A_run\"]}");
+        now={"kept","chr_x","go"};
+        now.problem="no such character";
+        CHECK(login_reply("t",now).find("\"motion\":\"go\",\"current\":null,\"problem\":\"no such character\",\"characters\":[],\"motionsOf\":null,\"motions\":[]}")!=std::string::npos);
     }
     {
         const auto hide=parse("efmr/1 y layers hide 4,17").request,show=parse("efmr/1 y layers show 9").request;

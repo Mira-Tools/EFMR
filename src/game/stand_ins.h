@@ -15,6 +15,9 @@ using il2cpp::Weak;
 // How a character of the squad is drawn.
 struct Look {int32_t layer=-1;uint32_t mask{};};
 
+// The game's file of a prefab such as chr_0003_example_postmodel.
+std::string path_of(std::string_view prefab);
+
 struct Calls {
     engine::Call<bool(Object,uint8_t)> exists;
     engine::Call<asset::PathHash(Object)> hash;
@@ -54,6 +57,7 @@ public:
         uint64_t since{};
     };
     Calls calls;
+    uint64_t patience=30000; // milliseconds for a file to load
     struct Counts {uint64_t loads{},copies{},destroyed{},released{},failures{};} counts;
 
     // What is missing switches stand-ins off and is named by `lacks`.

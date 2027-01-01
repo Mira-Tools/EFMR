@@ -1,6 +1,7 @@
 #include "protocol.h"
 #include "perf.h"
 #include "game/dance.h"
+#include "game/login.h"
 #include "menu/controller.h"
 #include "script/syntax.h"
 #include "uid/layers.h"
@@ -17,8 +18,9 @@ constexpr std::array<std::string_view,20> errorNames{
     "", "malformed", "version", "too_long", "unknown_command", "not_ready", "stale", "not_found", "unsupported",
     "inactive", "unavailable", "range", "menu_disabled", "mods_hidden", "failed", "reload_failed", "too_large",
     "timeout", "closing", "required"};
-constexpr std::array<std::string_view,20> commandNames{
-    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion","pack","perf","layers","values","set"};
+constexpr std::array<std::string_view,21> commandNames{
+    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion","pack","perf","layers","values","set",
+    "login"};
 
 bool valid_id(std::string_view id) {
     if (id.empty() || id.size()>MaxId) return false;
@@ -325,6 +327,9 @@ Parsed parse(std::string_view message) {
             r.layers=all?LayersPart::ShowAll:LayersPart::Set;
             valid=all || numbers(args[1],args[0]=="show"?r.on:r.off);
         }
+    } else if (name=="login") {
+        r.command=Command::Login;
+        valid=args.empty();
     } else if (name=="key") {
         r.command=Command::Key;
         valid=args.size()>=2 && whole(args[0],r.generation) && whole(args[1],r.target) && option(2,"back");
@@ -431,6 +436,31 @@ std::string motion_reply(std::string_view id,uint32_t library,std::span<const da
         if (p==motion::Spot{}) continue;
         w.open('{').field("dancer",i).key("x").number(p.x,3).key("y").number(p.y,3).key("z").number(p.z,3).key("turn").number(p.turn,1).close('}');
     }
+    auto out=w.close(']').close('}').take();
+    return out.size()<=MaxReply?out:error_reply(id,Error::TooLarge);
+}
+
+std::string login_reply(std::string_view id,const login::Status &s) {
+    auto w=head(id,true);
+    w.field("state",s.state).field("character",std::string_view(s.wanted)).field("motion",std::string_view(s.wantedMotion)).key("current");
+    if (s.character.empty()) w.null();
+    else {
+        w.open('{').field("character",std::string_view(s.character)).key("motion");
+        // The controller moves by itself and does not tell with what.
+        if (s.motion.empty()) w.null();
+        else w.text(s.motion);
+        w.field("automatic",s.automatic).close('}');
+    }
+    w.key("problem");
+    if (s.problem.empty()) w.null();
+    else w.text(s.problem);
+    w.key("characters").open('[');
+    for (const auto &c:s.characters) w.text(c);
+    w.close(']').key("motionsOf");
+    if (s.motionsOf.empty()) w.null();
+    else w.text(s.motionsOf);
+    w.key("motions").open('[');
+    for (const auto &m:s.motions) w.text(m);
     auto out=w.close(']').close('}').take();
     return out.size()<=MaxReply?out:error_reply(id,Error::TooLarge);
 }

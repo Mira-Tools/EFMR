@@ -77,6 +77,7 @@ Clients should ignore unknown fields, which future versions may add.
 | `slider <generation> <menu> <control> <value>` | Sets a native menu slider. |
 | `values <generation> <pack>` | Lists the variables that the menus and keys of a Mod folder write. |
 | `set <generation> <pack> <index>=<value>[,<index>=<value>…]` | Changes several of them at once, or none. |
+| `login` | Reports who stands on the [title screen](login.md), and who and which motions there are to choose from. |
 
 ### Animation tracks
 
@@ -97,6 +98,27 @@ When the scripts provide [animation tracks](animation.md), `list` includes an `a
 `cast` lists who dances now, and is empty while nobody does. `standIn` marks a [copy](motion.md#who-dances) of somebody who is not in the squad. `places` lists what was [moved](motion.md#placing-the-dancers): `dancer` 0 is the stage, `x`, `y` and `z` are metres to the right, up and forward, and `turn` is in degrees. `motion place` sets one of them, also while nothing plays, and the runtime saves it after a second. Numbers beyond 5 m, 2 m in height or 360 degrees, and a dancer above 8, return `range`. Runtimes without this command return `malformed` and leave both fields out.
 
 `motion reload` answers at once and reads the folders in the background. A performance goes on with the new settings, also one with stand-ins, which a reload of the scripts would end. Runtimes before 1.1.0.435 return `malformed`.
+
+### login
+
+`login` only reads. The choice is made in [`efmr-login.ini`](login.md) (in Chinese). Older runtimes return `unknown_command`.
+
+```json
+{"protocol":1,"id":"t1","ok":true,"state":"shown","character":"chr_0000_example","motion":"",
+ "current":{"character":"chr_0000_example","motion":"A_actor_example_idle","automatic":true},"problem":null,
+ "characters":["chr_0000_example"],"motionsOf":"chr_0000_example","motions":["A_actor_example_idle","A_actor_example_idle_sp_01"]}
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `off`, `connecting`, `unavailable` if this version of the game lacks something, `away` from the title screen, `waiting` for the game to read its tables, `loading`, `shown`, or `kept` if the administrator stays. |
+| `character`, `motion` | The settings. Both can be empty. |
+| `current` | Who stands there now, or `null`. `motion` is `null` when the controller of the character moves it by itself. `automatic` is `false` for the motion of the settings. |
+| `problem` | Why the administrator stays, or `null`. |
+| `characters` | Everyone in the game's table whose model is on this computer. Empty until the feature was on while the game had its table. |
+| `motionsOf`, `motions` | The motions of one character, usually the one of the settings. |
+
+The lists come from the running game and stay known until it ends. Away from the title screen nothing is loaded for them, so the first request for a character returns the motions of somebody else or none. It also has them looked up: ask again after a second, until `motionsOf` names the character. `motions` stays empty for a character without any.
 
 ### status
 

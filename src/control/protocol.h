@@ -15,6 +15,7 @@ namespace ef::menu {struct Binding;}
 namespace ef::dance {struct Listed;struct Status;}
 namespace ef::perf {struct Report;}
 namespace ef::layers {struct Listing;}
+namespace ef::login {struct Status;}
 namespace ef::control {
 class Binds;
 constexpr unsigned Protocol=1;
@@ -22,7 +23,8 @@ constexpr size_t MaxRequest=1024;
 constexpr size_t MaxReply=size_t(1)<<20;
 constexpr size_t MaxId=64;
 
-enum class Command : uint8_t { Status, Reload, Mods, List, Key, Button, Slider, Hotkeys, Files, Play, Pause, Speed, Diagnostics, Stop, Motion, Pack, Perf, Layers, Values, Set };
+enum class Command : uint8_t { Status, Reload, Mods, List, Key, Button, Slider, Hotkeys, Files, Play, Pause, Speed, Diagnostics, Stop, Motion, Pack, Perf, Layers, Values, Set,
+    Login };
 enum class Error : uint8_t {
     None, Malformed, Version, TooLong, UnknownCommand, NotReady, Stale, NotFound, Unsupported,
     Inactive, Unavailable, Range, MenuDisabled, ModsHidden, Failed, ReloadFailed, TooLarge, Timeout, Closing, Required
@@ -201,6 +203,7 @@ std::string list_reply(std::string_view id,uint32_t generation,const Snapshot &s
 // A hotkey snapshot must fit in one reply or returns too_large.
 std::string hotkeys_reply(std::string_view id,uint32_t generation,bool hidden,const Hotkeys &snapshot);
 std::string perf_reply(std::string_view id,const perf::Report &report);
+std::string login_reply(std::string_view id,const login::Status &status);
 std::string layers_reply(std::string_view id,const layers::Listing &listing);
 std::string files_reply(std::string_view id,uint32_t generation,uint32_t offset,std::span<const std::string_view> files);
 // The fixed log line, without a newline. requests joins identifiers with commas.

@@ -6,13 +6,13 @@ using namespace il2cpp;
 namespace {
 constexpr const char *folder="assets/beyond/dynamicassets/gameplay/actors/postmodels/characters/";
 constexpr uint8_t mainCategory=0; // Beyond.Resource.RootCategory.Main
-constexpr uint64_t patience=30000;
 // Renderers of the last picture may still use the meshes of a copy.
 constexpr int lingerFrames=5;
-std::string lower(std::string s) {
-    for (auto &c:s) if (c>='A' && c<='Z') c=char(c+32);
-    return s;
 }
+std::string path_of(std::string_view prefab) {
+    std::string out(folder);
+    for (const char c:prefab) out+=c>='A' && c<='Z'?char(c+32):c;
+    return out+".prefab";
 }
 
 void Troupe::bind(engine::Binder &b) {
@@ -94,7 +94,7 @@ void Troupe::call(const engine::Live &live,std::span<const std::string> prefabs,
         a.since=now;
         if (!missing.empty()) {fail(a,"not available in this version of the game");continue;}
         try {
-            const auto path=live.api.string_new((folder+lower(prefab)+".prefab").c_str());
+            const auto path=live.api.string_new(path_of(prefab).c_str());
             if (!path || !calls.exists(path,mainCategory)) {fail(a,"no such character");continue;}
             a.file=calls.load(calls.hash(path),calls.prefabType,mainCategory);
             a.open=true;
