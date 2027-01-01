@@ -192,6 +192,12 @@ place2=-0.400,0.000,0.000,0.0
 
 Tools use [`motion place`](control.md#motion).
 
+### Pulling with the mouse
+
+Bind `drag` in `efmr-motion.ini`, for example `drag=xbutton1`. While the game shows its cursor, press the key over a dancer and move the mouse. The part under the cursor comes along: a hand, a foot, the head, the chest or the hips. The dance goes on meanwhile. When you let go, the part swings back.
+
+An elbow leads the hand and a knee the foot. The hips leave the feet where they stand. A part moves in the plane of the picture and only so far: 0.8 m for a hand, 0.6 m for a foot, about 0.3 m for the rest. Stand-ins can be pulled as well.
+
 ## Expressions
 
 The lips, eyelids and brows follow the expressions of `face.vmd`, or of the motion itself when there is no such file. The eyes follow the `両目`, `左目` and `右目` bones.
@@ -231,7 +237,7 @@ Motion face controls=74/132 matched=あ,い,まばたき unmatched=照れ availa
 - The dance ends when the character moves, a fight starts, a story scene or loading begins, or another character is selected. The pose fades back into the game's animation.
 - Foot placement on slopes, hand targets and looking at things are switched off for the dancer, because they would bend the pose.
 - A motion made for a model with other proportions keeps its directions. Hands that touch each other or the face in the original can miss by a few centimetres. [Contacts](#hands-that-touch) bring them together.
-- Every frame goes in this order: the body, the [bone rules](live-objects.md) of Mods (in Chinese), contacts, skirts, then the game's cloth.
+- Every frame goes in this order: the body, the [bone rules](live-objects.md) of Mods (in Chinese), contacts, what the [mouse pulls](#pulling-with-the-mouse), skirts, then the game's cloth.
 
 ## Skirts
 

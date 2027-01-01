@@ -279,6 +279,48 @@ int rules_checks(Module &s,Node *first,Node *second,const std::function<void(int
     return 0;
 }
 
+// The cursor of a camera that looks along -X at the leader, who faces it.
+Node *view;
+Vec3 cursor;
+int drags(Module &s,Node *first,const std::function<void(int)> &tick,const std::function<void(std::shared_ptr<const motion::Performance>)> &order) {
+    view=new Node;
+    view->local={{20,0,0},camera::euler(0,-90,0)};
+    s.camera.fn=[](const void *)->Object {return object(view);};
+    s.cursor.fn=[](const void *) {return cursor;};
+    s.cursorRay.fn=[](Object,Vec3 at,const void *) {return motion::Ray{{20,at.y,at.z},{-1,0,0}};};
+    const auto hand=[&] {return first->find(u"Bip001_R_Hand")->world().position;};
+    const auto away=[&](Vec3 a,Vec3 b) {return std::sqrt(camera::dot(a-b,a-b));};
+    order(performance());
+    tick(3);
+    const auto place=hand();
+    cursor=place;
+    drag(s,true,true);
+    CHECK(s.grab.number==1 && s.grab.part==motion::Puppet::RightHand && std::abs(s.grab.at.x-place.x-.1f)<.02f);
+    // The hand follows in the plane of the picture, wherever the camera goes.
+    cursor=place+Vec3{0,.1f,.15f};
+    for (int i=0;i<10;++i) {drag(s,true,false);tick(1);}
+    CHECK(away(hand(),place+Vec3{0,.1f,.15f})<.01f && away(first->find(u"Bip001_R_Foot")->world().position,{10-.02f,5.08f,19.91f})<.02f);
+    // It swings back to the motion, and nothing of it is left in the end.
+    drag(s,false,false);
+    tick(1);
+    CHECK(s.dancers[0].puppet->moving() && !s.grab.number);
+    tick(40);
+    CHECK(!s.dancers[0].puppet->moving() && away(hand(),place)<1e-3f);
+    // Beside everyone nothing is taken.
+    cursor={0,9,9};
+    drag(s,true,true);
+    CHECK(!s.grab.number);
+    drag(s,true,false);
+    cursor=place;
+    drag(s,true,true);
+    stop();
+    tick(2);
+    CHECK(!s.show && !s.grab.number && away(first->find(u"Bip001_Pelvis")->world().position,{10,5.9f,20})<1e-3f);
+    drag(s,true,false);
+    drag(s,false,false);
+    return 0;
+}
+
 int run() {
     auto &s=mod();
     connect_fake(s);
@@ -423,6 +465,8 @@ int run() {
     // The failing game above could not take its pose back.
     first->animate(*rest);
     if (const int line=rules_checks(s,first,second,[&](int n) {tick(n);},order)) return line;
+    first->animate(*rest);
+    if (const int line=drags(s,first,[&](int n) {tick(n);},order)) return line;
     // One performance after another.
     loaded=true;
     order(pair);

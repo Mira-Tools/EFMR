@@ -63,27 +63,36 @@ void Twists::follow(Figure &f) const {
     }
 }
 
-Arms::Arms(std::span<const GameBone> bind) {
+void Figure::shift(int bone,Vec3 to) {
+    const auto i=size_t(bone);
+    position[i]=to;
+    if (parents[i]<0) {local[i].position=to;return;}
+    const auto p=size_t(parents[i]);
+    local[i].position=rotate(inverse(rotation[p]),to-position[p]);
+}
+
+TwoBones::TwoBones(std::span<const GameBone> bind,const std::string &upperName,const std::string &foreName,const std::string &handName,Vec3 side) {
     const auto find=[&](const std::string &name) {
         for (size_t i=0;i<bind.size();++i) if (plain(bind[i].name)==name) return int(i);
         return -1;
     };
+    const int a=find(upperName),b=find(foreName),c=find(handName);
+    if (a<0 || b<0 || c<0 || bind[size_t(c)].parent!=b || bind[size_t(b)].parent!=a || bind[size_t(a)].parent<0) return;
+    base=bind[size_t(a)].parent;
+    upper=a;
+    fore=b;
+    hand=c;
+    pole=rotate(inverse(bind[size_t(base)].rotation),side);
+}
+Arms::Arms(std::span<const GameBone> bind) {
     for (const bool left:{true,false}) {
         const std::string side=left?"bip001l":"bip001r";
-        Arm a;
-        a.upper=find(side+"upperarm");
-        a.fore=find(side+"forearm");
-        a.hand=find(side+"hand");
-        if (a.upper<0 || bind[size_t(a.hand<0?0:a.hand)].parent!=a.fore || bind[size_t(a.fore<0?0:a.fore)].parent!=a.upper) continue;
-        a.base=bind[size_t(a.upper)].parent;
         // Backwards and down, until a bent arm tells better.
-        if (a.base>=0) a.pole=rotate(inverse(bind[size_t(a.base)].rotation),{0,-.5f,-.866f});
-        arms[left?0:1]=a;
+        arms[left?0:1]=TwoBones(bind,side+"upperarm",side+"forearm",side+"hand",{0,-.5f,-.866f});
     }
 }
-float Arms::reach(Figure &f,bool left,std::span<const Goal> goals) {
-    auto &arm=arms[left?0:1];
-    if (arm.hand<0 || arm.base<0) return 0;
+float lead(Figure &f,TwoBones &arm,std::span<const Goal> goals) {
+    if (arm.hand<0) return 0;
     const auto shoulder=f.position[size_t(arm.upper)],elbow=f.position[size_t(arm.fore)],wrist=f.position[size_t(arm.hand)];
     float total=0,turning=0;
     Vec3 shift{};

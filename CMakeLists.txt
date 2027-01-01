@@ -94,7 +94,7 @@ add_library(efrules STATIC
   src/motion/expression.cpp src/motion/expression.h src/motion/pmx.cpp src/motion/pmx.h
   src/motion/chain.cpp src/motion/chain.h src/motion/baked.cpp src/motion/baked.h
   src/motion/bone_rules.cpp src/motion/bone_rules.h src/motion/contact.cpp src/motion/contact.h
-  src/motion/cast.cpp src/motion/cast.h
+  src/motion/cast.cpp src/motion/cast.h src/motion/puppet.cpp src/motion/puppet.h
   src/game/dance_settings.cpp src/game/dance_settings.h
   src/game/cloth_settings.cpp src/game/cloth_settings.h
   src/game/voice_settings.cpp src/game/voice_settings.h
@@ -416,7 +416,7 @@ foreach(lib IN ITEMS efrules efruntime efvulkan efmr_loader)
 endforeach()
 
 enable_testing()
-foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction prop_bones shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_chain bone_rules motion_contact motion_cast motion_baked motion_library motion_music motion_sound script_sound motion_clock cloth_settings voice_settings dance_settings squad_slots world_tick hdr_math key_latch unprovided packs perf)
+foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction prop_bones shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_chain bone_rules motion_contact motion_cast motion_puppet motion_baked motion_library motion_music motion_sound script_sound motion_clock cloth_settings voice_settings dance_settings squad_slots world_tick hdr_math key_latch unprovided packs perf)
   add_executable(${test}_tests tests/${test}.cpp)
   target_link_libraries(${test}_tests PRIVATE efrules)
   add_test(NAME ${test} COMMAND ${test}_tests)

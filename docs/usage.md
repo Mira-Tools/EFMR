@@ -8,7 +8,7 @@
 
 ## 播放 MMD 动作
 
-把一套动作放进运行目录的 `Motions\<名字>`，里面放动作 `.vmd`、镜头 `.vmd` 和音乐。文件名带 `camera` 或「镜头」的当作镜头，按 F10 后生效。[`efmr-motion.ini`](motion.md#settings) 可以绑定播放、暂停和切换的按键，设置音量、循环、镜头距离，以及是否全队一起跳。
+把一套动作放进运行目录的 `Motions\<名字>`，里面放动作 `.vmd`、镜头 `.vmd` 和音乐。文件名带 `camera` 或「镜头」的当作镜头，按 F10 后生效。[`efmr-motion.ini`](motion.md#settings) 可以绑定播放、暂停和切换的按键，设置音量、循环、镜头距离，以及是否全队一起跳。还可以绑定按键来[移动舞台和每个人的位置](motion.md#placing-the-dancers)，用[鼠标拉动角色](motion.md#pulling-with-the-mouse)。在动作文件夹的 `set.ini` 里能指定[谁来跳](motion.md#who-dances)，不在队里的角色会临时站上来；也能让[两人的手碰到一起](motion.md#hands-that-touch)。
 
 动作按角色自己的骨架换算，不挑体型，也不用先在 Blender 里转换。角色移动、进入战斗、剧情或加载时自动停止，并回到游戏原来的动作。
 

@@ -39,8 +39,10 @@ public:
     // Every bone rests on its parent as in the bind pose.
     void begin() {local=rest;}
     void settle(size_t from=0);
-    // Turns a bone in root space. What hangs from it follows with settle.
+    // Turns or moves a bone in root space. What hangs from it follows with
+    // settle.
     void turn(int bone,Quat to);
+    void shift(int bone,Vec3 to);
 };
 
 // Keeps the twist bones of the arms between their neighbours when something
@@ -56,20 +58,28 @@ public:
     void follow(Figure &figure) const;
 };
 
+// A limb of two bones and what hangs from its end. Without the bones, or with
+// others in between, `hand` is -1.
+struct TwoBones {
+    int base=-1,upper=-1,fore=-1,hand=-1;
+    Vec3 pole{};           // where the joint points, in the axes of the base
+    TwoBones()=default;
+    // By plain names. `side` is where the joint points in the bind pose.
+    TwoBones(std::span<const GameBone> bind,const std::string &upperName,const std::string &foreName,const std::string &handName,Vec3 side);
+};
+struct Goal {Vec3 at{};Quat hand{0,0,0,1};float weight{};bool turns{};};
+// Moves the end of a limb towards its goals, which share it by weight. The
+// limb is never stretched: out of reach it points at the goal. Returns how
+// many metres are missing. `settle` carries the rest along afterwards.
+float lead(Figure &figure,TwoBones &limb,std::span<const Goal> goals);
+
 class Arms {
-    struct Arm {
-        int base=-1,upper=-1,fore=-1,hand=-1;
-        Vec3 pole{};       // where the elbow points, in the axes of the base
-    };
-    std::array<Arm,2> arms; // left and right
+    std::array<TwoBones,2> arms; // left and right
 public:
-    struct Goal {Vec3 at{};Quat hand{0,0,0,1};float weight{};bool turns{};};
+    using Goal=motion::Goal;
     Arms()=default;
     explicit Arms(std::span<const GameBone> bind);
     bool has(bool left) const {return arms[left?0:1].hand>=0;}
-    // Moves one hand towards its goals, which share it by weight. The arm is
-    // never stretched: out of reach it points at the goal. Returns how many
-    // metres are missing. `settle` carries the body along afterwards.
-    float reach(Figure &figure,bool left,std::span<const Goal> goals);
+    float reach(Figure &figure,bool left,std::span<const Goal> goals) {return lead(figure,arms[left?0:1],goals);}
 };
 }

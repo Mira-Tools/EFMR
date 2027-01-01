@@ -16,6 +16,7 @@
 #include "motion/clock.h"
 #include "motion/music.h"
 #include "motion/performance.h"
+#include "motion/puppet.h"
 #include "motion/stage.h"
 #include "script/replace_file.h"
 #include "script/scripts.h"
@@ -91,10 +92,13 @@ struct Dancer {
     motion::Arms arms;
     motion::Twists twists;
     std::vector<int> watched;
+    std::unique_ptr<motion::Puppet> puppet; // once the mouse took hold of it
     bool dances() const {return map || baked;}
     std::span<const camera::Vec3> positions() const {return map?map->positions():baked->positions();}
     std::span<const camera::Quat> rotations() const {return map?map->rotations():baked->rotations();}
 };
+// The part of a dancer that the mouse holds, and where it took it.
+struct Grab {int number{};motion::Puppet::Part part{};Vec3 at{};};
 // A contact of the performance and the bone it leads to.
 struct Grip {const motion::Contact *contact{};int bone=-1;};
 // A performance that waits for its stand-ins.
@@ -126,6 +130,11 @@ struct Module {
     Call<Object(Object)> musicSystem;
     Call<void(Object,Object)> mute,unmute;
     Object audioManager{};
+    // The cursor in the world, for a hand that is dragged.
+    Call<Object()> camera;
+    Call<motion::Ray(Object,Vec3)> cursorRay;
+    Call<Vec3()> cursor;
+    std::string cursorLacks;
     // What the module lacks without being unavailable. Written by the
     // connecting thread before it publishes the state.
     std::string note;
@@ -163,6 +172,7 @@ struct Module {
     Waiting waiting;
     std::vector<Dancer> dancers;
     std::vector<Grip> grips;
+    Grab grab;
     Places spots{};
     uint32_t arranged{};
     int selected{};       // whom the keys move
@@ -294,6 +304,7 @@ void finish(Module &s,const char *why) {
     for (auto &d:s.dancers) leave(s,d);
     s.dancers.clear();
     s.grips.clear();
+    s.grab={};
     dismiss(s);
     try {quiet_game(s,false);} catch (...) {s.failures.fetch_add(1,std::memory_order_relaxed);}
     publish(s,Status::Idle);
@@ -567,7 +578,7 @@ void start(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
     s.troupe.call(s.game,wanted,look,GetTickCount64());
     s.waiting={std::move(show),index};
 }
-// False while the performance still waits.
+// Begins once every stand-in stands or cannot come.
 void wait(Module &s) {
     const auto now=s.scenes.read(s.game);
     if (now.away() || (now.fight && s.active.stopInFight)) {
@@ -738,6 +749,17 @@ void hold(Module &s) {
     s.outOfReach.store(missing,std::memory_order_relaxed);
 }
 
+// What the mouse pulls, after everything that the motion asks for.
+void give_way(Module &s,Dancer &d,float seconds) {
+    d.puppet->step(seconds);
+    stand(s,d);
+    d.twists.note(d.figure);
+    d.puppet->apply(d.figure,presence(s));
+    d.figure.settle();
+    d.twists.follow(d.figure);
+    for (size_t i=0;i<d.slots.size();++i) if (d.slots[i]>=0) d.written[size_t(d.slots[i])]=d.figure.local[i];
+}
+
 // Everything that depends on the time, once per frame, whichever hook comes
 // first. May end the performance.
 void advance(Module &s) {
@@ -810,8 +832,12 @@ void advance(Module &s) {
         d.ruled=rules::pose(d.rig.animator,std::span(d.objects).first(body),std::span(d.written).first(body));
     }
     if (!s.grips.empty()) hold(s);
+    for (auto &d:s.dancers) if (d.puppet && d.puppet->moving()) {
+        give_way(s,d,still?0:step);
+        d.ruled=true;
+    }
     for (auto &d:s.dancers) if (d.skirt) {
-        // Rules may have turned the hips or the legs.
+        // Rules or the mouse may have moved the hips or the legs.
         if (d.ruled) stand(s,d);
         const auto body=d.placed.size();
         d.skirt->solve(d.ruled?d.figure.position:d.positions(),d.ruled?d.figure.rotation:d.rotations(),
@@ -869,9 +895,9 @@ void put(Module &s,size_t who,const motion::Spot &spot) {
 }
 // Held keys move whoever is selected, while there is someone to see.
 void shift(Module &s,unsigned held,unsigned pressed) {
+    constexpr unsigned all=(1u<<Drag)-(1u<<PlaceNext);
+    if (!(held&all) || !s.show) {s.lastKeys=0;return;}
     const float dt=float(std::min(elapsed(s.lastKeys),.1));
-    constexpr unsigned all=(1u<<KeyCount)-(1u<<PlaceNext);
-    if (!(held&all) || !s.show) return;
     if (pressed&1u<<PlaceNext) {
         auto next=s.dancers.end();
         for (auto it=s.dancers.begin();it!=s.dancers.end();++it)
@@ -888,6 +914,42 @@ void shift(Module &s,unsigned held,unsigned pressed) {
     spot.turn+=way(PlaceTurnRight,PlaceTurnLeft)*placeTurn*dt;
     put(s,size_t(s.selected),spot);
 }
+// Takes the part under the cursor when the key goes down, leads it in the
+// plane of the picture and lets it swing back in the end.
+void drag(Module &s,bool held,bool pressed) {
+    auto *d=s.grab.number?by_number(s,s.grab.number):nullptr;
+    if (!held) {
+        if (d) d->puppet->release();
+        s.grab={};
+        return;
+    }
+    if (!s.show || (!pressed && !d) || !s.cursorLacks.empty()) return;
+    const auto view=s.camera();
+    if (!s.game.alive(view)) return;
+    const auto ray=s.cursorRay(view,s.cursor());
+    const auto into=[](const Dancer &who,Vec3 way) {return camera::rotate(inverse(who.root.rotation),way)*(1/who.rig.size);};
+    if (d) {
+        const auto ahead=camera::rotate(s.actors.pose(s.actors.root_of(view)).rotation,{0,0,1});
+        const float deep=camera::dot(ray.direction,ahead);
+        if (deep<.01f) return;
+        const auto to=ray.origin+ray.direction*(camera::dot(s.grab.at-ray.origin,ahead)/deep);
+        d->puppet->pull(s.grab.part,into(*d,to-s.grab.at));
+        return;
+    }
+    float nearest=std::numeric_limits<float>::infinity();
+    for (auto &who:s.dancers) if (who.dances() && !who.slots.empty()) {
+        if (!who.puppet) {
+            who.puppet=std::make_unique<motion::Puppet>(who.rig.bind);
+            who.twists=motion::Twists(who.rig.bind);
+        }
+        stand(s,who);
+        const auto way=into(who,ray.direction);
+        const auto hit=who.puppet->pick(who.figure,{into(who,ray.origin-who.root.position),way*who.rig.size});
+        if (!hit || hit.distance*who.rig.size>=nearest) continue;
+        nearest=hit.distance*who.rig.size;
+        s.grab={who.number,hit.part,ray.origin+ray.direction*nearest};
+    }
+}
 void shortcuts(Module &s) {
     unsigned now{};
     if (std::any_of(s.active.keys.begin(),s.active.keys.end(),[](int k) {return k!=0;}) && focused())
@@ -895,6 +957,7 @@ void shortcuts(Module &s) {
     const unsigned pressed=now&~s.keys;
     s.keys=now;
     shift(s,now,pressed);
+    if (s.active.keys[Drag]) drag(s,now&1u<<Drag,pressed&1u<<Drag);
     if (!pressed) return;
     int32_t current,count;
     {
@@ -1046,6 +1109,16 @@ bool discover(Binder &b) {
     s.cloths.bind(b);
     s.grounds.bind(b);
     s.troupe.bind(b);
+    {
+        // Only dragging needs these.
+        s.cursorLacks.clear();
+        const auto needed=std::exchange(b.missing,&s.cursorLacks);
+        const auto view=b.type("UnityEngine","Camera");
+        b.call(s.camera,view,"get_main",Class,{},true);
+        b.call(s.cursorRay,view,"ScreenPointToRay",ValueType,{{ValueType}});
+        b.call(s.cursor,b.type("UnityEngine","Input"),"get_mousePosition",ValueType,{},true);
+        b.missing=needed;
+    }
     Call<void(Object,float)> late;
     b.call(late,b.type("Beyond.Gameplay.View","CameraManager"),"TailLateTick",Void,{{Float}});
     {
@@ -1283,6 +1356,7 @@ void report(std::ostream &log) {
     if (now.state==engine::Link::Unavailable && !s.link.missing.empty()) log<<" missing="<<s.link.missing;
     if (s.link.settled() && !s.note.empty()) log<<" ("<<s.note<<')';
     if (s.link.ready() && !s.grounds.lacks().empty()) log<<" ground unavailable: missing "<<s.grounds.lacks();
+    if (s.link.ready() && !s.cursorLacks.empty()) log<<" drag unavailable: missing "<<s.cursorLacks;
     if (s.link.ready() && !s.troupe.lacks().empty()) log<<" stand-ins unavailable: missing "<<s.troupe.lacks();
     log<<std::endl;
 }
