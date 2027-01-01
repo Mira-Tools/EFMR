@@ -384,6 +384,9 @@ struct Machine {
     bool select_region(View &view,const Address &a,bool copying);
     int pool_index(Id id,float key,bool assign=false);
     void init_view(Id id);
+    // Those that some command or draw has used.
+    std::unordered_map<Id,std::shared_ptr<VideoSource>> videos;
+    void update_video(const Decl &decl,VideoSource &source);
     void texture_desc(Data &data,const Decl &decl);
     void emit(const Instruction &cmd);
     void capture(Packet &packet);

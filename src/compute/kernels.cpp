@@ -77,6 +77,7 @@ void Kernels::Impl::clear_cache(bool reloading) {
 Kernels::Impl::~Impl() {
     if (!d) return;
     cancel_prewarm();
+    stop_videos();
     stop_parking();
     if (tiles) tiles->stop();
     if (sampler) DestroySampler(d,sampler,nullptr);
@@ -133,6 +134,7 @@ void Kernels::advance_images(uint64_t ms) {
     context->files.frame(ms);
     if (context->tiles) context->files.bytes-=context->tiles->advance(ms);
     context->advance_parking();
+    context->advance_videos();
 }
 void Kernels::image_budget(uint64_t usage,uint64_t budget,uint64_t capacity) {
     if (!context) return;
@@ -177,6 +179,7 @@ ComputeStats Kernels::take_stats() {
         result.tileMoves=std::exchange(tiles->moved,0ull);
         result.tileNs=std::exchange(tiles->workerNs,0ull);
     }
+    context->count_videos(result);
     result.precompiled=context->precompiled.exchange(0);
     result.moduleHits=context->modules.take_hits();
     result.reloadHits=context->reloadHits.exchange(0);

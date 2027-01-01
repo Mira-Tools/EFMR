@@ -156,6 +156,8 @@ struct Decl {
     uint16_t viewFormat{};
     Id array{},stride{},width{},height{},mips{},widthMultiplier{},heightMultiplier{},byteWidth{};
     bool image{},structured{},texture2D{},multisample{},volume{};
+    bool video{};
+    Id loop{},time{}; // of a video, zero for the defaults
     bool private_color() const {
         return texture2D && !multisample && path.empty() && initial.empty() && viewFormat && width && height;
     }

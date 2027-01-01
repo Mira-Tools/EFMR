@@ -364,6 +364,9 @@ void log_frame() {
            <<" restoreMs="<<compute.restoreNs/1e6<<" longestRestoreMs="<<compute.longestRestoreNs/1e6
            <<" tiledImages="<<compute.tiledImages<<" tiledSaved="<<compute.tiledSaved/MiB
            <<" tileMoves="<<compute.tileMoves<<" tileWorkerMs="<<compute.tileNs/1e6<<'\n';
+    if (compute.videos || compute.videoImages)
+        out<<"videos playing="<<compute.videos<<" pictures="<<compute.videoPictures<<" late="<<compute.videoLate
+               <<" images="<<compute.videoImages<<" MiB="<<compute.videoBytes/MiB<<" uploadMiB="<<compute.videoStaging/MiB<<'\n';
     const auto perFrame=1.0/std::max(1u,frames);
     if (compute.compiled || compute.shared || compute.precompiled || compute.reloadHits || compute.decoded ||
         compute.transparentClears || compute.warmImages || rt->metrics.graphicsSetup.ns) {

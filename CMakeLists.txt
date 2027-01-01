@@ -89,6 +89,7 @@ add_library(efrules STATIC
   src/motion/skeleton.cpp src/motion/skeleton.h src/motion/retarget.cpp src/motion/retarget.h
   src/motion/stage.h src/motion/music.cpp src/motion/music.h
   src/motion/audio_output.cpp src/motion/audio_output.h src/motion/sound.cpp src/motion/sound.h
+  src/motion/media.cpp src/motion/media.h src/motion/video.cpp src/motion/video.h src/efmi/video_source.h
   src/motion/clock.h src/motion/library.cpp src/motion/library.h
   src/motion/performance.cpp src/motion/performance.h
   src/motion/expression.cpp src/motion/expression.h src/motion/pmx.cpp src/motion/pmx.h
@@ -267,6 +268,7 @@ add_library(efruntime STATIC
   src/compute/dispatch_cache.h src/compute/dispatch_packing.h
   src/compute/parameter_reads.cpp src/compute/parameter_reads.h
   src/compute/image_upload.cpp
+  src/compute/video_images.cpp
   src/compute/input_buffers.cpp
   src/compute/kernels.cpp src/compute/kernels.h
   src/compute/programs.cpp
@@ -421,11 +423,12 @@ foreach(lib IN ITEMS efrules efruntime efvulkan efmr_loader)
 endforeach()
 
 enable_testing()
-foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction prop_bones shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_chain bone_rules motion_contact motion_cast motion_puppet motion_baked motion_library motion_music motion_sound script_sound transition motion_clock cloth_settings voice_settings dance_settings squad_slots world_tick hdr_math key_latch unprovided packs perf)
+foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction prop_bones shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_chain bone_rules motion_contact motion_cast motion_puppet motion_baked motion_library motion_music motion_video motion_sound script_sound transition motion_clock cloth_settings voice_settings dance_settings squad_slots world_tick hdr_math key_latch unprovided packs perf)
   add_executable(${test}_tests tests/${test}.cpp)
   target_link_libraries(${test}_tests PRIVATE efrules)
   add_test(NAME ${test} COMMAND ${test}_tests)
 endforeach()
+target_link_libraries(motion_video_tests PRIVATE mfplat mfreadwrite mfuuid ole32)
 add_executable(uid_unity_tests tests/uid_unity.cpp)
 target_link_libraries(uid_unity_tests PRIVATE efruntime)
 add_test(NAME uid_unity COMMAND uid_unity_tests)
@@ -731,6 +734,9 @@ if(EF_GPU_TEST)
   add_executable(draw_edits_gpu_tests tests/draw_edits_gpu.cpp tests/ttl_device.h)
   target_link_libraries(draw_edits_gpu_tests PRIVATE efruntime Vulkan::Vulkan)
   add_test(NAME draw_edits_gpu COMMAND draw_edits_gpu_tests)
+  add_executable(video_gpu_tests tests/video_gpu.cpp tests/ttl_device.h tests/video_files.h)
+  target_link_libraries(video_gpu_tests PRIVATE efruntime Vulkan::Vulkan mfplat mfreadwrite mfuuid ole32)
+  add_test(NAME video_gpu COMMAND video_gpu_tests)
   add_executable(gpu_tests tests/gpu.cpp tests/gpu_texel_fixture.h tests/glow_fixture.h tests/pose_gate_fixture.h tests/gpu_depth_fixture.h
     tests/indirect_capture_fixture.h tests/luminance_fixture.h tests/shader_override_fixture.h
     tests/target_binding_fixture.h
@@ -765,12 +771,12 @@ if(EF_GPU_TEST)
   # The test explicitly enables core and synchronization validation. Isolate
   # unrelated, potentially stale third-party overlay manifests in its process.
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ttl-empty-implicit")
-  set_tests_properties(ttl_compositor ttl_capture ttl_replay position_projection custom_state_gpu draw_edits_gpu PROPERTIES RESOURCE_LOCK gpu_fixture
+  set_tests_properties(ttl_compositor ttl_capture ttl_replay position_projection custom_state_gpu draw_edits_gpu video_gpu PROPERTIES RESOURCE_LOCK gpu_fixture
     ENVIRONMENT "VK_IMPLICIT_LAYER_PATH=${CMAKE_CURRENT_BINARY_DIR}/ttl-empty-implicit"
     ENVIRONMENT_MODIFICATION "VK_INSTANCE_LAYERS=unset:"
     FAIL_REGULAR_EXPRESSION "Validation Error|VUID-" TIMEOUT 35)
   if(DEFINED ENV{VULKAN_SDK})
-    set_property(TEST ttl_compositor ttl_capture ttl_replay position_projection custom_state_gpu draw_edits_gpu APPEND PROPERTY ENVIRONMENT "VK_LAYER_PATH=$ENV{VULKAN_SDK}/Bin")
+    set_property(TEST ttl_compositor ttl_capture ttl_replay position_projection custom_state_gpu draw_edits_gpu video_gpu APPEND PROPERTY ENVIRONMENT "VK_LAYER_PATH=$ENV{VULKAN_SDK}/Bin")
   endif()
   add_executable(present_tests tests/present.cpp tests/overlay_fixture.h tests/present_layers.h tests/present_palette.h)
   target_link_libraries(present_tests PRIVATE efruntime Vulkan::Vulkan user32)

@@ -43,6 +43,7 @@ bool Kernels::Impl::create_image(Texture &t,bool writable) {
 }
 std::shared_ptr<Texture> Kernels::Impl::ensure_image(std::shared_ptr<Data> data,bool write,u32 limit,DecodedImage *decoded) {
     if (!data || (!data->image && data->file.empty()) || !queue || lost) return {};
+    if (data->video) return write?nullptr:video_image(*data);
     // Never substitute a cleared Mod texture for a bound game image.
     // Compute queues may not own the original image or its layout.
     if (data->gamePixels && (write || !data->gamePixels(nullptr))) return {};

@@ -38,6 +38,9 @@ struct ComputeStats {
     uint64_t composedBytes{},composedImages{},parkedBytes{},parkedImages{};
     uint64_t parks{},restores{},restoreNs{},longestRestoreNs{};
     uint64_t tiledImages{},tiledSaved{},tileMoves{},tileNs{};
+    // Open decoders, their images and upload memory now. Pictures shown in
+    // the interval, and those that found every image in use.
+    uint64_t videos{},videoImages{},videoBytes{},videoStaging{},videoPictures{},videoLate{};
     double sampledGpuNs{};
     uint64_t warmImages{},warmWaitNs{},transparentClears{},localSingles{},localSingleBytes{},localCapacity{};
 };

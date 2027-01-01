@@ -86,6 +86,7 @@ struct Manifest {
                     else if (feature=="native-sound" && !features.sound) features.sound=true;
                     else if (feature=="uv-transform" && !features.uvTransform) features.uvTransform=true;
                     else if (feature=="dissolve" && !features.dissolve) features.dissolve=true;
+                    else if (feature=="video" && !features.video) features.video=true;
                     else return "unsupported capability "+feature;
                 }
             } else if (field=="proportion_read") {

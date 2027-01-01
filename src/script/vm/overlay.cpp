@@ -169,6 +169,7 @@ void Machine::present_frame(const Frame &f) {
         }
     }
     if (!program.animationCurves.empty()) sample_curves(program);
+    for (const auto &[id,source]:videos) update_video(program.declarations.at(id),*source);
     if (!program.transitions.empty()) update_transitions();
     if (!program.nodeInputs.empty() || !program.materialInputs.empty() || !program.boneRuleInputs.empty() ||
         !program.effectInputs.empty()) update_engine();

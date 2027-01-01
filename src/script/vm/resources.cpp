@@ -1,7 +1,9 @@
 #include "machine.h"
 #include "efmi/formats.h"
+#include "efmi/video_source.h"
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <sstream>
 
@@ -85,12 +87,40 @@ void Machine::texture_desc(Data &data,const Decl &decl) {
     if (decl.widthMultiplier) data.width=positive(data.width*eval(decl.widthMultiplier));
     if (decl.heightMultiplier) data.height=positive(data.height*eval(decl.heightMultiplier));
 }
+// A value that cannot be used keeps the one of the frame before.
+void Machine::update_video(const Decl &decl,VideoSource &source) {
+    try {
+        if (decl.loop) source.loop=eval(decl.loop)!=0;
+        if (!decl.time) return;
+        if (const double at=eval(decl.time);std::isfinite(at)) source.time=at;
+        else if (!source.time) source.time=0;
+    } catch (const Fault &e) {record_fault(e.what);}
+}
 void Machine::init_view(Id id) {
     auto it=program.declarations.find(id);
     if (it==program.declarations.end()) return;
     auto &d=it->second;
     auto &s=program.symbols[id];
     s.assigned=true;
+    if (d.video) {
+        auto &source=videos[id];
+        if (!source) {
+            source=std::make_shared<VideoSource>();
+            source->file=d.path;
+            // Its values belong to the frame, also when a draw asks first.
+            const auto *draw=std::exchange(input,nullptr);
+            update_video(d,*source);
+            input=draw;
+        }
+        // Without a file, so that nothing takes it for a stored image.
+        auto data=std::make_shared<Data>();
+        data->image=true;
+        data->format="b8g8r8a8_unorm_srgb";
+        data->layers=1;
+        data->video=source;
+        s.resource()={std::move(data)};
+        return;
+    }
     if (d.path.empty() && !d.array && !d.width && !d.byteWidth && d.initial.empty()) return;
     auto data=std::make_shared<Data>();
     data->file=d.path;

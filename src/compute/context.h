@@ -2,6 +2,7 @@
 #include "kernels.h"
 #include "composed_images.h"
 #include "dispatch_cache.h"
+#include "motion/video.h"
 #include "image_prewarm.h"
 #include "module_cache.h"
 #include "tiled_images.h"
@@ -90,6 +91,43 @@ struct Kernels::Impl {
     } parking;
     ComposedImages composed;
     std::shared_ptr<TiledImages> tiles;
+    // Videos that textures show, see video_images.cpp.
+    struct VideoMemory {
+        Impl &owner;
+        struct Slot {VkBuffer buffer{};VkDeviceMemory memory{};};
+        std::array<Slot,motion::Video::slots> slots{};
+        std::atomic<uint64_t> bytes{};
+        explicit VideoMemory(Impl &impl):owner(impl) {}
+        ~VideoMemory();
+        std::span<unsigned char> reserve(size_t slot,size_t size);
+    };
+    struct VideoPlayer {
+        std::weak_ptr<VideoSource> source;
+        std::shared_ptr<VideoMemory> memory; // outlives the decoder below
+        std::unique_ptr<motion::Video> video;
+        motion::PictureLevels levels;
+        std::vector<std::shared_ptr<Texture>> ring;
+        std::shared_ptr<Texture> shown;
+        std::string problem;
+        uint64_t usedMs{};
+        bool failed{};
+    };
+    struct VideoUpload {VideoPlayer *player{};size_t slot{};std::shared_ptr<Texture> image;};
+    struct {
+        std::vector<std::unique_ptr<VideoPlayer>> players,retired;
+        std::vector<VideoUpload> uploads; // on the private queue
+        VkCommandPool pool{};
+        VkCommandBuffer cmd{};
+        VkFence fence{};
+        std::chrono::steady_clock::time_point last{};
+    } videos;
+    View black;
+    std::shared_ptr<Texture> video_image(Data &data);
+    std::shared_ptr<Texture> free_picture(VideoPlayer &player);
+    bool upload_pictures(std::vector<VideoUpload> &next);
+    void advance_videos();
+    void count_videos(ComputeStats &out) const;
+    void stop_videos();
     struct StaticInput {
         VkBuffer buffer{};
         VkDeviceMemory memory{};

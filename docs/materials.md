@@ -242,6 +242,43 @@ Restart the game when a package first uses this. The interval log counts `dissol
 
 Checked offline: the scripts, the programs of five kinds of pass, and each pixel of two layers on the graphics card. Not yet seen in the game.
 
+## Videos as textures
+
+Declare `video` to play a file in any texture slot: a diffuse map, an emission map, `ps-t` slots or the screen of a room that a texture override finds by its hash.
+
+```ini
+[ResourceClip]
+type = Video
+filename = screen.mp4
+loop = on
+time = $phase * 12.5
+
+[TextureOverrideScreen]
+hash = 11223344
+match_index_count = 600
+handling = skip
+material.glow = ResourceClip
+material = effects
+drawindexed = 600, 0, 0
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `filename` | a file inside of the package, relative to the script. Any format that Windows decodes: MP4 with H.264, WMV, AVI. HEVC needs its extension from the Microsoft Store |
+| `loop` | an expression. Zero holds the last picture at the end. Default `on` |
+| `time` | an expression in seconds, read once per frame, so a variable, an [animation](animation.md#author-defined-tracks) or a [performance](motion.md) can drive it. It may jump, which takes a moment. Omitted, the video plays while something shows it and waits otherwise |
+| `format` | `B8G8R8A8_UNORM_SRGB` (default) or `B8G8R8A8_UNORM` for linear values |
+
+- Only the picture is used. For its sound see [`NativeSound`](native-sound.md).
+- The decoder works on a thread of its own, a few pictures ahead, and only while a draw binds the texture. It rests a moment after the last one, and after 15 seconds its memory is released. A draw never waits for it: the texture is black until the first picture arrives, and after a file that cannot be read.
+- Pictures above 2048 pixels on the long edge arrive reduced. Each video keeps at most four images with all mips, and all videos together 256 MiB. A video that does not fit stays black and is named in the log.
+- A video is no target and no source for `copy_desc` before its first picture, when its size is still unknown.
+- F10 starts it again.
+
+The log names failures as `Video left out: <file>: <reason>`. The interval log lists `videos playing`, the `pictures` shown, those that were `late` because every image was in use, and the memory of images and uploads. The images are part of `memory MiB usage`.
+
+Checked offline with generated files: every pixel, seeking, looping and the images on the graphics card. Not yet seen in the game.
+
 ## Reading and restoring materials
 
 Declare `material-state` from 0.1.0.86 for callbacks that read staged fields or temporarily replace another material. Texture reads return the pending view by reference. Numeric reads use the pending value or its default. Applying a group resets its pending fields.

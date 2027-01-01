@@ -45,6 +45,7 @@ private:
 
 // Views of game data live only for the current draw. A reference retained
 // by a script owns its bytes, including snapshots used by a later draw.
+struct VideoSource;
 struct Data {
     std::shared_ptr<Texture> texture;
     // The residency cache can drop a reproducible file image when idle.
@@ -82,6 +83,8 @@ struct Data {
     std::function<std::span<const unsigned char>()> mapped;
     // A null destination only checks whether this game view is current.
     std::function<bool(ImagePixels *)> gamePixels;
+    // Shows the pictures of a file that plays. It has no image of its own.
+    std::shared_ptr<VideoSource> video;
     std::function<float()> filterLookup;
     u32 identity{},imageHash{};
     uint64_t imageDifference{};

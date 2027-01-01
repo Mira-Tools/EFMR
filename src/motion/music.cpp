@@ -1,80 +1,34 @@
 #include "music.h"
-#include "audio_output.h"
-#include <mfapi.h>
-#include <mfidl.h>
-#include <mfreadwrite.h>
-#include <wrl/client.h>
+#include "media.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
 #include <mutex>
 #include <optional>
-#include <stdexcept>
 #include <thread>
 
 namespace ef::motion {
 namespace {
-using Microsoft::WRL::ComPtr;
-constexpr double ticks=1e7; // 100 ns units
-
-// Bound by hand, so a game without music never loads the media libraries.
-struct Media {
-    decltype(&::MFStartup) startup{};
-    decltype(&::MFCreateMediaType) mediaType{};
-    decltype(&::MFCreateSourceReaderFromURL) reader{};
-    Media() {
-        const auto platform=LoadLibraryExW(L"mfplat.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
-        const auto readers=LoadLibraryExW(L"mfreadwrite.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (!platform || !readers) throw std::runtime_error("Media Foundation is not installed");
-        startup=reinterpret_cast<decltype(startup)>(GetProcAddress(platform,"MFStartup"));
-        mediaType=reinterpret_cast<decltype(mediaType)>(GetProcAddress(platform,"MFCreateMediaType"));
-        reader=reinterpret_cast<decltype(reader)>(GetProcAddress(readers,"MFCreateSourceReaderFromURL"));
-        if (!startup || !mediaType || !reader) throw std::runtime_error("Media Foundation is incomplete");
-        check(startup(MF_VERSION,MFSTARTUP_LITE),"media start");
-    }
-};
-const Media &media() {
-    // Stays loaded for the process: shutting down can wait on codecs.
-    static const Media m;
-    return m;
-}
+constexpr double ticks=mediaTicks;
 constexpr DWORD audio=DWORD(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
 }
 
-struct Decoder::State {
-    ComPtr<IMFSourceReader> reader;
-    double length{};
-};
+struct Decoder::State : MediaReader {};
 Decoder::Decoder(const std::filesystem::path &path):state(std::make_unique<State>()) {
-    const auto &m=media();
-    auto &reader=state->reader;
-    check(m.reader(std::filesystem::absolute(path).c_str(),nullptr,&reader),"open music");
-    check(reader->SetStreamSelection(DWORD(MF_SOURCE_READER_ALL_STREAMS),FALSE),"select music");
-    check(reader->SetStreamSelection(audio,TRUE),"select music");
+    state->open(path,audio,nullptr,"open music");
     ComPtr<IMFMediaType> type;
-    check(m.mediaType(&type),"music format");
+    check(media().mediaType(&type),"music format");
     check(type->SetGUID(MF_MT_MAJOR_TYPE,MFMediaType_Audio),"music format");
     check(type->SetGUID(MF_MT_SUBTYPE,MFAudioFormat_Float),"music format");
     check(type->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS,channels),"music format");
     check(type->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,rate),"music format");
     check(type->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,32),"music format");
-    check(reader->SetCurrentMediaType(audio,nullptr,type.Get()),"convert music");
-    PROPVARIANT value;
-    PropVariantInit(&value);
-    if (SUCCEEDED(reader->GetPresentationAttribute(DWORD(MF_SOURCE_READER_MEDIASOURCE),MF_PD_DURATION,&value)) &&
-        value.vt==VT_UI8) state->length=double(value.uhVal.QuadPart)/ticks;
-    PropVariantClear(&value);
+    check(state->reader->SetCurrentMediaType(audio,nullptr,type.Get()),"convert music");
 }
 Decoder::~Decoder()=default;
 double Decoder::seconds() const {return state->length;}
-void Decoder::seek(double seconds) {
-    PROPVARIANT value;
-    PropVariantInit(&value);
-    value.vt=VT_I8;
-    value.hVal.QuadPart=LONGLONG(std::max(seconds,0.)*ticks);
-    check(state->reader->SetCurrentPosition(GUID_NULL,value),"seek music");
-}
+void Decoder::seek(double seconds) {state->seek(seconds,"seek music");}
 bool Decoder::read(std::vector<float> &samples,double &at) {
     samples.clear();
     for (;;) {

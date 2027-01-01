@@ -162,7 +162,7 @@ struct MaterialFeatures {
     bool followScale{},animation{},animationDrivers{};
     bool engineNodes{},engineMaterials{},boneRules{},engineEffects{};
     bool sound{},prop{},motionClock{};
-    bool uvTransform{},dissolve{};
+    bool uvTransform{},dissolve{},video{};
 };
 struct Statistics {
     size_t files{}, sections{}, actions{}, overrides{}, selectors{}, callbacks{}, shaders{}, keys{}, invalid{};

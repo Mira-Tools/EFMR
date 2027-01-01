@@ -144,6 +144,7 @@ string Compiler::check_native(const fs::path &base,const std::vector<fs::path> &
             if (candidate.stats.features.sound && !features.sound) return "missing native-sound capability";
             if (candidate.stats.features.uvTransform && !features.uvTransform) return "missing uv-transform capability";
             if (candidate.stats.features.dissolve && !features.dissolve) return "missing dissolve capability";
+            if (candidate.stats.features.video && !features.video) return "missing video capability";
             if (candidate.stats.invalid) return "unsupported commands in "+utf(path.filename());
         } catch (const Fault &e) { return utf(path.filename())+": "+e.what; }
     }

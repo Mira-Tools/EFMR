@@ -1,5 +1,6 @@
 #include "resources.h"
 #include "image_file.h"
+#include "video_source.h"
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -32,6 +33,12 @@ uint64_t Data::buffer_size() const {
     return bufferBytes=size;
 }
 void Data::dimensions() {
+    if (video && video->width) {
+        width=video->width;
+        height=video->height;
+        mips=video->mips;
+        return;
+    }
     if (!image || file.empty() || fileInspected) return;
     fileInspected=true;
     ImageFile info;

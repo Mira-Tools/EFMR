@@ -44,9 +44,48 @@ fs::path Compiler::locate_file(const fs::path &dir,const string &file) {
     return !other.empty() && fs::is_regular_file(other,ec)?other:path;
 }
 
+// The folder of the manifest that a native script belongs to.
+static fs::path package_folder(fs::path dir,const fs::path &root) {
+    std::error_code ec;
+    for (auto at=dir;inside(root,at) && at!=root;at=at.parent_path())
+        if (fs::is_regular_file(at/"ef-vulkan.mod",ec)) return at;
+    return dir;
+}
+
 void Compiler::load_resource(const Section &s,const fs::path &dir) {
     const auto id=resolve(s.name);
     auto &d=program.declarations[id];
+    if (native && std::any_of(s.lines.begin(),s.lines.end(),[](const string &line) {
+            const auto [key,value]=pair_of(line);
+            return key=="type" && lower(value)=="video";
+        })) {
+        d.video=d.image=true;
+        program.stats.features.video=true;
+        try {
+            for (size_t i=0;i<s.lines.size();++i) {
+                if (i<s.numbers.size()) sourceLine=s.numbers[i];
+                const auto [key,value]=pair_of(s.lines[i]);
+                if (key=="type") continue;
+                if (value.empty()) throw Fault{"missing video setting"};
+                if (key=="filename") d.path=asset(root,dir,value);
+                else if (key=="format") {
+                    auto format=lower(value);
+                    take(format,"dxgi_format_");
+                    d.viewFormat=format_code(format);
+                    // The two readings of its stored bytes.
+                    if (d.viewFormat!=87 && d.viewFormat!=91) throw Fault{"unsupported video format"};
+                } else if (key=="loop") d.loop=expression(lower(value)=="on"?"1":lower(value)=="off"?"0":lower(value));
+                else if (key=="time") d.time=expression(lower(value));
+                else throw Fault{"unknown video setting"};
+            }
+            // Media Foundation opens it. Nothing but this package's own file.
+            if (d.path.empty() || !inside(package_folder(dir,root),d.path)) throw Fault{"video outside of its package"};
+        } catch (const Fault &e) {
+            ++program.stats.invalid;
+            ++program.failures[e.what+" in "+section_site(s)];
+        }
+        return;
+    }
     for (auto &line:s.lines) {
         auto [k,raw]=pair_of(line);
         if (raw.empty()) continue;
