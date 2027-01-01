@@ -448,7 +448,6 @@ int run() {
     const auto order=[&](std::shared_ptr<const motion::Performance> show) {
         std::lock_guard lock(s.guard);
         s.order.start=std::move(show);
-        s.order.index=0;
         s.status.phase=Status::Loading;
     };
     const auto open=[] {return std::count_if(files.begin(),files.end(),[](const auto &f) {return f.second;});};
@@ -543,10 +542,35 @@ int run() {
     CHECK(length(one->local.position-two->local.position)>1.7f);
     CHECK(length(at(copies[1],u"Bip001_Pelvis")-at(first,u"Bip001_Pelvis"))>.6f);
 
+    // New settings reach it while it goes on, guests included.
+    s.published.fade=0;
+    s.published.volume=.25f;
+    s.revision.fetch_add(1);
+    tick();
+    CHECK(s.show && alive()==2 && s.active.volume==.25f);
+    // The list can change as well. Indices that mean the same stay valid.
+    {
+        std::lock_guard lock(s.guard);
+        const auto named=[](std::initializer_list<const char *> ids) {
+            std::vector<motion::Set> sets;
+            for (const auto *id:ids) sets.emplace_back().id=id;
+            return sets;
+        };
+        s.scanned=true;
+        replace(s,named({"b","c"}));
+        s.status.current=1;
+        const auto known=s.generation;
+        replace(s,named({"b","c"}));
+        CHECK(s.generation==known && s.status.current==1);
+        replace(s,named({"a","b","c"}));
+        CHECK(s.generation==known+1 && s.status.current==2);
+        replace(s,named({"a"}));
+        CHECK(s.status.current==-1);
+        replace(s,{});
+    }
     // A reload, a change of the scene, another performance, a failing game:
     // whatever ends it leaves nothing.
-    s.published.fade=0;
-    s.revision.fetch_add(1);
+    s.scripts.fetch_add(1);
     tick();
     CHECK(!s.show && !alive());
     tick(6);

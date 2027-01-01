@@ -271,8 +271,8 @@ Parsed parse(std::string_view message) {
             // The library's generation, then the index in it.
             r.motion=MotionPart::Play;
             valid=args.size()==3 && whole(args[1],r.generation) && whole(args[2],r.target);
-        } else if (part=="stop" || part=="pause" || part=="resume") {
-            r.motion=part=="stop"?MotionPart::Stop:part=="pause"?MotionPart::Pause:MotionPart::Resume;
+        } else if (part=="stop" || part=="pause" || part=="resume" || part=="reload") {
+            r.motion=part=="stop"?MotionPart::Stop:part=="pause"?MotionPart::Pause:part=="resume"?MotionPart::Resume:MotionPart::Reload;
             valid=args.size()==1;
         } else if (part=="seek") {
             r.motion=MotionPart::Seek;

@@ -123,6 +123,12 @@ bool take_control() {
                 case Resume:dance::pause(false);break;
                 case Seek:dance::seek(request.value);break;
                 case Loop:dance::loop(request.alternate);break;
+                case Reload: {
+                    const auto keys=dance::published_settings().keys;
+                    dance::configure(rt->base,rt->scripts,rt->log,false);
+                    if (dance::published_settings().keys!=keys) configure_binds();
+                    break;
+                }
                 case Place:
                     if (!dance::place(request.target,{request.place[0],request.place[1],request.place[2],request.place[3]})) error=Error::Range;
                     break;

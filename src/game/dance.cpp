@@ -108,13 +108,9 @@ struct Grab {int number{};motion::Puppet::Part part{};Vec3 at{};};
 // A contact of the performance and the bone it leads to.
 struct Grip {const motion::Contact *contact{};int bone=-1;};
 // A performance that waits for its stand-ins.
-struct Waiting {
-    std::shared_ptr<const motion::Performance> show;
-    int32_t index=-1;
-};
+struct Waiting {std::shared_ptr<const motion::Performance> show;};
 struct Order {
     std::shared_ptr<const motion::Performance> start;
-    int32_t index=-1;
     bool stop{};
     std::optional<bool> pause,loop;
     std::optional<double> seek;
@@ -162,7 +158,7 @@ struct Module {
     bool scanned{};
     Order order;
     Status status;
-    std::atomic<uint32_t> ticket{},revision{};
+    std::atomic<uint32_t> ticket{},revision{},scripts{};
     // A performance was asked for, by a tool or by a key.
     std::atomic<bool> asked{};
     // Where the dancers are put. Keys and tools change it, the file keeps it.
@@ -173,7 +169,7 @@ struct Module {
 
     // Main thread only.
     Settings active;
-    uint32_t applied{};
+    uint32_t applied{},loaded{};
     std::shared_ptr<const motion::Performance> show;
     Waiting waiting;
     std::vector<Dancer> dancers;
@@ -208,6 +204,7 @@ struct Module {
     // Render thread only.
     std::filesystem::path base;
     Settings chosen;
+    std::atomic<uint32_t> scans{};
     uint64_t frames{};
     struct Snapshot {
         int state{};
@@ -221,6 +218,20 @@ struct Module {
 // The loader pins the runtime for the process lifetime: never destroyed.
 Module &mod() {static auto *m=new Module;return *m;}
 bool on_main(const Module &s) {return s.link.on_main();}
+// Where a performance stands in the list, which can change while it plays.
+// Both with the guard held.
+int32_t listed(const Module &s,const std::string &id) {
+    const auto it=std::find_if(s.sets.begin(),s.sets.end(),[&](const motion::Set &set) {return set.id==id;});
+    return it==s.sets.end()?-1:int32_t(it-s.sets.begin());
+}
+void replace(Module &s,std::vector<motion::Set> next) {
+    const auto id=s.status.current>=0 && size_t(s.status.current)<s.sets.size()?s.sets[size_t(s.status.current)].id:std::string{};
+    // Tools may go on with a list whose indices mean the same.
+    const bool same=std::equal(next.begin(),next.end(),s.sets.begin(),s.sets.end(),[](const auto &a,const auto &b) {return a.id==b.id;});
+    s.sets=std::move(next);
+    if (!s.scanned || !same) ++s.generation;
+    s.status.current=listed(s,id);
+}
 float smooth(float t) {return t*t*(3-2*t);}
 camera::Quat inverse(camera::Quat q) {return {-q.x,-q.y,-q.z,q.w};}
 // How much of the performance shows, eased.
@@ -428,7 +439,7 @@ Vec3 opening(const motion::Performance &show,Dancer &d) {
     return {};
 }
 
-bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t index) {
+bool begin(Module &s,std::shared_ptr<const motion::Performance> show) {
     std::string why;
     Cast cast;
     if (!choose(s,*show,cast)) {dismiss(s);return false;}
@@ -553,7 +564,7 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
     s.muteCheck=0;
     {
         std::lock_guard lock(s.guard);
-        s.status.current=index;
+        s.status.current=listed(s,s.show->set.id);
         s.status.problem.clear();
         s.cast=std::move(there);
     }
@@ -564,14 +575,14 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
 }
 
 // Starts a performance, now or once its stand-ins are there.
-void start(Module &s,std::shared_ptr<const motion::Performance> show,int32_t index) {
+void start(Module &s,std::shared_ptr<const motion::Performance> show) {
     finish(s,"replaced");
     dismiss(s);
     Cast cast;
     if (!choose(s,*show,cast)) return;
     std::vector<std::string> wanted;
     for (const auto &role:cast.roles) if (!role.standIn.empty()) wanted.push_back(role.standIn);
-    if (wanted.empty()) {begin(s,std::move(show),index);return;}
+    if (wanted.empty()) {begin(s,std::move(show));return;}
     // Files are let go of also while a menu or a loading screen stops the
     // world. Without that it waits for the next tick.
     if (s.frameEntry) world::attach_paused(s.frameEntry,world::Dance);
@@ -583,7 +594,7 @@ void start(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
         s.actors.release(s.game,rig);
     }
     s.troupe.call(s.game,wanted,look,GetTickCount64());
-    s.waiting={std::move(show),index};
+    s.waiting={std::move(show)};
 }
 // Begins once every stand-in stands or cannot come.
 void wait(Module &s) {
@@ -594,7 +605,7 @@ void wait(Module &s) {
     }
     if (!s.troupe.settled()) return;
     auto next=std::exchange(s.waiting,{});
-    begin(s,std::move(next.show),next.index);
+    begin(s,std::move(next.show));
 }
 
 double elapsed(int64_t &last) {
@@ -919,7 +930,7 @@ void obey(Module &s) {
         std::lock_guard lock(s.guard);
         std::swap(order,s.order);
     }
-    if (order.start) start(s,std::move(order.start),order.index);
+    if (order.start) start(s,std::move(order.start));
     if (order.stop && s.waiting.show) dismiss(s);
     if (!s.show) return;
     if (order.stop) end(s,"stopped",s.active.fade);
@@ -1044,6 +1055,9 @@ void tick(void *manager,float) {
             std::lock_guard lock(s.guard);
             s.active=s.published;
             s.applied=revision;
+        }
+        if (const auto scripts=s.scripts.load(std::memory_order_acquire);scripts!=s.loaded) {
+            s.loaded=scripts;
             reloaded=true;
         }
         // A reload leaves no copy of a model behind.
@@ -1239,7 +1253,7 @@ void save_places(Module &s,bool now) {
 }
 }
 
-void configure(const std::filesystem::path &base,const Scripts &scripts,std::ostream &log) {
+void configure(const std::filesystem::path &base,const Scripts &scripts,std::ostream &log,bool reloaded) {
     auto &s=mod();
     s.base=base;
     save_places(s,true);
@@ -1256,24 +1270,27 @@ void configure(const std::filesystem::path &base,const Scripts &scripts,std::ost
     }
     s.placeRevision.fetch_add(1,std::memory_order_release);
     s.revision.fetch_add(1,std::memory_order_release);
-    // Folders are read in the background, again on every F10. The indices
+    if (reloaded) s.scripts.fetch_add(1,std::memory_order_release);
+    // Folders are read in the background, again every time. The indices
     // keep their meaning until the new list replaces the old one at once.
+    const auto scan=++s.scans;
     std::error_code error;
     if (!next.enabled || !std::filesystem::is_directory(base/std::filesystem::path(std::u8string(next.folder.begin(),next.folder.end())),error)) {
         std::lock_guard lock(s.guard);
         s.scanned=true;
-        if (!s.sets.empty()) {s.sets.clear();++s.generation;}
+        replace(s,{});
         return;
     }
-    std::thread([&s,root=base/std::filesystem::path(std::u8string(next.folder.begin(),next.folder.end()))] {
+    std::thread([&s,scan,root=base/std::filesystem::path(std::u8string(next.folder.begin(),next.folder.end()))] {
         std::vector<std::string> problems;
         std::vector<motion::Set> sets;
         try {sets=motion::read_library(root,problems);} catch (const std::exception &e) {problems.push_back(e.what());}
         std::lock_guard lock(s.guard);
-        s.sets=std::move(sets);
+        // A later look at the folders may have been faster.
+        if (s.scans.load()!=scan) return;
+        replace(s,std::move(sets));
         s.problems=std::move(problems);
         s.scanned=true;
-        ++s.generation;
     }).detach();
     if (bound) s.link.request(true);
 }
@@ -1330,7 +1347,7 @@ bool play(uint32_t index) {
         s.status.problem.clear();
     }
     s.asked=true;
-    std::thread([&s,ticket,index,set=std::move(set)] {
+    std::thread([&s,ticket,set=std::move(set)] {
         std::shared_ptr<const motion::Performance> show;
         std::string why;
         try {show=motion::load_performance(set);} catch (const std::exception &e) {why=e.what();}
@@ -1342,7 +1359,6 @@ bool play(uint32_t index) {
             return;
         }
         s.order.start=std::move(show);
-        s.order.index=int32_t(index);
     }).detach();
     return true;
 }

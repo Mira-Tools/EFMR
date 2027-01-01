@@ -39,6 +39,7 @@ int protocol() {
         CHECK(place.motion==MotionPart::Place && place.target==2 && place.place==(std::array{-.5f,0.f,1.25f,90.f}));
         CHECK(back.motion==MotionPart::Place && !back.target && back.place==(std::array<float,4>{}));
         CHECK(!parse("efmr/1 m motion loop off").request.alternate && parse("efmr/1 m motion resume").request.motion==MotionPart::Resume);
+        CHECK(parse("efmr/1 m motion reload").request.motion==MotionPart::Reload && error("efmr/1 m motion reload now")==Error::Malformed);
         for (const char *bad:{"play","play 1","play 1 2 3","seek -1","seek x","loop","loop yes","stop now","dance","place","place 1","place x reset","place 1 back","place 1 0 0 0","place 1 0 0 0 z"})
             CHECK(error(std::string("efmr/1 m motion ")+bad)==Error::Malformed);
         // Another script generation or hidden mods do not concern it.

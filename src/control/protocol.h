@@ -31,7 +31,7 @@ std::string_view error_name(Error error);
 std::string_view command_name(Command command);
 
 enum class DiagnosticPart { Logs, Hunting, Probe, All };
-enum class MotionPart : uint8_t { Show, Play, Stop, Pause, Resume, Seek, Loop, Place };
+enum class MotionPart : uint8_t { Show, Play, Stop, Pause, Resume, Seek, Loop, Place, Reload };
 enum class PackPart : uint8_t { Show, Switch, Keys };
 enum class PerfPart : uint8_t { Report, Panel, Compare, Cancel };
 enum class LayersPart : uint8_t { List, Set, ShowAll };
