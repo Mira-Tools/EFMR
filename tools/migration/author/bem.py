@@ -6,8 +6,22 @@ from .mesh import indexed, sparse_target, streams, texture_dds
 from .rolling import draw_ranges
 
 
+def join(operator, values):
+    """Join expressions, folding constants. Halving keeps the depth of long lists small."""
+    neutral, final = ("1", "0") if operator == "&&" else ("0", "1")
+    values = [v for v in values if v != neutral]
+    if final in values:
+        return final
+    if len(values) < 2:
+        return values[0] if values else neutral
+    if len(values) > 8:
+        half = len(values) // 2
+        values = [join(operator, values[:half]), join(operator, values[half:])]
+    return "(" + operator.join(values) + ")"
+
+
 def all_of(values):
-    return "(" + "&&".join(values) + ")" if values else "1"
+    return join("&&", values)
 
 
 class BemPackage(Source):
@@ -52,24 +66,51 @@ class BemPackage(Source):
                                                                "component_rules", "mesh_deformations", "drivers")}
         return {**result, "minor": self.minor, "capabilities": self.manifest.get("required_capabilities", [])}
 
-    def condition(self, condition, depth=0):
-        """Return a runtime expression and its value for the declared defaults."""
+    def condition(self, condition, depth=0, change=None):
+        """Return a runtime expression and its value for the declared defaults.
+
+        `change` is a group and the index of a choice to assume for it instead of the selected one."""
         if type(condition) is bool:
             return str(int(condition)), condition
         check(depth < 16 and isinstance(condition, dict) and len(condition) == 1, "invalid BEM condition")
         op, args = next(iter(condition.items()))
         if op == "eq":
             group, choice = args
-            variable, choices, start, available, initial = self.options[group]
-            selected = choices.index(choice)
-            return f"({available} && {variable}=={selected})", initial and start == selected
+            option = self.options[group]
+            selected = option["choices"].index(choice)
+            initial = option["initial"] and option["start"] == selected
+            test = f"{option['variable']}=={selected}"
+            available = option["available"]
+            if change and group == change[0]:
+                test = str(int(change[1] == selected))
+            elif change and change[0] in option["depends"]:
+                available = self.condition(option["when"], 0, change)[0]
+            return join("&&", [available, test]), initial
         if op == "not":
-            expr, result = self.condition(args, depth + 1)
-            return f"!({expr})", not result
+            expr, result = self.condition(args, depth + 1, change)
+            return {"0": "1", "1": "0"}.get(expr, f"!({expr})"), not result
         check(op in ("all", "any") and 1 <= len(args) <= 32, "invalid BEM condition operator")
-        values = [self.condition(arg, depth + 1) for arg in args]
-        join = "&&" if op == "all" else "||"
-        return "(" + join.join(v for v, _ in values) + ")", (all if op == "all" else any)(ok for _, ok in values)
+        values = [self.condition(arg, depth + 1, change) for arg in args]
+        return (join("&&" if op == "all" else "||", [v for v, _ in values]),
+                (all if op == "all" else any)(ok for _, ok in values))
+
+    def groups_in(self, condition):
+        """Groups whose selection can decide a condition, through the availability of others too."""
+        if type(condition) is bool:
+            return set()
+        op, args = next(iter(condition.items()))
+        if op == "eq":
+            return {args[0]} | self.options[args[0]]["depends"]
+        return set().union(*(self.groups_in(arg) for arg in ([args] if op == "not" else args)))
+
+    def reachable(self, constraints, name):
+        """For each choice of a group, whether changing just this group gives a selection of the package.
+
+        Only the constraints on the group count. A saved selection that breaks several of them
+        can then still be repaired one group at a time."""
+        rules = [rule for rule in constraints if name in self.groups_in(rule)]
+        return [join("&&", [self.condition(rule, 0, (name, i))[0] for rule in rules])
+                for i in range(len(self.options[name]["choices"]))] if rules else []
 
     def prepare(self, script):
         m = self.manifest
@@ -107,17 +148,29 @@ class BemPackage(Source):
             name = identity(group["id"])
             choices = [identity(t["id"]) for t in group["choices"]]
             check(choices and len(set(choices)) == len(choices), "invalid BEM choices")
-            when, initial = self.condition(group.get("available_when", True))
+            rule = group.get("available_when", True)
+            when, initial = self.condition(rule)
             start = choices.index(group["default"])
             variable = script.parameter(name, start, True, group.get("name", name), 0, len(choices)-1, True, choices)
-            enabled = script.name("$available")
-            script.present.append(f"{enabled}={when}")
-            self.options[name] = variable, choices, start, enabled, initial
-        constraints = [self.condition(t) for t in m.get("selection_constraints", [])]
+            if script.controls and script.controls[-1]["id"] == name:
+                script.controls[-1]["captions"] = [t.get("name") or t["id"] for t in group["choices"]]
+            enabled = "1"
+            if when != "1":
+                enabled = script.name("$available")
+                script.present.append(f"{enabled}={when}")
+                script.enable(name, enabled)
+            self.options[name] = {"variable": variable, "choices": choices, "start": start, "available": enabled,
+                                  "initial": initial, "when": rule, "depends": self.groups_in(rule)}
+        rules = m.get("selection_constraints", [])
+        constraints = [self.condition(t) for t in rules]
         check(all(initial for _, initial in constraints), "invalid BEM default selection")
         self.valid = all_of([expr for expr, _ in constraints])
-        if constraints:
-            script.issue("invalid selections keep the game draw; the native menu does not pre-filter illegal choices")
+        for name in self.options:
+            legal = self.reachable(rules, name)
+            if sum(map(len, legal)) > 30000:
+                script.issue(f"the menu offers all choices of {name}, also those that keep the game draw")
+            elif any(expr != "1" for expr in legal):
+                script.enable(name, self.options[name]["available"], legal)
         for param in m.get("parameters", []):
             name = identity(param["id"])
             low, high, neutral, start, step = [uint(param[k], 1000) for k in ("min", "max", "neutral", "default", "step")]
@@ -125,6 +178,7 @@ class BemPackage(Source):
                   "invalid BEM parameter bounds")
             manual = script.parameter(name, start, True, param.get("name", name), low, high)
             when, _ = self.condition(param.get("available_when", True))
+            script.enable(name, when)
             effective = script.name("$tick")
             self.parameters[name] = (effective, param, manual, when)
         self.drivers(script)
@@ -331,7 +385,7 @@ class BemPackage(Source):
         candidates = self.rules[component]
         tests = [self.condition(c.get("when", True)) for c in candidates]
         check(sum(v for _, v in tests) == 1, "ambiguous BEM default component")
-        only = "if " + self.valid + " && (" + "+".join(f"({expr})" for expr, _ in tests) + " == 1)"
+        only = "if " + join("&&", [self.valid, "(" + "+".join(f"({expr})" for expr, _ in tests) + " == 1)"])
         draws = [([only], covered or every) for _, covered in ranges]
         report = []
         for candidate, (when, default) in zip(candidates, tests):

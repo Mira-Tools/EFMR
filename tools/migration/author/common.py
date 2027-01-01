@@ -79,6 +79,20 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def both(a, b):
+    return "0" if "0" in (a, b) else b if a == "1" else a if b == "1" else f"({a}) && ({b})"
+
+
+def next_choice(variable, step, legal):
+    """Move on to the nearest choice whose test holds. Stay where none does."""
+    count = len(legal)
+    body = [f"{step}={count}"]
+    for i, test in enumerate(legal):
+        distance = f"({i}-{variable}+{count})%{count}"
+        body += [f"if {variable}!={i} && {distance}<{step} && ({test})", f"{step}={distance}", "endif"]
+    return body + [f"if {step}<{count}", f"{variable}=({variable}+{step})%{count}", "endif"]
+
+
 class Script:
     """Generate all names internally. No package statement is copied verbatim."""
 
@@ -120,6 +134,12 @@ class Script:
                 control["choices"] = choices
             self.controls.append(control)
         return dest
+
+    def enable(self, source_id, when, legal=()):
+        """Grey a control out while `when` is false, and the choices whose own test in `legal` is."""
+        for control in self.controls:
+            if control["id"] == source_id:
+                control["rules"] = when, legal
 
     def resource(self, data, stride=0, kind="buf", view=None):
         digest = sha(data)
@@ -226,10 +246,17 @@ class Script:
         features = ",".join(sorted(self.features))
         manifest = f"version=1\nrequires={features}\nentry=author.ini\n"
         (self.root / "ef-vulkan.mod").write_text(manifest, encoding="utf-8", newline="\n")
+        for control in self.controls:
+            control.pop("rules", None)
         self.report.update(capabilities=sorted(self.features), resources=len(self.resources), variables=self.values)
         (self.root / "import-report.json").write_text(json.dumps(self.report, ensure_ascii=False, indent=2) + "\n",
                                                        encoding="utf-8")
         return self.report
+
+    def style(self, body, when):
+        if when != "1":
+            self.features.add("menu-visuals")
+            body.append(f"enabled_if={when}")
 
     def menu(self):
         from .labels import Labels
@@ -243,6 +270,27 @@ class Script:
         for i, item in enumerate(self.controls):
             page = 1 + i // rows
             y = 50 + 54 * (i % rows)
+            when, legal = item.get("rules", ("1", ()))
+            captions = item.get("captions", item.get("choices"))
+            if legal and len(legal) <= 6:
+                # A few choices under rules get a button each, so the barred ones can be told apart.
+                image = labels.image(item["label"], 240)
+                values.append(f"panel={page},90,{y},240,46,{image}")
+                width = 580 // len(legal)
+                item["choice_controls"] = []
+                for option, test in enumerate(legal):
+                    place = f"{page},{336 + width * option},{y},{width - 6},46,"
+                    action = self.name("NativeActionChoice")
+                    self.section(action, [f"set={item['variable']},{option}"])
+                    body.append(f"button={place}{labels.image(captions[option], width - 6)},{action}")
+                    self.style(body, both(when, test))
+                    values += [f"panel={place}{labels.image(captions[option], width - 6, True)}",
+                               f"visible_if={item['variable']}=={option}"]
+                    self.features.add("menu-visuals")
+                    controls += 1
+                    item["choice_controls"].append(controls)
+                item.update(page=page, control=item["choice_controls"][0])
+                continue
             image = labels.image(item["label"], 620, "action" in item)
             rect = f"{page},90,{y},620,46,{image}"
             if "action" in item:
@@ -251,7 +299,12 @@ class Script:
                 action = self.name("NativeActionCycle")
                 lo, hi, variable = item["min"], item["max"], item["variable"]
                 check(int(lo) == lo and int(hi) == hi and hi - lo <= 65535, "invalid integer option bounds")
-                if lo == 0:
+                if legal:
+                    self.features.add("menu-actions")
+                    command = self.name("CommandListCycle")
+                    self.section(command, next_choice(variable, self.name("$step"), legal))
+                    self.section(action, [f"run={command}"])
+                elif lo == 0:
                     self.section(action, [f"cycle={variable},{int(hi) + 1}"])
                 else:
                     self.features.add("menu-actions")
@@ -260,14 +313,16 @@ class Script:
                                            f"{variable}={variable}+1", "endif"])
                     self.section(action, [f"run={command}"])
                 body.append(f"button={rect},{action}")
+                self.style(body, when)
                 if hi - lo < 64 and len(values) < 4096:
                     self.features.add("menu-visuals")
                     for option in range(int(lo), int(hi) + 1):
-                        caption = item["choices"][option] if "choices" in item else str(option)
+                        caption = captions[option] if captions else str(option)
                         image = labels.image(caption, 186, True)
                         values.extend([f"panel={page},724,{y},186,46,{image}", f"visible_if={variable}=={option}"])
             else:
                 body.append(f"slider={rect},{item['variable']},{fmt(item['min'])},{fmt(item['max'])}")
+                self.style(body, when)
             controls += 1
             item.update(page=page, control=controls)
         body.extend(values)

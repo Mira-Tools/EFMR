@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 from io import BytesIO, StringIO
 import copy
 import json
+import re
 import struct
 import unittest
 import zipfile
@@ -17,6 +18,24 @@ def archive(files):
         for name, data in files.items():
             target.writestr(name, data)
     return out.getvalue()
+
+
+def evaluate(expression, values):
+    """Run the scalar subset the importer writes."""
+    text = expression.replace("&&", " and ").replace("||", " or ").replace("!(", " not (")
+    return eval(re.sub(r"\$\w+", lambda m: repr(values[m[0]]), text), {"__builtins__": {}})
+
+
+def holds(condition, chosen, groups):
+    """The package's own reading of a condition, for a selection of every group."""
+    if type(condition) is bool:
+        return condition
+    op, args = next(iter(condition.items()))
+    if op == "eq":
+        return chosen[args[0]] == args[1] and holds(groups[args[0]].get("available_when", True), chosen, groups)
+    if op == "not":
+        return not holds(args, chosen, groups)
+    return (all if op == "all" else any)(holds(arg, chosen, groups) for arg in args)
 
 
 class BemContainers(AuthorFixture):
@@ -190,6 +209,67 @@ class BemContainers(AuthorFixture):
         self.assertEqual(text.count("drawindexedinstanced=3"), 1)
         self.assertEqual(text.count("draw=from_caller"), 1)
         self.assertEqual(report["issues"], [])
+
+    def test_unreachable_choices(self):
+        m, data = bem()
+        choices = lambda *names: [{"id": n, "name": n.upper()} for n in names]
+        m["option_groups"] += [
+            {"id": "coat", "default": "c0", "choices": choices("c0", "c1", "c2"),
+             "available_when": {"eq": ["look", "on"]}},
+            {"id": "belt", "default": "b0", "choices": choices(*(f"b{i}" for i in range(8)))}]
+        rules = m["selection_constraints"] = [
+            {"any": [{"not": {"eq": ["coat", "c1"]}}, {"eq": ["belt", "b2"]}, {"eq": ["belt", "b5"]}]},
+            {"not": {"all": [{"eq": ["coat", "c2"]}, {"not": {"eq": ["belt", "b0"]}}]}},
+            {"any": [{"eq": ["look", "on"]}, {"not": {"eq": ["belt", "b7"]}}]}]
+        self.bem.write_bytes(bem_file(m, data))
+        report = self.convert(self.bem, self.mapping(self.bem))
+        self.assertIn("menu-visuals", report["capabilities"])
+        controls = {c["id"]: c for c in report["controls"]}
+        self.assertEqual(controls["coat"]["choice_controls"], [3, 4, 5])
+        self.assertNotIn("choice_controls", controls["belt"])
+        self.assertNotIn("rules", controls["coat"])
+        sections = self.sections()
+        names = report["variables"]
+        groups = {g["id"]: g for g in m["option_groups"]}
+        menu = sections["NativeMenuOptions"].splitlines()
+
+        def offered(line):
+            return menu[line + 1].partition("enabled_if=")[2] or "1"
+
+        buttons = {}
+        for i, line in enumerate(menu):
+            action = line.rpartition(",")[2]
+            if line.startswith("button=") and action.startswith("NativeActionChoice"):
+                variable, _, value = sections[action].partition("set=")[2].strip().partition(",")
+                buttons[variable, int(value)] = offered(i)
+        import itertools
+        for picked in itertools.product(*(g["choices"] for g in m["option_groups"])):
+            chosen = {g: c["id"] for g, c in zip(groups, picked)}
+            index = {names[g]: [c["id"] for c in groups[g]["choices"]].index(chosen[g]) for g in groups}
+            values = {**index, "$available1": int(chosen["look"] == "on")}
+            for name in ("look", "coat"):
+                for i, choice in enumerate(groups[name]["choices"]):
+                    changed = {**chosen, name: choice["id"]}
+                    involved = [r for r in rules if re.search(rf"\b({name}{'|coat' if name == 'look' else ''})\b", str(r))]
+                    wanted = (holds(groups[name].get("available_when", True), chosen, groups)
+                              and all(holds(rule, changed, groups) for rule in involved))
+                    self.assertEqual(bool(evaluate(buttons[names[name], i], values)), wanted, (name, chosen, choice))
+            # The longer list has one button that skips what the package cannot show.
+            belt = names["belt"]
+            values.update({belt: index[belt]})
+            legal = [all(holds(rule, {**chosen, "belt": f"b{i}"}, groups) for rule in rules) for i in range(8)]
+            lines, skip = sections["CommandListCycle1"].splitlines()[1:], False
+            for line in lines:
+                if line.startswith("if "):
+                    skip = not evaluate(line[3:], values)
+                elif line == "endif":
+                    skip = False
+                elif line and not skip:
+                    target, _, value = line.partition("=")
+                    values[target] = evaluate(value, values)
+            current = index[belt]
+            expected = next((i % 8 for i in range(current + 1, current + 8) if legal[i % 8]), current)
+            self.assertEqual(values[belt], expected, chosen)
 
 
 if __name__ == "__main__":
