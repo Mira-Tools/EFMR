@@ -7,11 +7,12 @@ namespace ef::world {
 // game's main thread, after the game's own late tick. One hook serves every
 // module that works there. Each listener runs after the game's tick, in
 // slot order, whichever module installed the hook first. Modules that pose
-// the skeleton come before Nodes, which adds to the pose it finds. Cloth
-// follows Dance, whose start and end switch its numbers, and has to be done
+// the skeleton come before Nodes, which adds to the pose it finds. Rules
+// follow Dance, which works them out for the dancers itself. Cloth follows
+// Dance too, whose start and end switch its numbers, and has to be done
 // before the game moves cloth, right after this tick. Sounds come last:
 // they are heard from where the camera and the bones ended up.
-enum Slot : unsigned {Dance,Cloth,Camera,Squad,Ink,Nodes,Materials,State,Layers,Voices,Sounds,SlotCount};
+enum Slot : unsigned {Dance,Rules,Cloth,Camera,Squad,Ink,Nodes,Materials,State,Layers,Voices,Sounds,SlotCount};
 using Listener=void (*)(void *manager,float dt);
 using Original=void (*)(void *,float,const void *);
 using Update=void (*)(void *,const void *);

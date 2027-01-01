@@ -1,4 +1,5 @@
 #pragma once
+#include "motion/bone_rules.h"
 #include <array>
 #include <cstdint>
 #include <string>
@@ -30,6 +31,18 @@ struct EngineNodeValue {
     bool active{};
     bool operator==(const EngineNodeValue &) const=default;
 };
+// [NativeBoneRule...]: a bone of a model that gives way to another one.
+struct EngineBoneRule {
+    std::string source,section;
+    std::string model; // as EngineNode::model
+    motion::BoneRule rule;
+    bool operator==(const EngineBoneRule &) const=default;
+};
+struct EngineBoneRuleValue {
+    float strength{};
+    bool active{};
+    bool operator==(const EngineBoneRuleValue &) const=default;
+};
 // [NativeEngineMaterial...]: values of one of the game's own materials, for
 // what its shader offers but no draw can change.
 struct EngineMaterial {
@@ -59,6 +72,9 @@ struct EngineState {
     std::vector<EngineNode> nodes;
     std::vector<EngineNodeValue> nodeValues;
     uint64_t nodeRevision{};
+    std::vector<EngineBoneRule> boneRules;
+    std::vector<EngineBoneRuleValue> boneRuleValues;
+    uint64_t boneRuleRevision{};
     std::vector<EngineMaterial> materials;
     std::vector<EngineMaterialValue> materialValues;
     uint64_t materialRevision{};

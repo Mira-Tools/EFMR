@@ -22,7 +22,7 @@ struct Rig {
     std::vector<Object> bones;            // parallel to bind
     std::vector<motion::GameBone> bind;   // bind[0] is the root itself
     float size=1;                         // the root's scale, not part of bind
-    struct Renderer {Object object{};std::array<float,6> game{},ours{};bool grown{};};
+    struct Renderer {Object object{};std::array<float,6> game{},ours{};bool grown{};float reach{};};
     std::vector<Renderer> renderers;
     bool empty() const {return bones.empty();}
 };
@@ -37,8 +37,9 @@ class Engine {
     engine::Call<void(Object,Vec3 *,Quat *)> getPose,getLocal;
     engine::Call<void(Object,Vec3,Quat)> setLocal;
     engine::Call<void(Object,float *)> scale,getBounds,setBounds;
-    Object solverType{},skinType{};
+    Object solverType{},skinType{},animatorType{};
     size_t squad=SIZE_MAX,animatorAt=SIZE_MAX;
+    bool take(const engine::Live &live,Rig &out,std::string &problem,bool hanging,const std::unordered_set<std::string> *also,bool below) const;
 public:
     void bind(engine::Binder &b);
     Object main() const {return mainCharacter();}
@@ -49,7 +50,19 @@ public:
     // further bones by their plain names.
     bool capture(const engine::Live &live,Object entity,Rig &out,std::string &problem,bool hanging=false,
                  const std::unordered_set<std::string> *also=nullptr) const;
+    // The same for a model that no entity owns. `below` adds what hangs
+    // directly from the further bones.
+    bool capture_model(const engine::Live &live,Object animator,Rig &out,std::string &problem,bool hanging=false,
+                       const std::unordered_set<std::string> *also=nullptr,bool below=false) const;
     Object model(const Rig &rig) const {return gameObject(rig.animator);}
+    // The animator of a character, and the first one in an object.
+    Object animator_of(Object entity) const;
+    Object animator_in(Object object) const {return componentIn(object,animatorType,true);}
+    Object root_of(Object animator) const {return transform(animator);}
+    // The model that an animator belongs to is an instance of this prefab.
+    bool instance_of(const engine::Live &live,Object root,std::string_view prefab) const;
+    // The object that carries the prefab's name, or the animated one.
+    std::string prefab_of(const engine::Live &live,Object root) const;
     // One bone of a character by its plain name, the model's root without
     // one. Null when the character shows another prefab than the named one.
     Object find(const engine::Live &live,Object entity,std::string_view prefab,std::string_view bone) const;
@@ -71,7 +84,8 @@ public:
     }
     void place(Object transform,const motion::Transform &t) const {setLocal(transform,t.position,t.rotation);}
     // Room for a body that leaves the place its entity stands on, so the
-    // game does not cull it. Restored only where nothing else changed it.
-    void grow(const engine::Live &live,Rig &rig,bool grown) const;
+    // game does not cull it, `reach` metres away. Restored only where nothing
+    // else changed it.
+    void grow(const engine::Live &live,Rig &rig,bool grown,float reach=0) const;
 };
 }

@@ -260,6 +260,9 @@ struct NodeInputs {
     Id active{};
 };
 
+// The expressions of a [NativeBoneRule...] section. Zero for an omitted one.
+struct BoneRuleInputs {Id strength{},active{};};
+
 // Four expressions per property of a [NativeEngineMaterial...] section.
 struct MaterialInputs {
     std::vector<std::array<Id,4>> values;
@@ -363,6 +366,7 @@ struct Program {
     }
     EngineState engine;
     std::vector<NodeInputs> nodeInputs;
+    std::vector<BoneRuleInputs> boneRuleInputs;
     std::vector<MaterialInputs> materialInputs;
     std::vector<ScriptSound> sounds;
     std::unordered_map<Id,u32> soundIds;

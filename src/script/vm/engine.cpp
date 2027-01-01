@@ -45,6 +45,23 @@ void Machine::update_engine() {
     if (changed) ++state.nodeRevision;
 
     changed=false;
+    for (size_t i=0;i<state.boneRules.size();++i) {
+        const auto &in=program.boneRuleInputs[i];
+        EngineBoneRuleValue next{1};
+        next.active=guarded([&] {
+            if (in.active && eval(in.active)==0) return false;
+            if (in.strength) next.strength=eval(in.strength);
+            return std::isfinite(next.strength) && next.strength!=0;
+        });
+        if (!next.active) next={};
+        next.strength=std::clamp(next.strength,-10.f,10.f);
+        if (next==state.boneRuleValues[i]) continue;
+        state.boneRuleValues[i]=next;
+        changed=true;
+    }
+    if (changed) ++state.boneRuleRevision;
+
+    changed=false;
     for (size_t i=0;i<state.materials.size();++i) {
         const auto &in=program.materialInputs[i];
         const auto &properties=state.materials[i].properties;

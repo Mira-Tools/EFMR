@@ -8,6 +8,7 @@
 #include "game/cloth_tune.h"
 #include "game/voices.h"
 #include "game/dance.h"
+#include "game/bone_rules.h"
 #include "game/sounds.h"
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
@@ -147,6 +148,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         voices::configure(rt->base,rt->log);
         configure_binds();
         nodes::configure(rt->scripts,rt->log);
+        rules::configure(rt->scripts,rt->log);
         materials::configure(rt->scripts,rt->log);
         ink::configure(rt->scripts.options(),rt->log);
         state::configure(rt->scripts,rt->log);

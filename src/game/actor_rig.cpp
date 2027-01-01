@@ -110,6 +110,7 @@ void Engine::bind(engine::Binder &b) {
     b.want(setBounds,renderer,"set_localBounds_Injected",Void,{{ValueType}});
     solverType=b.type_object(solver);
     skinType=b.type_object(skin);
+    animatorType=b.type_object(b.type("UnityEngine","Animator"));
 }
 bool Engine::members(const engine::Live &,std::array<Object,4> &out) const {
     out={};
@@ -120,24 +121,38 @@ bool Engine::members(const engine::Live &,std::array<Object,4> &out) const {
     for (int32_t i=0;i<count;++i) out[size_t(i)]=member(manager,i);
     return true;
 }
+Object Engine::animator_of(Object entity) const {
+    if (!entity || released(entity)) return nullptr;
+    const auto own=animation(entity);
+    return own?engine::field(own,animatorAt):nullptr;
+}
 bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string &problem,bool hanging,
                      const std::unordered_set<std::string> *also) const {
+    release(live,out);
+    if (!entity || released(entity)) {problem="no character";return false;}
+    out.entity=entity;
+    out.animation=animation(entity);
+    out.animator=out.animation?engine::field(out.animation,animatorAt):nullptr;
+    out.movement=movement?movement(entity):nullptr;
+    return take(live,out,problem,hanging,also,false);
+}
+bool Engine::capture_model(const engine::Live &live,Object animator,Rig &out,std::string &problem,bool hanging,
+                           const std::unordered_set<std::string> *also,bool below) const {
+    release(live,out);
+    out.animator=animator;
+    return take(live,out,problem,hanging,also,below);
+}
+bool Engine::take(const engine::Live &live,Rig &out,std::string &problem,bool hanging,const std::unordered_set<std::string> *also,bool below) const {
     const auto refuse=[&](const char *why) {
         problem=why;
         release(live,out);
         return false;
     };
-    release(live,out);
-    if (!entity || released(entity)) return refuse("no character");
-    out.entity=entity;
-    out.animation=animation(entity);
-    out.animator=out.animation?engine::field(out.animation,animatorAt):nullptr;
     if (!live.alive(out.animator)) return refuse("no animator");
     out.root=transform(out.animator);
     const auto object=gameObject(out.animator);
     if (!object || !active(object)) return refuse("character hidden");
     out.solver=solverType?componentIn(object,solverType,false):nullptr;
-    out.movement=movement?movement(entity):nullptr;
     const auto keep=[&](Object o) {if (o) out.handles.push_back(live.keep(o,false));};
     for (const auto o:{out.entity,out.animation,out.animator,out.root,out.solver,out.movement}) keep(o);
 
@@ -151,7 +166,8 @@ bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string
             nodes.push_back({t,int(i),live.text(name(t))});
         }
     }
-    for (size_t i=1;i<nodes.size();++i) if (body_bone(nodes[i].name) || (also && also->contains(motion::plain(nodes[i].name))))
+    const auto further=[&](size_t i) {return also && i && also->contains(motion::plain(nodes[i].name));};
+    for (size_t i=1;i<nodes.size();++i) if (body_bone(nodes[i].name) || further(i) || (below && further(size_t(nodes[i].parent))))
         for (int n=int(i);n>=0 && !nodes[size_t(n)].used;n=nodes[size_t(n)].parent) nodes[size_t(n)].used=true;
     if (hanging) {
         std::vector<char> below(nodes.size());
@@ -221,19 +237,26 @@ bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string
     }
     return true;
 }
+// The prefab is the animated object itself or sits above it.
+bool Engine::instance_of(const engine::Live &live,Object root,std::string_view prefab) const {
+    auto t=root;
+    for (int up=0;t && !ef::live::same_name(ef::live::prefab_name(live.text(name(t))),prefab);++up)
+        t=parent && up<3?parent(t):nullptr;
+    return t!=nullptr;
+}
+std::string Engine::prefab_of(const engine::Live &live,Object root) const {
+    auto t=root;
+    for (int up=0;t && up<4;++up) {
+        if (const auto text=live.text(name(t));text.ends_with("(Clone)")) return ef::live::prefab_name(text);
+        t=parent?parent(t):nullptr;
+    }
+    return live.text(name(root));
+}
 Object Engine::find(const engine::Live &live,Object entity,std::string_view prefab,std::string_view bone) const {
-    if (!entity || released(entity)) return nullptr;
-    const auto own=animation(entity);
-    const auto animator=own?engine::field(own,animatorAt):nullptr;
+    const auto animator=animator_of(entity);
     if (!live.alive(animator)) return nullptr;
     const auto root=transform(animator);
-    if (!prefab.empty()) {
-        // The prefab is the animated object itself or sits above it.
-        auto t=root;
-        for (int up=0;t && !ef::live::same_name(ef::live::prefab_name(live.text(name(t))),prefab);++up)
-            t=parent && up<3?parent(t):nullptr;
-        if (!t) return nullptr;
-    }
+    if (!prefab.empty() && !instance_of(live,root,prefab)) return nullptr;
     if (bone.empty()) return root;
     const auto wanted=motion::plain(bone);
     std::vector<Object> nodes{root};
@@ -248,25 +271,28 @@ void Engine::release(const engine::Live &live,Rig &rig) const {
     rig={};
 }
 bool Engine::exists(const engine::Live &live,const Rig &rig) const {
-    return rig.entity && !released(rig.entity) && live.alive(rig.animator) && live.alive(rig.root) &&
-           engine::field(rig.animation,animatorAt)==rig.animator;
+    return live.alive(rig.animator) && live.alive(rig.root) &&
+           (!rig.entity || (!released(rig.entity) && engine::field(rig.animation,animatorAt)==rig.animator));
 }
 bool Engine::walking(const Rig &rig) const {
     if (!rig.movement) return false;
     const auto asks=[&](const engine::Call<bool(Object)> &m) {return m && m(rig.movement);};
     return asks(moving) || asks(inAir) || asks(climbing);
 }
-void Engine::grow(const engine::Live &live,Rig &rig,bool grown) const {
+void Engine::grow(const engine::Live &live,Rig &rig,bool grown,float reach) const {
     if (!getBounds || !setBounds) return;
     for (auto &r:rig.renderers) {
-        if (r.grown==grown || !live.alive(r.object)) continue;
+        if ((r.grown==grown && (!grown || r.reach==reach)) || !live.alive(r.object)) continue;
         std::array<float,6> now{};
         getBounds(r.object,now.data());
+        const bool ours=r.grown && now==r.ours;
         if (grown) {
-            r.game=r.ours=now;
-            for (size_t i=3;i<6;++i) r.ours[i]=std::max(now[i]+2,3.f);
+            if (!ours) r.game=now;
+            r.ours=r.game;
+            for (size_t i=3;i<6;++i) r.ours[i]=std::max(r.game[i]+2,3.f)+reach;
             setBounds(r.object,r.ours.data());
-        } else if (now==r.ours) setBounds(r.object,r.game.data());
+            r.reach=reach;
+        } else if (ours) setBounds(r.object,r.game.data());
         r.grown=grown;
     }
 }

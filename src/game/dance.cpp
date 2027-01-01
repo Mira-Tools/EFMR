@@ -1,5 +1,6 @@
 #include "dance.h"
 #include "actor_rig.h"
+#include "bone_rules.h"
 #include "camera.h"
 #include "camera_settings.h"
 #include "cloth.h"
@@ -41,7 +42,7 @@ constexpr double musicPatience=3;
 constexpr const char *muteName="EFMR.Motion";
 
 struct Bone {
-    Transform game,written;
+    Transform game;
     bool valid{};
 };
 struct Dancer {
@@ -54,7 +55,10 @@ struct Dancer {
     size_t part{};
     motion::Place place;
     std::vector<motion::Placement> placed;
-    std::vector<Bone> bones; // parallel to placed
+    // Parallel to placed: the game's own pose, the transform, and its pose.
+    std::vector<Bone> bones;
+    std::vector<Object> objects;
+    std::vector<Transform> written;
     bool dances() const {return map || baked;}
     std::span<const camera::Vec3> positions() const {return map?map->positions():baked->positions();}
     std::span<const camera::Quat> rotations() const {return map?map->rotations():baked->rotations();}
@@ -147,6 +151,9 @@ float smooth(float t) {return t*t*(3-2*t);}
 // How much of the performance shows, eased.
 float presence(const Module &s) {return smooth(std::clamp(s.weight,0.f,1.f));}
 bool hook_faces(Module &s);
+bool same(const Transform &a,const Transform &b) {
+    return camera::same_position(a.position,b.position) && camera::same_rotation(a.rotation,b.rotation);
+}
 
 void publish(Module &s,Status::Phase phase) {
     std::lock_guard lock(s.guard);
@@ -188,16 +195,15 @@ void quiet_game(Module &s,bool quiet) {
 void leave(Module &s,Dancer &d) {
     if (s.actors.exists(s.game,d.rig)) {
         for (size_t i=0;i<d.bones.size();++i) {
-            const auto &bone=d.bones[i];
-            const auto t=d.rig.bones[size_t(d.placed[i].bone)];
-            if (!bone.valid || !s.game.alive(t)) continue;
+            const auto t=d.objects[i];
+            if (!d.bones[i].valid || !s.game.alive(t)) continue;
             const auto now=s.actors.local(t);
-            if (camera::same_position(now.position,bone.written.position) && camera::same_rotation(now.rotation,bone.written.rotation))
-                s.actors.place(t,bone.game);
+            if (same(now,d.written[i])) s.actors.place(t,d.bones[i].game);
         }
         s.actors.grow(s.game,d.rig,false);
         if (!d.face.empty()) s.faces.restore(s.game,d.face);
     }
+    rules::take_back(d.rig.animator);
     s.faces.release(s.game,d.face);
     s.actors.release(s.game,d.rig);
 }
@@ -291,7 +297,11 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
         std::unordered_set<std::string> named;
         if (part && part->baked) for (const auto &body:part->baked->bodies) for (const auto &t:body.bones) named.insert(motion::plain(t.name));
         const motion::BakedBody *body{};
+        const auto animator=s.actors.animator_of(cast[i]);
+        // The bones of its rules are the game's again when they are read.
+        rules::lend(animator);
         if (!s.actors.capture(s.game,cast[i],d.rig,why,s.active.skirt,&named)) {
+            rules::take_back(animator);
             if (!i) {problem(s,why);return false;}
             continue;
         }
@@ -316,12 +326,14 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
             if (!i) for (const auto &bone:d.rig.bind)
                 if (bone.name=="Bip001_Head" || bone.name=="Bip001 Head") head=bone.position.y*d.rig.size;
         } catch (const std::exception &e) {
+            rules::take_back(animator);
             s.actors.release(s.game,d.rig);
             if (!i) {problem(s,e.what());return false;}
             continue;
         }
         if (show->dancers.empty()) {
             // A camera without a motion still needs its place.
+            rules::take_back(animator);
             s.actors.release(s.game,d.rig);
             break;
         }
@@ -390,6 +402,31 @@ double listen(Module &s,double &dt) {
     return silent;
 }
 
+// The new poses against the parents, faded from the game's own.
+void mix(Module &s,Dancer &d,float w) {
+    const auto count=d.placed.size();
+    if (d.objects.size()!=count) {
+        d.objects.clear();
+        for (const auto &p:d.placed) d.objects.push_back(d.rig.bones[size_t(p.bone)]);
+        d.bones.resize(count);
+        d.written.resize(count);
+    }
+    for (size_t i=0;i<count;++i) {
+        auto &bone=d.bones[i];
+        Transform want{d.placed[i].position,d.placed[i].rotation};
+        if (w<1 || !bone.valid) {
+            // What the animator wrote this frame. A bone it leaves alone
+            // still holds this module's last value instead.
+            const auto live=s.actors.local(d.objects[i]);
+            if (!bone.valid || !same(live,d.written[i])) bone.game=live;
+            want.position=bone.game.position+(want.position-bone.game.position)*w;
+            want.rotation=camera::slerp(bone.game.rotation,want.rotation,w);
+        }
+        d.written[i]=want;
+        bone.valid=true;
+    }
+}
+
 // Everything that depends on the time, once per frame, whichever hook comes
 // first. May end the performance.
 void advance(Module &s) {
@@ -455,28 +492,14 @@ void advance(Module &s) {
         else d.map->apply(s.poses[d.part],d.placed,stage);
         if (d.skirt) d.skirt->solve(d.positions(),d.rotations(),camera::rotate(back,{0,-1,0}),hold?0:step,
                                     s.active.skirtShape,d.placed);
-        d.bones.resize(d.placed.size());
-        for (size_t i=0;i<d.placed.size();++i) {
-            auto &bone=d.bones[i];
-            Transform want{d.placed[i].position,d.placed[i].rotation};
-            if (w<1 || !bone.valid) {
-                // What the animator wrote this frame. A bone it leaves alone
-                // still holds this module's last value instead.
-                const auto live=s.actors.local(d.rig.bones[size_t(d.placed[i].bone)]);
-                if (!bone.valid || !camera::same_position(live.position,bone.written.position) ||
-                    !camera::same_rotation(live.rotation,bone.written.rotation)) bone.game=live;
-                want.position=bone.game.position+(want.position-bone.game.position)*w;
-                want.rotation=camera::slerp(bone.game.rotation,want.rotation,w);
-            }
-            bone.written=want;
-            bone.valid=true;
-        }
+        mix(s,d,w);
+        rules::pose(d.rig.animator,d.objects,d.written);
     }
     publish(s,s.paused?Status::Paused:Status::Playing);
 }
 void write(Module &s,const Dancer &d) {
     if (!d.dances()) return;
-    for (size_t i=0;i<d.bones.size();++i) s.actors.place(d.rig.bones[size_t(d.placed[i].bone)],d.bones[i].written);
+    for (size_t i=0;i<d.objects.size();++i) s.actors.place(d.objects[i],d.written[i]);
     s.writes.fetch_add(1,std::memory_order_relaxed);
 }
 // A managed exception must not unwind into the game's caller. One failure

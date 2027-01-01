@@ -1,5 +1,7 @@
 #include "compiler.h"
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 
 namespace ef::script {
 namespace {
@@ -55,6 +57,85 @@ void Compiler::load_engine_node(const File &file,const Section &section) {
     program.engine.nodes.push_back(std::move(rule));
     program.engine.nodeValues.emplace_back();
     program.nodeInputs.push_back(inputs);
+}
+
+void Compiler::load_bone_rule(const File &file,const Section &section) {
+    using Rule=motion::BoneRule;
+    constexpr float half=180;
+    EngineBoneRule out{file.path,section.name};
+    auto &rule=out.rule;
+    BoneRuleInputs inputs;
+    std::unordered_set<string> keys;
+    const auto constant=[](const string &text,float low,float high) {
+        float value{};
+        const auto end=text.data()+text.size();
+        const auto [at,error]=std::from_chars(text.data(),end,value);
+        if (error!=std::errc{} || at!=end || !(value>=low && value<=high)) throw Fault{"invalid bone rule number"};
+        return value;
+    };
+    const auto direction=[&](const string &value) {
+        const auto parts=split(value);
+        if (parts.size()!=3) throw Fault{"expected three components for a bone rule"};
+        const motion::Vec3 v{constant(parts[0],-1000,1000),constant(parts[1],-1000,1000),constant(parts[2],-1000,1000)};
+        const float length=std::sqrt(camera::dot(v,v));
+        if (!(length>1e-3f)) throw Fault{"bone rule axis without length"};
+        return v*(1/length);
+    };
+    std::array<float,2> limit{-half,half};
+    for (size_t i=0;i<section.lines.size();++i) {
+        sourceLine=section.numbers[i];
+        const auto [key,value]=pair_of(section.lines[i]);
+        if (value.empty() || !keys.insert(key).second) throw Fault{"missing or duplicate bone rule setting"};
+        if (key=="model" || key=="source" || key=="target") {
+            if (!object_name(value)) throw Fault{"invalid bone rule "+key};
+            (key=="model"?out.model:key=="source"?rule.source:rule.target)=value;
+        } else if (key=="twist" || key=="swing") {
+            rule.measure=key=="twist"?Rule::Twist:Rule::Swing;
+            rule.axis=direction(value);
+        } else if (key=="along") rule.along=direction(value);
+        else if (key=="turn") rule.turn=direction(value);
+        else if (key=="factor") {
+            const float f=constant(value,-10,10);
+            rule.curve={{-half,-half*f},{half,half*f}};
+        } else if (key=="curve") {
+            for (const auto &point:split(value)) {
+                const auto colon=point.find(':');
+                if (colon==string::npos) throw Fault{"expected input:output in a bone rule curve"};
+                rule.curve.push_back({constant(trim(point.substr(0,colon)),-half,half),constant(trim(point.substr(colon+1)),-half,half)});
+            }
+            if (rule.curve.empty() || rule.curve.size()>32 ||
+                std::adjacent_find(rule.curve.begin(),rule.curve.end(),[](const auto &a,const auto &b) {return !(a[0]<b[0]);})!=rule.curve.end())
+                throw Fault{"bone rule curve must ascend"};
+        } else if (key=="limit") {
+            const auto parts=split(value);
+            if (parts.size()!=2) throw Fault{"expected the lowest and highest turn"};
+            limit={constant(parts[0],-half,half),constant(parts[1],-half,half)};
+            if (limit[0]>limit[1]) throw Fault{"invalid bone rule limit"};
+        } else if (key=="strength") inputs.strength=expression(lower(value));
+        else if (key=="active") inputs.active=expression(lower(value));
+        else throw Fault{"unknown bone rule setting"};
+    }
+    if (out.model.empty() || rule.source.empty() || rule.target.empty() || !keys.contains("turn"))
+        throw Fault{"expected model, source, target and turn for a bone rule"};
+    if (keys.contains("twist")==keys.contains("swing") || keys.contains("factor")==keys.contains("curve"))
+        throw Fault{"expected twist or swing and factor or curve for a bone rule"};
+    if (keys.contains("along") && rule.measure!=Rule::Swing) throw Fault{"along requires swing"};
+    if (keys.contains("limit")) {
+        // The straight line of a factor bends where it meets a limit.
+        if (!keys.contains("factor")) throw Fault{"limit requires factor"};
+        const float f=rule.curve[1][1]/half;
+        std::vector<std::array<float,2>> curve;
+        for (const float in:{-half,f>0?limit[0]/f:limit[1]/f,f>0?limit[1]/f:limit[0]/f,half})
+            if (std::abs(in)<=half && (curve.empty() || in>curve.back()[0])) curve.push_back({in,std::clamp(in*f,limit[0],limit[1])});
+        rule.curve=std::move(curve);
+    }
+    if (std::count_if(program.engine.boneRules.begin(),program.engine.boneRules.end(),[&](const auto &other) {
+        return other.source==out.source && other.model==out.model;
+    })>=64) throw Fault{"too many bone rules for one model"};
+    program.stats.features.boneRules=true;
+    program.engine.boneRules.push_back(std::move(out));
+    program.engine.boneRuleValues.emplace_back();
+    program.boneRuleInputs.push_back(inputs);
 }
 
 void Compiler::load_engine_material(const File &file,const Section &section) {

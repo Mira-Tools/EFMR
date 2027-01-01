@@ -17,6 +17,8 @@ struct Placement {int bone{};Vec3 position{};Quat rotation{0,0,0,1};bool move{};
 
 // A bone name without blanks, underscores and case. Exporters differ in them.
 std::string plain(std::string_view name);
+// The part of a rotation that turns about a unit axis, in radians.
+float twist_angle(Quat q,Vec3 axis);
 
 // Both spaces are left-handed. MMD models face the other way.
 inline Vec3 to_game(Vec3 v) {return {-v.x,v.y,-v.z};}

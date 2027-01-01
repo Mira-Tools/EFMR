@@ -10,6 +10,7 @@
 #include "game/cloth_tune.h"
 #include "game/voices.h"
 #include "game/dance.h"
+#include "game/bone_rules.h"
 #include "game/sounds.h"
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
@@ -77,6 +78,7 @@ static void present_scripts() {
         squad::on_frame();
         dance::on_frame();
         nodes::on_frame();
+        rules::on_frame();
         materials::on_frame();
         ink::on_frame();
         state::on_frame();
@@ -150,6 +152,7 @@ static void present_scripts() {
         rt->scripts.present(f);
         uid::script_hud(rt->scripts,hidden);
         nodes::publish(rt->scripts,hidden);
+        rules::publish(rt->scripts,hidden);
         materials::publish(rt->scripts,hidden);
         sounds::publish(rt->scripts,hidden);
     }

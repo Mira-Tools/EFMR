@@ -17,7 +17,8 @@ struct LocalPose {
 static_assert(sizeof(LocalPose)==28);
 struct Shift {
     Vec3 offset{};
-    Quat turn{0,0,0,1};
+    Quat turn{0,0,0,1};  // in the parent's axes
+    Quat after{0,0,0,1}; // in the node's own
     bool operator==(const Shift &o) const {return !std::memcmp(this,&o,sizeof(o));}
 };
 
@@ -44,7 +45,7 @@ public:
             return restore?std::optional(original):std::nullopt;
         }
         shifted=true;
-        return LocalPose{original.position+shift.offset,camera::normalize(shift.turn*original.rotation)};
+        return LocalPose{original.position+shift.offset,camera::normalize(shift.turn*original.rotation*shift.after)};
     }
     // What the engine reads back after a write.
     void wrote(const LocalPose &now) {written=now;}

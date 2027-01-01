@@ -311,9 +311,10 @@ void Compiler::load_file(const File &f) {
             if (mod || modsFolder.empty()) load_animation(f,s);
             continue;
         }
-        if (native && (s.name.starts_with("nativenode") || s.name.starts_with("nativeenginematerial"))) {
+        if (native && (s.name.starts_with("nativenode") || s.name.starts_with("nativeenginematerial") || s.name.starts_with("nativebonerule"))) {
             if (mod || modsFolder.empty())
-                s.name.starts_with("nativenode")?load_engine_node(f,s):load_engine_material(f,s);
+                s.name.starts_with("nativenode")?load_engine_node(f,s):
+                s.name.starts_with("nativebonerule")?load_bone_rule(f,s):load_engine_material(f,s);
             continue;
         }
         if (native && s.name.starts_with("nativeprop")) {load_prop(s);continue;}

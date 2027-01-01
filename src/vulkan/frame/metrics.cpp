@@ -8,6 +8,7 @@
 #include "game/cloth_tune.h"
 #include "game/voices.h"
 #include "game/dance.h"
+#include "game/bone_rules.h"
 #include "game/sounds.h"
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
@@ -216,6 +217,7 @@ void log_frame() {
         squad::report(rt->log);
         dance::report(rt->log);
         nodes::report(rt->log);
+        rules::report(rt->log);
         materials::report(rt->log);
         ink::report(rt->log);
         state::report(rt->log);
