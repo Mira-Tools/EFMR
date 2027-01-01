@@ -10,7 +10,7 @@ int main() {
     const auto good=parse_settings("\xef\xbb\xbf; note\r\n[Voices]\r\nenabled = on\r\nchr_0003_endminf = Japanese\r\nNPC.Some-one=kr\r\n");
     CHECK(good.valid && good.active() && good.speakers==(std::vector<Choice>{{"chr_0003_endminf",Japanese},{"NPC.Some-one",Korean}}));
     CHECK(parse_settings("[voices]\na=cn\nb=en\nc=ja\nd=ko\n").speakers==(std::vector<Choice>{{"a",Chinese},{"b",English},{"c",Japanese},{"d",Korean}}));
-    CHECK(!parse_settings("[voices]\nenabled=off\na=english\n").active() && !parse_settings("[voices]\n").active());
+    CHECK(!parse_settings("[voices]\nenabled=off\na=english\n").active() && parse_settings("[voices]\n").active());
     for (const char *bad:{"","a=english\n","[other]\na=english\n","[voices]\na\n","[voices]\na=french\n","[voices]\na=\n","[voices]\n=english\n",
                           "[voices]\na=english\na=korean\n","[voices]\na b=english\n","[voices]\nenabled=yes\n","[voices]\nenabled=on\nenabled=on\n",
                           "[voices]\n[voices]\n","[voices]\n\xe4\xb8\xad=english\n"}) CHECK(!parse_settings(bad).valid);

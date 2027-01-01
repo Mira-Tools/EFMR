@@ -16,7 +16,8 @@ using Choice=std::pair<std::string,Language>; // the game's name of a speaker
 struct Settings {
     bool present{},enabled=true,valid=true;
     std::vector<Choice> speakers;
-    bool active() const {return present && enabled && !speakers.empty();}
+    // Also without a speaker: the log then tells the names of those who talk.
+    bool active() const {return present && enabled;}
     bool operator==(const Settings &) const=default;
 };
 Settings parse_settings(std::string_view text);
