@@ -36,7 +36,7 @@ enum class Op : unsigned char {
     DrawIndirect, RenderIndirect, DispatchIndirect, Palette, NativeTranslucent, FollowAnchor, Follow,
     BranchInstances, FilterAssign, FilterSlots, ExtractConstants,
     CheckPixels, SetLiteral, ClearBinding, BindGeometry, Sound, Missing, StoreElement,
-    Test, TestAll, TestAny, SetScalar
+    MoveCoordinates, Test, TestAll, TestAny, SetScalar
 };
 struct Instruction {
     Op op{};

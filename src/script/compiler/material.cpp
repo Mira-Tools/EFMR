@@ -15,6 +15,17 @@ Instruction Compiler::material_command(SV key,string value) {
         }
         throw Fault{"unknown material operation"};
     }
+    if (const auto index=moved_index(key);index>=0) {
+        program.stats.features.uvTransform=true;
+        if (value=="null") return {Op::MoveCoordinates,Id(index)};
+        const auto parts=split(value);
+        std::array<Id,5> values{};
+        if (parts.size()!=4) throw Fault{"expected scale and offset of the coordinates"};
+        for (size_t i=0;i<parts.size();++i)
+            if (!(values[i]=expression(parts[i]))) throw Fault{"empty coordinate transform"};
+        program.args.push_back(values);
+        return {Op::MoveCoordinates,Id(index),1,Id(program.args.size()-1)};
+    }
     key.remove_prefix(materialPrefix.size());
     if (key=="no_fade") {
         if (value.empty()) throw Fault{"missing fade control"};

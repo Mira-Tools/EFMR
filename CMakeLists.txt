@@ -226,6 +226,7 @@ add_library(efruntime STATIC
   src/shader/cutout.cpp
   src/shader/shadow_coverage.cpp
   src/shader/discard.cpp src/shader/discard.h
+  src/shader/draw_edits.cpp src/shader/draw_edits.h
   src/shader/depth_uv.cpp src/shader/depth_uv.h
   src/shader/vertex_passthrough.cpp src/shader/vertex_passthrough.h
   src/shader/vertex_uv_edit.cpp src/shader/vertex_uv_edit.h
@@ -302,6 +303,7 @@ add_library(efruntime STATIC
   src/vulkan/draw/custom_state.cpp src/vulkan/draw/custom_state.h
   src/vulkan/draw/depth_probe.h
   src/vulkan/draw/effects.cpp
+  src/vulkan/draw/edit_variants.cpp src/vulkan/draw/edit_variants.h
   src/vulkan/draw/graphics_cache.h src/vulkan/draw/graphics_cache.cpp
   src/vulkan/draw/indexed_draw.cpp
   src/vulkan/draw/scripted_draw.cpp src/vulkan/draw/vertex_draw.cpp
@@ -490,7 +492,7 @@ add_executable(image_binding_tests tests/image_binding.cpp)
 target_compile_definitions(image_binding_tests PRIVATE VK_NO_PROTOTYPES)
 target_link_libraries(image_binding_tests PRIVATE efruntime user32)
 add_test(NAME image_binding COMMAND image_binding_tests)
-foreach(test IN ITEMS vertex_uv depth_cutout cutout_report glow_report mask_rule fade_rule single_shadow material_rule normal_gate sample_usage)
+foreach(test IN ITEMS vertex_uv depth_cutout cutout_report glow_report mask_rule fade_rule single_shadow material_rule normal_gate sample_usage draw_edits)
   add_executable(${test}_tests tests/${test}.cpp)
   target_include_directories(${test}_tests PRIVATE vendor/SPIRV-Headers/include)
   target_compile_definitions(${test}_tests PRIVATE VK_NO_PROTOTYPES)
@@ -724,6 +726,9 @@ if(EF_GPU_TEST)
   add_executable(custom_state_gpu_tests tests/custom_state_gpu.cpp tests/ttl_device.h)
   target_link_libraries(custom_state_gpu_tests PRIVATE efruntime Vulkan::Vulkan)
   add_test(NAME custom_state_gpu COMMAND custom_state_gpu_tests)
+  add_executable(draw_edits_gpu_tests tests/draw_edits_gpu.cpp tests/ttl_device.h)
+  target_link_libraries(draw_edits_gpu_tests PRIVATE efruntime Vulkan::Vulkan)
+  add_test(NAME draw_edits_gpu COMMAND draw_edits_gpu_tests)
   add_executable(gpu_tests tests/gpu.cpp tests/gpu_texel_fixture.h tests/glow_fixture.h tests/pose_gate_fixture.h tests/gpu_depth_fixture.h
     tests/indirect_capture_fixture.h tests/luminance_fixture.h tests/shader_override_fixture.h
     tests/target_binding_fixture.h
@@ -758,12 +763,12 @@ if(EF_GPU_TEST)
   # The test explicitly enables core and synchronization validation. Isolate
   # unrelated, potentially stale third-party overlay manifests in its process.
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ttl-empty-implicit")
-  set_tests_properties(ttl_compositor ttl_capture ttl_replay position_projection custom_state_gpu PROPERTIES RESOURCE_LOCK gpu_fixture
+  set_tests_properties(ttl_compositor ttl_capture ttl_replay position_projection custom_state_gpu draw_edits_gpu PROPERTIES RESOURCE_LOCK gpu_fixture
     ENVIRONMENT "VK_IMPLICIT_LAYER_PATH=${CMAKE_CURRENT_BINARY_DIR}/ttl-empty-implicit"
     ENVIRONMENT_MODIFICATION "VK_INSTANCE_LAYERS=unset:"
     FAIL_REGULAR_EXPRESSION "Validation Error|VUID-" TIMEOUT 35)
   if(DEFINED ENV{VULKAN_SDK})
-    set_property(TEST ttl_compositor ttl_capture ttl_replay position_projection custom_state_gpu APPEND PROPERTY ENVIRONMENT "VK_LAYER_PATH=$ENV{VULKAN_SDK}/Bin")
+    set_property(TEST ttl_compositor ttl_capture ttl_replay position_projection custom_state_gpu draw_edits_gpu APPEND PROPERTY ENVIRONMENT "VK_LAYER_PATH=$ENV{VULKAN_SDK}/Bin")
   endif()
   add_executable(present_tests tests/present.cpp tests/overlay_fixture.h tests/present_layers.h tests/present_palette.h)
   target_link_libraries(present_tests PRIVATE efruntime Vulkan::Vulkan user32)

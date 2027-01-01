@@ -6,6 +6,7 @@
 #include "depth_cutout.h"
 #include "pipeline_recipe.h"
 #include "variants.h"
+#include "edit_variants.h"
 #include <algorithm>
 #include <cstring>
 
@@ -49,15 +50,30 @@ void route_glow(const GraphicsPipeline &g,Input &in) {
 }
 
 namespace {
+// `input` is given where the draw's edits may join the effect.
 bool bind_effect(VkCommandBuffer cmd,GraphicsPipeline &layout,GraphicsPipeline::Variant &effect,const ef::Packet &packet,
-                 BatchDraw &draw,bool rain,u32 customMask=0,CutoutError *failure=nullptr) {
+                 BatchDraw &draw,bool rain,u32 customMask=0,CutoutError *failure=nullptr,const ef::Input *input=nullptr) {
     auto fail=[&](CutoutError why) {if (failure) *failure=why;return false;};
     const bool custom=customMask!=0;
     const bool shadow=effect.mode==FragmentMode::TranslucentShadow;
-    auto visible=packet.noFade && !custom && !shadow?no_fade_pipeline(layout,&effect,draw.wide,rain):nullptr;
-    const auto pipeline=custom?draw.pipeline:visible?visible:effect_pipeline(layout,effect,draw.wide,rain);
+    const bool plain=effect.mode==FragmentMode::NoFade;
+    std::optional<EditKey> edited;
+    std::shared_ptr<CustomPipeline> editor;
+    if (input && packet.edits && (plain || effect.enabled[rain]))
+        if ((edited=edit_key(layout,*input,packet,effect.mode,draw.wide,rain)) &&
+            // The compositor only replays the variants it knows.
+            !(packet.opacity && packet.opacity->lit)) editor=edit_pipeline(layout,*edited);
+    if (plain && !editor) {
+        if (edited) ++rt->metrics.unavailableEdits;
+        return false;
+    }
+    auto visible=packet.noFade && !custom && !shadow && !editor?no_fade_pipeline(layout,&effect,draw.wide,rain):nullptr;
+    const auto pipeline=editor?editor->pipeline:custom?draw.pipeline:visible?visible:effect_pipeline(layout,effect,draw.wide,rain);
     if (!pipeline) return fail(CutoutError::Pipeline);
-    draw.noFade=visible!=nullptr;
+    draw.noFade=visible!=nullptr || (editor && edited->noFade);
+    const auto edits=editor?packet.edits:nullptr;
+    if (edits) ++rt->metrics.edits;
+    else if (edited) ++rt->metrics.unavailableEdits;
     auto d=rt->device;
     auto &recording=rt->recordings[cmd];
     std::array<std::shared_ptr<ef::Texture>,3> textures;
@@ -68,14 +84,16 @@ bool bind_effect(VkCommandBuffer cmd,GraphicsPipeline &layout,GraphicsPipeline::
     if (activeMask && (activeMask>rt->scripts.shader_rules().size() ||
         !rt->scripts.shader_rules()[activeMask-1].mask)) return fail(CutoutError::Texture);
     if (legacy && !custom) {
-        if (visible) recording.pin(layout.visibleScripts[draw.wide]);
+        if (editor) recording.pin(editor);
+        else if (visible) recording.pin(layout.visibleScripts[draw.wide]);
         else pin_script(cmd,layout,draw.wide);
     }
     // A cutout-only shader uses binding 2 directly. Avoid allocating a
     // parameter buffer or a dummy emission texture for depth passes.
-    const bool uniform=legacy || shadow || effect.mode==FragmentMode::Glow || effect.mode==FragmentMode::MaskedGlow;
+    const bool emits=effect.mode==FragmentMode::Glow || effect.mode==FragmentMode::MaskedGlow;
+    const bool uniform=legacy || shadow || emits || edits;
     const bool mask=legacy || shadow || effect.mode==FragmentMode::Cutout || effect.mode==FragmentMode::MaskedGlow;
-    bool used[]={uniform,uniform,mask,rain || translated};
+    bool used[]={uniform,legacy || shadow || emits,mask,rain || translated};
     if (custom) for (u32 i=0;i<4;++i) used[i]=(customMask&(1u<<i))!=0;
     for (u32 i=0;i<views.size();++i) {
         if (!used[i+1]) continue;
@@ -94,7 +112,8 @@ bool bind_effect(VkCommandBuffer cmd,GraphicsPipeline &layout,GraphicsPipeline::
         shift={p.alpha,float(p.channel),float(p.invert),float(bool(p.mask.data))};
     }
     auto &last=recording.effects;
-    if (!recording.replay && last.set && last.customMask==customMask && last.maskRule==activeMask && last.views==views && (legacy?
+    if (!recording.replay && last.set && last.customMask==customMask && last.maskRule==activeMask && last.views==views &&
+        (last.edits==edits || (last.edits && edits && *last.edits==*edits)) && (legacy?
         last.params && !memcmp(last.params->data(),packet.params->data(),sizeof(*packet.params)):
         !last.params && last.shift==shift)) {
         draw.extra=last.set;
@@ -114,12 +133,20 @@ bool bind_effect(VkCommandBuffer cmd,GraphicsPipeline &layout,GraphicsPipeline::
     VkDescriptorBufferInfo buffer{};
     if (used[0]) {
         auto params=legacy?std::span<const float>(*packet.params):std::span<const float>(shift);
-        std::array<float,1028> extended;
-        if (translated) {
+        std::array<float,1028+sizeof(DrawEdits::rows)/sizeof(float)> extended;
+        if (translated || edits) {
             std::copy(params.begin(),params.end(),extended.begin());
-            extended[1024]=float(activeMask);
-            extended[1025]=extended[1026]=extended[1027]=0;
-            params=extended;
+            auto count=params.size();
+            if (legacy) {
+                extended[1024]=float(activeMask);
+                extended[1025]=extended[1026]=extended[1027]=0;
+                count=1028;
+            }
+            if (edits) {
+                std::memcpy(extended.data()+count,edits->rows.data(),sizeof(edits->rows));
+                count+=sizeof(edits->rows)/sizeof(float);
+            }
+            params=std::span(extended).first(count);
         }
         auto data=stream(cmd,{reinterpret_cast<const unsigned char *>(params.data()),params.size_bytes()});
         if (!data.buffer) return fail(CutoutError::Upload);
@@ -152,7 +179,7 @@ bool bind_effect(VkCommandBuffer cmd,GraphicsPipeline &layout,GraphicsPipeline::
         recording.replay->rememberEffect(set,layout.layout->extended,layout.layout->extras,{writes,count},bank.pool);
     draw.extra=set;
     draw.pipeline=pipeline;
-    last={legacy?packet.params:nullptr,shift,views,set,customMask,activeMask};
+    last={legacy?packet.params:nullptr,shift,views,set,customMask,activeMask,edits};
     ++rt->metrics.effectsBuilt;
     return true;
 }
@@ -162,13 +189,13 @@ bool bind_custom_parameters(VkCommandBuffer cmd,GraphicsPipeline &layout,const e
     return packet.params && bind_effect(cmd,layout,layout.script,packet,draw,false,used);
 }
 
-void prepare_fx(VkCommandBuffer cmd,GraphicsPipeline &layout,const ef::Input &input,const ef::Packet &packet,BatchDraw &draw) {
+static void prepare_effects(VkCommandBuffer cmd,GraphicsPipeline &layout,const ef::Input &input,const ef::Packet &packet,BatchDraw &draw) {
     if (input.translucentShadow && packet.opacity && !packet.opacity->lit && layout.recipe &&
         layout.layout && layout.layout->extended && layout.perVertex[0] && layout.perVertex[2]) {
         if (!layout.ps.uv0 && !layout.recipe->depthFragment) prepare_depth_cutout(layout);
         if (layout.ps.uv0 || layout.recipe->depthFragment) {
             layout.shadow.enabled[0]=true;
-            if (bind_effect(cmd,layout,layout.shadow,packet,draw,false)) return;
+            if (bind_effect(cmd,layout,layout.shadow,packet,draw,false,0,nullptr,&input)) return;
         }
         if (!packet.cutout.data && !packet.params) return;
     }
@@ -186,12 +213,12 @@ void prepare_fx(VkCommandBuffer cmd,GraphicsPipeline &layout,const ef::Input &in
         prepare_depth_cutout(layout);
     auto &effect=layout.effect(bool(packet.glow),bool(packet.cutout.data),rain);
     CutoutError failure{};
-    bool bound=bind_effect(cmd,layout,effect,packet,draw,rain,0,&failure);
+    bool bound=bind_effect(cmd,layout,effect,packet,draw,rain,0,&failure,&input);
     if (rain) {
         if (bound) ++rt->metrics.rainSamples;
         else {
             ++rt->metrics.unavailableRain;
-            if (packet.glow || packet.cutout.data) bound=bind_effect(cmd,layout,effect,packet,draw,false,0,&failure);
+            if (packet.glow || packet.cutout.data) bound=bind_effect(cmd,layout,effect,packet,draw,false,0,&failure,&input);
         }
     }
     const bool maskOnly=bound && effect.mode==FragmentMode::Cutout;
@@ -203,7 +230,7 @@ void prepare_fx(VkCommandBuffer cmd,GraphicsPipeline &layout,const ef::Input &in
         else {
             ++rt->metrics.unavailableCutouts;
             rt->metrics.cutoutMisses.note(input,layout,draw.wide,failure);
-            if (packet.glow) bound=bind_effect(cmd,layout,layout.glow,packet,draw,false,0,&failure);
+            if (packet.glow) bound=bind_effect(cmd,layout,layout.glow,packet,draw,false,0,&failure,&input);
         }
     }
     if (packet.glow) {
@@ -213,5 +240,12 @@ void prepare_fx(VkCommandBuffer cmd,GraphicsPipeline &layout,const ef::Input &in
             rt->metrics.glowMisses.note(input,layout,draw.wide,maskOnly,failure);
         }
     }
+}
+
+void prepare_fx(VkCommandBuffer cmd,GraphicsPipeline &layout,const ef::Input &input,const ef::Packet &packet,BatchDraw &draw) {
+    if (packet.params || packet.glow || packet.cutout.data || packet.rainSample.data ||
+        (input.translucentShadow && packet.opacity)) prepare_effects(cmd,layout,input,packet,draw);
+    // Edits of a draw without an effect, or of a pass that cannot show it.
+    if (packet.edits && !draw.pipeline) bind_effect(cmd,layout,layout.plain,packet,draw,false,0,nullptr,&input);
 }
 } // namespace ef::vk

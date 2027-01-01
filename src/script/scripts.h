@@ -84,6 +84,15 @@ struct Glow {
     View texture;
     std::array<float,4> shift{0,0,0,1};
 };
+// Edits of one draw that sit between its mesh and the game's shading.
+struct DrawEdits {
+    // Scale and offset of UV0, then of the coordinates of single textures:
+    // diffuse, lightmap, normal, glow and cutout.
+    static constexpr unsigned moves=6;
+    std::array<std::array<float,4>,8> rows{}; // the uniform block
+    uint8_t moved{}; // which of the first six differ from the identity
+    bool operator==(const DrawEdits &) const=default;
+};
 enum class TargetRoute { Inherit, BackBuffer, Resource, Unsupported };
 struct TargetBinding {
     TargetRoute route{};
@@ -115,6 +124,7 @@ struct Packet {
     u32 instances{}, start{};
     std::shared_ptr<std::array<float,1024>> params;
     std::shared_ptr<const Glow> glow;
+    std::shared_ptr<const DrawEdits> edits;
     std::shared_ptr<const GraphicsPass> graphics;
     View cutout,rainSample;
     bool namedMaterial{},noFade{},auxiliaryGlow{};
@@ -142,6 +152,7 @@ struct MaterialFeatures {
     bool followScale{},animation{},animationDrivers{};
     bool engineNodes{},engineMaterials{},boneRules{};
     bool sound{},prop{},motionClock{};
+    bool uvTransform{};
 };
 struct Statistics {
     size_t files{}, sections{}, actions{}, overrides{}, selectors{}, callbacks{}, shaders{}, keys{}, invalid{};

@@ -339,6 +339,7 @@ template<bool Tolerant> void Machine::run_commands(List &list,unsigned depth,siz
         case Op::SaveMaterial: case Op::RestoreMaterial: case Op::DiscardTexture:
         case Op::ActiveTexture: case Op::ActiveParameter: case Op::NoFade:
             set_material(i);break;
+        case Op::MoveCoordinates: move_coordinates(i);break;
         case Op::Store: {
             auto &src=view(i.b);
             auto data=src.read();

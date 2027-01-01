@@ -135,6 +135,41 @@ material = clear-textures
 
 `clear-effects` and `clear-textures` clear the active group while preserving any newly staged values. To clear both groups and their pending values use `material = clear`. Restart after first enabling a capability that changes shader variants. F10 reloads scripts and textures on existing pipelines.
 
+## Moving texture coordinates
+
+Declare `uv-transform` to scale and shift the coordinates of one draw, for scrolling patterns and picture sheets. The transform is applied in front of the game's sampling and never reaches another draw.
+
+```ini
+material.uv = 1, 1, time * 0.1 % 1, 0
+material.glow.uv = 2, 2, 0, $pulse
+drawindexed = 300, 0, 0
+
+; The cells of a 4 x 2 sheet, 12 per second
+$cell = time * 12 // 1 % 8
+material.uv = 0.25, 0.5, $cell % 4 * 0.25, $cell // 4 * 0.5
+drawindexed = 60, 300, 0
+material.uv = null
+```
+
+The four values are the scale of u and v, then the offset. Each is an expression, so a variable, an [animation driver or a curve](animation.md#duration-and-frequency-drivers) can supply it.
+
+| Field | Moves |
+| --- | --- |
+| `material.uv` | every read of UV0: the game's textures, the emission and the cutout map |
+| `material.diffuse.uv`, `.lightmap.uv`, `.normal.uv` | the samples of that texture, whatever the game did to its coordinates before |
+| `material.glow.uv`, `material.cutout.uv` | the emission or cutout map |
+
+- A field takes effect at once, like `no_fade`, and lasts until it is set again, set to `null` or cleared by `material = clear`. The save modes keep it. Both a transform of everything and one of a single texture apply, in this order.
+- A cutout moves in the depth and shadow passes as well. `material.uv` also moves the coordinates of a game program that tests coverage there.
+- Textures repeat, and every level of detail does too: leave a margin between the cells of a sheet, or store it without mips. Keep an offset small with `% 1`, a large one loses precision.
+- Identity values cost nothing. Any other value selects a program of its own, once per combination of moved fields and pass. The values themselves never compile anything.
+- A program whose reads cannot be moved as a whole keeps the original coordinates. A [translucent draw](#translucent-geometry) keeps them in its lit pass, since the compositor only repeats programs it knows. Draws with a custom shader are left to their author.
+- Scripts outside of a native package, `.ini` or `.vkini`, accept the same fields without a declaration. The DX11 loader skips the lines.
+
+Restart the game when a package first uses this. The interval log counts moved draws as `draw edits` and those without a usable program as `unavailable`.
+
+Checked offline on compiled programs and pixel by pixel on the graphics card. Not yet seen in the game.
+
 ## Reading and restoring materials
 
 Declare `material-state` from 0.1.0.86 for callbacks that read staged fields or temporarily replace another material. Texture reads return the pending view by reference. Numeric reads use the pending value or its default. Applying a group resets its pending fields.

@@ -168,6 +168,8 @@ struct Machine {
         View cutout,rain,emission,discard;
         std::array<float,AppliedCount> controls{};
         std::shared_ptr<const Glow> effects;
+        // Replaced as a whole, so that emitted draws keep theirs.
+        std::shared_ptr<const DrawEdits> edits;
         std::optional<bool> noFade;
         bool applied{};
         bool bind(const Input &input,DrawSlots *slots,const NativeOptions &options) const;
@@ -317,6 +319,7 @@ struct Machine {
     // Only a tolerant run stores the position of each command.
     template<bool Tolerant> void run_commands(List &list,unsigned depth,size_t pc,size_t *at);
     void set_material(const Instruction &instruction);
+    void move_coordinates(const Instruction &instruction);
     void bind(const Transfer &transfer);
     void assign(const Transfer &transfer,View value,std::optional<int> element={});
     struct Range { Id name{}; int first{}; u32 count{}; bool pool{}; };
@@ -371,6 +374,7 @@ struct Machine {
     void texture_desc(Data &data,const Decl &decl);
     void emit(const Instruction &cmd);
     void capture(Packet &packet);
+    void capture_material(Packet &packet);
     void draw_text(u32 count,u32 start);
     bool clear_overlay(const View &view,const std::array<float,4> &color);
     void draw_overlay(const Instruction &i);

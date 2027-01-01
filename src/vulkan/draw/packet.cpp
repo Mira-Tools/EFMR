@@ -220,7 +220,8 @@ static bool prepare_material(VkCommandBuffer cmd,const CommandState &s,GraphicsP
     }
     draw.step="effect";
     if (!draw.pipeline && (((!packet.graphics || packet.blendConstants) && packet.params) || packet.glow ||
-                           packet.cutout.data || packet.rainSample.data || (in.translucentShadow && packet.opacity)))
+                           packet.cutout.data || packet.rainSample.data || packet.edits ||
+                           (in.translucentShadow && packet.opacity)))
         prepare_fx(cmd,layout,in,packet,draw);
     if (!draw.pipeline && packet.noFade) {
         draw.pipeline=no_fade_pipeline(layout,nullptr,draw.wide,false);

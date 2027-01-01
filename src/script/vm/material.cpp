@@ -106,9 +106,27 @@ void Machine::set_material(const Instruction &i) {
     }
 }
 
+void Machine::move_coordinates(const Instruction &i) {
+    if (!input) throw Fault{"material outside a draw"};
+    constexpr std::array<float,4> identity{1,1,0,0};
+    auto value=identity;
+    if (i.b) for (size_t k=0;k<value.size();++k) {
+        value[k]=eval(program.args[i.c][k]);
+        if (!std::isfinite(value[k])) throw Fault{"non-finite coordinate transform"};
+    }
+    const auto bit=uint8_t(1u<<i.a);
+    if (value==identity && (!native || !native->edits || !(native->edits->moved&bit))) return;
+    if (!native) native.emplace();
+    auto next=native->edits?std::make_shared<DrawEdits>(*native->edits):std::make_shared<DrawEdits>();
+    const bool none=value==identity;
+    next->rows[i.a]=none?std::array<float,4>{}:value;
+    next->moved=none?next->moved&~bit:next->moved|bit;
+    native->edits=*next==DrawEdits{}?nullptr:std::move(next);
+}
+
 bool Machine::AppliedMaterial::bind(const Input &input,DrawSlots *slots,const NativeOptions &options) const {
     const bool canEmit=options.glow && emission.data && input.outputs==3 && input.allowImplicitGlow;
-    bool changed=noFade.value_or(false) || (controls[EffectsEnabled] && (cutout.data || canEmit));
+    bool changed=edits || noFade.value_or(false) || (controls[EffectsEnabled] && (cutout.data || canEmit));
     if (!controls[TexturesEnabled]) return changed;
     if (discard.data && input.discardSlot>=0 && u32(input.discardSlot)<input.pixelViews && input.discardSlot<128) {
         if (slots) slots->bind(DrawSlots::PixelViews,input.discardSlot,discard);

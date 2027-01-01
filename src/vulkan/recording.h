@@ -2,6 +2,7 @@
 #include "resources/buffers.h"
 #include "resources/upload_ranges.h"
 
+namespace ef {struct DrawEdits;}
 namespace ef::ttl {struct ReplayResources;struct Pending;}
 namespace ef::vk {
 struct ArgumentCapture;
@@ -59,6 +60,7 @@ struct Recording {
         std::array<VkImageView,3> views{};
         VkDescriptorSet set{};
         u32 customMask{},maskRule{};
+        std::shared_ptr<const ef::DrawEdits> edits;
     } effects;
     std::vector<Replacement> scratch;
     std::unordered_map<VkDescriptorSetLayout,Bank> setPools;

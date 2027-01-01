@@ -111,6 +111,12 @@ void Machine::finish_draw(bool failed) {
 }
 
 void Machine::capture(Packet &packet) {
+    capture_material(packet);
+    // A custom shader reads what its author gives it.
+    if (native && native->edits && !packet.graphics) packet.edits=native->edits;
+}
+
+void Machine::capture_material(Packet &packet) {
     if (!input->normalChecks.empty() && !out->nativeOnly && smooth_normal_enabled())
         packet.smoothNormal=true;
     if (drawing && drawing->graphics) {

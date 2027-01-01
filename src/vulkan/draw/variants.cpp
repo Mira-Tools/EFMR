@@ -198,7 +198,8 @@ void plan_variants(const VkGraphicsPipelineCreateInfo &info,VkPipelineCache cach
     const bool depthMask=scripts.features.cutout && layout.perVertex[2] && !layout.ps.outputs &&
         !layout.ps.inputFormat[0] && (layout.vs.outputFormat[0]==VK_FORMAT_R32G32_SFLOAT ||
             (!layout.vs.outputFormat[0] && layout.vs.inputFormat[1]==VK_FORMAT_R32G32_SFLOAT));
-    if (!candidates && !((scripts.graphicsPasses || scripts.normalRules || canFade || depthMask || legacyFade ||
+    const bool edits=scripts.features.uvTransform && layout.pixelSource && (layout.ps.uv0 || !layout.ps.sampled.empty());
+    if (!candidates && !((scripts.graphicsPasses || scripts.normalRules || canFade || depthMask || legacyFade || edits ||
                          layout.translucentLit || layout.translucentShadow) &&
                          layout.perVertex[0])) return;
     rt->metrics.possibleVariants+=candidates;

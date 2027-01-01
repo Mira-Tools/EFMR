@@ -299,6 +299,9 @@ void log_frame() {
         rt->metrics.glowMisses.append(out);
         out<<'\n';
     }
+    if (rt->metrics.edits || rt->metrics.unavailableEdits)
+        out<<"draw edits="<<std::exchange(rt->metrics.edits,0ull)
+               <<" unavailable="<<std::exchange(rt->metrics.unavailableEdits,0ull)<<'\n';
     if (rt->metrics.noFade) out<<"nativeNoFade="<<std::exchange(rt->metrics.noFade,0ull)<<'\n';
     if (rt->metrics.screenFade || rt->metrics.screenOpacity || rt->metrics.screenCoverage)
         out<<"visible modules distance="<<std::exchange(rt->metrics.screenFade,0u)

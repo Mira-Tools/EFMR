@@ -1,5 +1,6 @@
 #include "compiler.h"
 #include "post_flow.h"
+#include "script/material_fields.h"
 #include "target.h"
 #include "verified_shader.h"
 #include <algorithm>
@@ -228,7 +229,7 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 if (key=="skeleton.observe")
                     program.imports.at(op.a).observe=program.stats.features.poseStatus=true;
                 code.push_back(op);
-            } else if (native && (key=="material" || key.starts_with("material."))) {
+            } else if ((native && (key=="material" || key.starts_with("material."))) || moved_index(key)>=0) {
                 if (section.name=="present" || section.name=="constants" || section.name=="key")
                     throw Fault{"material outside a draw"};
                 code.push_back(material_command(key,std::move(value)));

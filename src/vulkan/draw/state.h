@@ -112,6 +112,15 @@ struct ComputePipeline {
 };
 struct WarmVariant;
 struct WarmExtras;
+// The edits of a draw that one pipeline has to carry on top of a material
+// variant. Everything here changes the program, the values never do.
+struct EditKey {
+    FragmentMode mode=FragmentMode::NoFade; // NoFade: no material variant
+    bool wide{},rain{},noFade{};
+    uint8_t moved{}; // bits of DrawEdits::moved that this pass reads
+    std::array<int8_t,3> textures{-1,-1,-1}; // pixel slots of the moved base textures
+    auto operator<=>(const EditKey &) const=default;
+};
 struct GraphicsPipeline {
     RestorePipeline restore;
     PassTargets targets;
@@ -156,6 +165,10 @@ struct GraphicsPipeline {
     std::shared_ptr<CustomPipeline> visibleScripts[2];
     Variant rain{FragmentMode::Rain},shadow{FragmentMode::TranslucentShadow};
     std::map<std::tuple<FragmentMode,bool,bool>,VkPipeline> noFade;
+    Variant plain{FragmentMode::NoFade};
+    // Null for a combination that this pipeline cannot carry. Recordings
+    // hold on to those with ShaderRegex edits, which a reload drops.
+    std::map<EditKey,std::shared_ptr<CustomPipeline>> edits;
     VkPipeline postfx{};
     ef::Postfx postfxEffect{};
     // HDR scene twins on the runtime's pass: as the game, and without radial blur.
@@ -179,11 +192,13 @@ struct GraphicsPipeline {
             else if (script.pipeline[i][0]) api.DestroyPipeline(device,script.pipeline[i][0],nullptr);
         }
         script=Variant{FragmentMode::Script};
+        std::erase_if(edits,[](const auto &item) {return item.first.mode==FragmentMode::Script;});
     }
     void release_variants(VkDevice device) {
         clear_script(device);
         if (wide) api.DestroyPipeline(device,wide,nullptr);
         for (auto &[_,handle]:noFade) if (handle) api.DestroyPipeline(device,handle,nullptr);
+        edits.clear();
         if (postfx) api.DestroyPipeline(device,postfx,nullptr);
         for (auto twin:scene) if (twin) api.DestroyPipeline(device,twin,nullptr);
         for (auto *variant:{&glow,&masked,&rain,&shadow})

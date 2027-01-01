@@ -83,6 +83,7 @@ struct Manifest {
                     else if (feature=="native-prop" && !features.prop) features.prop=true;
                     else if (feature=="motion-clock" && !features.motionClock) features.motionClock=true;
                     else if (feature=="native-sound" && !features.sound) features.sound=true;
+                    else if (feature=="uv-transform" && !features.uvTransform) features.uvTransform=true;
                     else return "unsupported capability "+feature;
                 }
             } else if (field=="proportion_read") {
