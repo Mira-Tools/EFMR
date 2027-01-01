@@ -291,6 +291,30 @@ int rules_checks(Module &s,Node *first,Node *second,const std::function<void(int
     stop();
     frame(2);
     CHECK(!s.show && !r.models[0].lent && turned(pad(first))<.05f && std::abs(turned(first->find(u"Bip001_R_Clavicle")->local.rotation)-10)<.05f);
+    // A rule and a hand on its anchor can turn the same bone, also one that
+    // a converted dance leaves to the game. Neither adds to itself.
+    auto elbow=arm;
+    elbow.target="Bip001_R_Forearm";
+    elbow.curve={{-180,10}};
+    r.publishedRules={{"a.efvk","nativebonerule","chr_lead_postmodel",elbow}};
+    r.publishedOrder={0};
+    r.publishedValues={{1,true}};
+    ++r.publishedLayout;
+    ++r.revision;
+    frame(2);
+    auto *forearm=first->find(u"Bip001_R_Forearm");
+    CHECK(std::abs(turned(forearm->local.rotation)-10)<.05f);
+    show=converted();
+    show->set.contacts={c};
+    order(show);
+    frame(4);
+    const auto bent=forearm->local.rotation;
+    CHECK(s.show && s.dancers[0].baked && s.dancers[0].ruled && s.grips.size()==1 && turned(bent)>15);
+    frame(40);
+    CHECK(camera::same_rotation(forearm->local.rotation,bent));
+    stop();
+    frame(2);
+    CHECK(!s.show && std::abs(turned(forearm->local.rotation)-10)<.05f);
     // Nothing is left when the rules go.
     r.publishedRules.clear();
     r.publishedOrder.clear();

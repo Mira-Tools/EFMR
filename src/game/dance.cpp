@@ -871,6 +871,9 @@ void advance(Module &s) {
         mix(s,d,0,d.standIn<0?w:1);
         d.asked.clear();
         d.carried=false;
+        // A rule takes a pose that is not its own for a new one of the game
+        // and would turn the bone further in every frame.
+        for (const auto &l:d.loose) if (same(s.actors.local(l.object),l.written)) s.actors.place(l.object,l.game);
         d.ruled=rules::pose(d.rig.animator,std::span(d.objects).first(body),std::span(d.written).first(body));
     }
     if (!s.grips.empty()) hold(s);
