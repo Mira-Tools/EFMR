@@ -102,11 +102,14 @@ void Skeleton::clear_slot(u32 slot) {
     auto &layout=state->layout;
     const auto bytes=2ull*layout.bones*rowsPerBone*rowBytes;
     const auto begin=implicitRows*rowBytes+slot*bytes;
-    auto prior=view.data->zeroFrom;
+    const auto prior=view.data->zeroFrom;
+    BlockNames names(view.data->blocks,prior);
+    names.touch(begin,bytes);
     recycle_palette(*view.data,state->spare);
     auto data=view.write();
     std::fill_n(data.data()+begin,bytes,0);
     view.data->zeroFrom=prior;
+    view.data->blocks=names.finish();
     state->revisions[slot]=++state->serial;
     if (state->weighted) state->weighted->clear(slot);
     for (size_t i=slot;i<state->last.size();i+=layout.slots) state->last[i]={};
@@ -210,6 +213,11 @@ Selection Skeleton::update(const Input &in) {
     if (!in.props.empty()) {
         auto &data=*cs.uav[0].data;
         data.zeroFrom=std::max(data.zeroFrom,pose_props(in.props,part,*data.bytes,base,poseRows,selection.written));
+        // Their rows lie outside the component that the import has named.
+        BlockNames names(data.blocks,data.zeroFrom);
+        for (const auto &prop:in.props) for (u32 side=0;side<2;++side)
+            names.touch((size_t(base)+side*poseRows+size_t(prop.bone)*3)*rowBytes,rowsPerBone*rowBytes);
+        data.blocks=names.finish();
     }
     if (last.frame!=in.frame) last={in.frame};
     if (selection.written&1) {last.current=in.lod;last.currentScale=in.scale;}

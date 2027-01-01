@@ -108,9 +108,11 @@ bool weighted_bones(Compute &cs,WeightedImport *selection) {
         if (write[side] && size_t(base[side])+3+3*columns>source.size()/row) return false;
     auto pose=std::make_unique_for_overwrite<Matrix[]>(columns);
     const auto written=std::max(dst.data->zeroFrom,dst.offset+last*row);
+    const auto prior=dst.data->blocks;
     if (selection && !dst.offset && !dst.length) recycle_palette(*dst.data,selection->spare);
     auto output=dst.write();
     if (output.empty()) return false;
+    BlockNames names(prior,written);
     for (size_t side=0;side<2;++side) if (write[side]) {
         copy_mapped(pose.get(),source.data()+(size_t(base[side])+3)*row,columns*sizeof(Matrix));
         for (const auto &target:table.targets) {
@@ -127,11 +129,13 @@ bool weighted_bones(Compute &cs,WeightedImport *selection) {
             for (auto &v:sum) v*=body;
             const size_t dest=start+side*span+3*target.bone;
             std::memcpy(output.data()+dest*row,sum.data(),sizeof(sum));
+            names.touch(dst.offset+dest*row,sizeof(sum));
             if (selection) selection->winners[side][target.bone]=selection->lod;
         }
         if (selection) selection->written|=1u<<side;
     }
     dst.data->zeroFrom=written;
+    dst.data->blocks=names.finish();
     return true;
 }
 } // namespace ef

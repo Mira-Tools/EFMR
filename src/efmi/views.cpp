@@ -1,11 +1,21 @@
 #include "resources.h"
 #include "image_file.h"
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
 
 namespace ef {
+BlockNames::BlockNames(const std::shared_ptr<const List> &prior,size_t bytes) {
+    static std::atomic_uint64_t serial{};
+    name=++serial;
+    const auto count=(bytes+block-1)/block;
+    names=std::make_shared<List>();
+    names->reserve(count);
+    if (prior) names->assign(prior->begin(),prior->begin()+std::min(count,prior->size()));
+    names->resize(count,name);
+}
 void Data::identify_game_view(uint64_t serial,uint64_t offset,uint64_t size) {
     // The game can rebind another slice of a shared buffer, or recycle a
     // handle. Its allocation serial and bound range identify the EFMI view.
@@ -113,6 +123,7 @@ void Data::before_write() {
     differenceFormat=0;
     content=0;
     zeroFrom=SIZE_MAX;
+    blocks.reset();
     recorded.reset();
     converted.clear();
     ++revision;
@@ -210,6 +221,7 @@ View View::copy() const {
     auto result=copy(data->bytes);
     result.data->fileBuffers=data->fileBuffers;
     result.data->zeroFrom=data->zeroFrom;
+    result.data->blocks=data->blocks;
     result.data->content=data->content;
     return result;
 }

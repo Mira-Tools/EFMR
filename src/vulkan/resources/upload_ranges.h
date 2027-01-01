@@ -36,6 +36,8 @@ class UploadRanges {
         std::unique_ptr<unsigned char[]> prefix;
         unsigned cooldown{};
         std::array<unsigned char,4> sample{};
+        // The names of the blocks written here, instead of their bytes.
+        std::vector<uint64_t> names;
     };
     std::vector<Range> previous;
     size_t next{},reserved{};
@@ -54,12 +56,15 @@ public:
     bool repeats(size_t offset,size_t size) const {
         return next<previous.size() && previous[next].offset==offset && previous[next].size==size;
     }
+    // Names identify the content of each KiB of data (BlockNames).
     size_t put(unsigned char *page,size_t offset,size_t size,std::span<const unsigned char> data,
-               size_t budget=0,size_t *saved=nullptr) {
+               size_t budget=0,size_t *saved=nullptr,std::span<const uint64_t> names={}) {
         const bool same=repeats(offset,size);
         if (next==previous.size()) previous.emplace_back();
         auto &old=previous[next++];
         const auto clearTo=same?old.written:size;
+        if (!same) old.names.clear();
+        if (!names.empty()) budget=0;
         if (!same || !budget || data.size()!=old.written) old.cooldown=0;
         if (old.cooldown) {
             // Before rebuilding a discarded prefix, see whether distant
@@ -94,7 +99,21 @@ public:
             }
         }
         size_t unchanged=0;
-        if (compare) {
+        if (!names.empty()) {
+            constexpr size_t block=1024;
+            size_t start=0;
+            auto flush=[&](size_t end) {
+                if (end>start) std::memcpy(page+offset+start,data.data()+start,end-start);
+            };
+            for (size_t pos=0,i=0;pos<data.size();pos+=block,++i) {
+                const auto n=std::min(block,data.size()-pos);
+                if (i>=old.names.size() || i>=names.size() || old.names[i]!=names[i] || pos+n>old.written) continue;
+                flush(pos);
+                unchanged+=n;
+                start=pos+n;
+            }
+            flush(data.size());
+        } else if (compare) {
             // Never read a write-combined GPU mapping. A growing tail is
             // always written, even if it once matched a now-unused region.
             constexpr size_t block=1024;
@@ -129,6 +148,7 @@ public:
         }
         if (clearTo>data.size()) std::memset(page+offset+data.size(),0,clearTo-data.size());
         old.offset=offset;old.size=size;old.written=data.size();
+        old.names.assign(names.begin(),names.end());
         if (saved) *saved=unchanged;
         return std::max(data.size(),clearTo)-unchanged;
     }

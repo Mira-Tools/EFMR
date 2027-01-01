@@ -71,6 +71,14 @@ bool RollingDraws::Record::prepare(const View &cb,const View &bones) {
         const auto base=u32(offset/row);
         std::memcpy(copy.write().data()+at,&base,sizeof(base));
     }
+    if (bones.data->blocks) {
+        // Only the implicit rows are at the place they have in the source.
+        static_assert(implicit%BlockNames::block==0);
+        const auto size=projected.data->bytes->size();
+        BlockNames names(bones.data->blocks,size);
+        names.touch(implicit,size-implicit);
+        projected.data->blocks=names.finish();
+    }
     boundConfig=std::move(copy);
     boundPalette=std::move(projected);
     return true;

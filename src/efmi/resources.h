@@ -23,6 +23,25 @@ public:
     void forget(const std::shared_ptr<Bytes> &bytes);
 };
 
+// Names the contents of a merged palette in blocks. A block keeps its name
+// until it is written, so equal names at one position mean equal bytes in
+// every revision and in every copy of them. The zero tail has no names.
+class BlockNames {
+public:
+    static constexpr size_t block=1024;
+    using List=std::vector<uint64_t>;
+    // Start from the previous revision, or from nothing after another write.
+    BlockNames(const std::shared_ptr<const List> &prior,size_t bytes);
+    void touch(size_t offset,size_t length) {
+        if (!length) return;
+        for (size_t i=offset/block;i<=(offset+length-1)/block && i<names->size();++i) (*names)[i]=name;
+    }
+    std::shared_ptr<const List> finish() {return std::move(names);}
+private:
+    std::shared_ptr<List> names;
+    uint64_t name;
+};
+
 // Views of game data live only for the current draw. A reference retained
 // by a script owns its bytes, including snapshots used by a later draw.
 struct Data {
@@ -44,6 +63,8 @@ struct Data {
     // Bytes from this point to the end are known to be zero. Arbitrary
     // writes and file loads have no such guarantee.
     size_t zeroFrom=SIZE_MAX;
+    // Only for merged palettes, and gone again after any other write.
+    std::shared_ptr<const BlockNames::List> blocks;
     std::shared_ptr<Data> recorded;
     std::string format;
     // Borrow mapped bytes under the recording registry lock. No pointer

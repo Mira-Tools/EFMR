@@ -38,7 +38,8 @@ void reset_recording(VkCommandBuffer cmd, bool free) {
     if (free) rt->recordings.erase(it);
 }
 
-Bound stream(VkCommandBuffer cmd,std::span<const unsigned char> data,size_t minimum,bool compare) {
+Bound stream(VkCommandBuffer cmd,std::span<const unsigned char> data,size_t minimum,bool compare,
+             std::span<const uint64_t> names) {
     if (data.empty() && !minimum) return {};
     auto &recording=rt->recordings[cmd];
     const size_t size=(std::max(minimum,data.size())+255)&~size_t(255);
@@ -49,10 +50,10 @@ Bound stream(VkCommandBuffer cmd,std::span<const unsigned char> data,size_t mini
     auto put=[&](Page &p) {
         Bound b{p.buffer,p.used};
         const auto history=p.ranges.memory();
-        const bool stable=compare && data.size()>=4096 && p.ranges.repeats(p.used,size);
+        const bool stable=compare && names.empty() && data.size()>=4096 && p.ranges.repeats(p.used,size);
         const auto budget=stable?rt->mirrors.allowance(rt->frame,history,data.size()):0;
         size_t saved{};
-        const auto written=p.ranges.put(p.ptr,p.used,size,data,budget,&saved);
+        const auto written=p.ranges.put(p.ptr,p.used,size,data,budget,&saved,names);
         if (history!=p.ranges.memory()) rt->mirrors.account(history,p.ranges.memory());
         rt->metrics.streamBytes+=written;
         rt->metrics.reusedZeros+=size-written-saved;
@@ -120,7 +121,11 @@ Bound snapshot(VkCommandBuffer cmd,const ef::View &v,size_t minimum,bool readOnl
     }
     const auto end=v.data->zeroFrom;
     const auto active=end>v.offset?std::min(bytes.size(),end-v.offset):0;
-    auto bound=stream(cmd,bytes.first(active),std::max(minimum,bytes.size()),readOnly);
+    // A shader that writes to the binding leaves other contents behind.
+    std::span<const uint64_t> names;
+    if (readOnly && v.data->blocks && !(v.offset%BlockNames::block) && v.offset/BlockNames::block<v.data->blocks->size())
+        names=std::span(*v.data->blocks).subspan(v.offset/BlockNames::block);
+    auto bound=stream(cmd,bytes.first(active),std::max(minimum,bytes.size()),readOnly,names);
     if (bound.buffer) {
         record.snapshots[key]={v.data,bound};
     }

@@ -300,6 +300,10 @@ Run `ef_audit.exe <Mods> --load-probe` from a fresh process. The probe separates
 
 The renderer shares immutable file-backed buffers only after a full byte comparison. Different files keep separate views, formats and identities. Region writes preserve aliases to the same resource and isolate independent copies. The periodic mesh log reports avoided duplicate uploads as `sharedMeshes` and `sharedMeshKB`. These counters concern requested upload bytes, regardless of which physical heap the driver selected.
 
+### Meshes and palettes on the graphics card
+
+Each version of a merged skeleton's palette names its blocks of 1 KiB. A new upload writes only the blocks whose name differs from what the same place already holds. `reusedBlockKB=` counts the bytes left in place, and `mirrorKB=` is the system memory used to compare the other kinds of streamed data.
+
 ### Images on the graphics card
 
 The runtime treats two kinds of Mod images differently. The `memory MiB` line reports both every ten seconds.

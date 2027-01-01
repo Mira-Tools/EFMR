@@ -13,6 +13,7 @@ struct PaletteSpare {
     struct Slot {
         std::shared_ptr<Bytes> bytes;
         size_t prefix{};
+        std::shared_ptr<const BlockNames::List> blocks;
     };
     Slot recent,older;
 };

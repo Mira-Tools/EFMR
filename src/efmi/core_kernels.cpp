@@ -72,16 +72,28 @@ void recycle_palette(Data &dst,PaletteSpare &spare) {
             if (slot.bytes && slot.bytes->size()<=budget-bytes->size())
                 spare.older=std::move(slot);
             else spare.older={};
-            slot={bytes,prefix};
+            slot={bytes,prefix,dst.blocks};
             return;
         }
     }
-    std::memcpy(slot.bytes->data(),bytes->data(),prefix);
+    // The spare allocation holds an older pose of the same palette. Only the
+    // parts written since then differ.
+    if (slot.blocks && dst.blocks && dst.blocks->size()*BlockNames::block>=prefix) {
+        const auto &from=*dst.blocks,&held=*slot.blocks;
+        for (size_t i=0;i*BlockNames::block<prefix;) {
+            const auto start=i;
+            while (i*BlockNames::block<prefix && (i>=held.size() || held[i]!=from[i])) ++i;
+            const auto at=start*BlockNames::block,end=std::min(prefix,i*BlockNames::block);
+            if (end>at) std::memcpy(slot.bytes->data()+at,bytes->data()+at,end-at);
+            else ++i;
+        }
+    } else std::memcpy(slot.bytes->data(),bytes->data(),prefix);
     if (slot.prefix>prefix) {
         std::fill(slot.bytes->begin()+prefix,slot.bytes->begin()+slot.prefix,0);
     }
     bytes.swap(slot.bytes);
     slot.prefix=prefix;
+    slot.blocks=dst.blocks;
 }
 
 bool pose_config(std::span<const unsigned char> config,std::span<unsigned char> output,bool rolling,
@@ -197,11 +209,14 @@ std::string_view import_bones(Compute &c,InstanceWindow *window,bool rolling,Bon
     } else runs[used++]={0,n*matrix};
 
     const auto written=std::max(dst.data->zeroFrom,dst.offset+poses[count-1].output+n*matrix);
+    const auto prior=dst.data->blocks;
     if (selection && selection->spare && !dst.offset && !dst.length)
         recycle_palette(*dst.data,*selection->spare);
     auto output=dst.write();
+    BlockNames names(prior,written);
     for (size_t side=0;side<count;++side) {
         const auto pose=poses[side];
+        names.touch(dst.offset+pose.output,n*matrix);
         auto *target=output.data()+pose.output;
         size_t copied=0;
         for (const auto &run:runs.first(used)) {
@@ -216,6 +231,7 @@ std::string_view import_bones(Compute &c,InstanceWindow *window,bool rolling,Bon
         }
     }
     dst.data->zeroFrom=written;
+    dst.data->blocks=names.finish();
     if (selection) for (size_t i=0;i<count;++i) selection->written|=poses[i].history?2u:1u;
     return {};
 }

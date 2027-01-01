@@ -236,6 +236,58 @@ int main() {
         CHECK(upload(256)==0 && saved==64);
     }
     {
+        // Named blocks need neither a mirror nor a comparison. A name says
+        // that the bytes are the ones this range already holds.
+        ef::UploadRanges history;
+        ef::Bytes gpu(8192,0xcd),source(4097,7);
+        std::vector<uint64_t> names{1,1,1,1,1};
+        size_t saved=0;
+        auto upload=[&](size_t offset,bool named=true) {
+            history.rewind();
+            return history.put(gpu.data(),offset,6144,source,8192,&saved,
+                named?std::span<const uint64_t>(names):std::span<const uint64_t>{});
+        };
+        auto exact=[&](size_t offset) {
+            return std::equal(source.begin(),source.end(),gpu.begin()+offset) &&
+                std::all_of(gpu.begin()+offset+source.size(),gpu.begin()+offset+6144,[](auto b){return b==0;});
+        };
+        CHECK(upload(0)==6144 && !saved && exact(0) && !history.memory());
+        CHECK(upload(0)==0 && saved==4097);
+        source[1100]=3;source[2047]=4;names[1]=2;
+        CHECK(upload(0)==1024 && saved==3073 && exact(0));
+        // A longer prefix writes the block that used to end early.
+        source.resize(5000,8);names[4]=3;
+        CHECK(upload(0)==904 && saved==4096 && exact(0));
+        source.resize(2048);names.resize(2);
+        CHECK(upload(0)==5000-2048 && saved==2048 && exact(0));
+        // Neither another place nor unnamed data can rely on the names.
+        CHECK(upload(256)==6144 && !saved && exact(256));
+        CHECK(upload(256,false)==2048 && !saved && exact(256));
+        source[0]=9;
+        CHECK(upload(256)==2048 && !saved && exact(256));
+        CHECK(upload(256)==0 && saved==2048);
+    }
+    {
+        // Names follow every kind of write to a palette.
+        using Names=ef::BlockNames;
+        ef::Data palette;
+        palette.bytes=std::make_shared<ef::Bytes>(8192);
+        auto edit=[&](size_t offset,size_t length,size_t used) {
+            const auto prior=palette.blocks;
+            palette.before_write();
+            Names names(prior,used);
+            names.touch(offset,length);
+            palette.zeroFrom=used;
+            return palette.blocks=names.finish();
+        };
+        const auto first=edit(0,3000,3000),second=edit(1000,48,3000),third=edit(4096,100,4196);
+        CHECK(first->size()==3 && second->size()==3 && third->size()==5);
+        CHECK((*second)[0]!=(*first)[0] && (*second)[1]!=(*first)[1] && (*second)[2]==(*first)[2]);
+        CHECK(std::equal(second->begin(),second->end(),third->begin()) && (*third)[4]!=(*second)[2]);
+        palette.before_write();
+        CHECK(!palette.blocks && edit(0,1,4196)->front()!=third->front());
+    }
+    {
         ef::UploadRanges history;
         ef::Bytes gpu(2u<<20,0xcc),source(65456,0x35);
         constexpr size_t block=1u<<20,limit=131072;

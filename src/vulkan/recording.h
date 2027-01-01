@@ -91,6 +91,7 @@ struct Recording {
 };
 
 void reset_recording(VkCommandBuffer cmd,bool free);
-Bound stream(VkCommandBuffer cmd,std::span<const unsigned char> data,size_t minimum=0,bool compare=false);
+Bound stream(VkCommandBuffer cmd,std::span<const unsigned char> data,size_t minimum=0,bool compare=false,
+             std::span<const uint64_t> names={});
 Bound snapshot(VkCommandBuffer cmd,const ef::View &v,size_t minimum=0,bool readOnly=true);
 } // namespace ef::vk

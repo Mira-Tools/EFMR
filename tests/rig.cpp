@@ -1,4 +1,6 @@
 #include "rig/skeleton.h"
+#include "rig/prop.h"
+#include <algorithm>
 #include <cstring>
 #include <iostream>
 #include <limits>
@@ -297,7 +299,36 @@ bool constant_and_history() {
 }
 }
 
+// The rows of a prop change with a component that does not contain them.
+static bool named_props() {
+    Layout layout{400,1};
+    layout.components.push_back({0,2,{View{}}});
+    Skeleton rig;
+    if (!rig.reset(std::move(layout))) return false;
+    auto in=rolling_input();
+    in.frame=1;
+    PropBone prop{300,{0,{1,0,0,5,0,1,0,0,0,0,1,0}},{0,{1,0,0,4,0,1,0,0,0,0,1,0}}};
+    in.props={&prop,1};
+    CHECK(rig.update(in).status==Status::Imported);
+    const auto first=rig.record();
+    in.frame=2;
+    prop.now.matrix[3]=7;
+    CHECK(rig.update(in).status==Status::Imported);
+    const auto second=rig.record();
+    const auto a=first.read(),b=second.read();
+    const auto &was=first.data->blocks,&now=second.data->blocks;
+    CHECK(was && now && was->size()==now->size());
+    bool moved=false;
+    for (size_t i=0;i<now->size();++i) {
+        const auto at=i*ef::BlockNames::block,end=std::min({a.size(),b.size(),at+ef::BlockNames::block});
+        const bool same=std::equal(a.begin()+at,a.begin()+end,b.begin()+at);
+        CHECK(same || (*was)[i]!=(*now)[i]);
+        moved|=!same && at>=(1536+300*3)*16-ef::BlockNames::block;
+    }
+    return moved;
+}
+
 int main() {
     return merging() && sparse_snapshots() && failure_and_retry() && constant_and_history() &&
-        split_poses() && truncated_upgrade()?0:1;
+        split_poses() && truncated_upgrade() && named_props()?0:1;
 }
