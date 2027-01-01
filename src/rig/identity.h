@@ -57,6 +57,7 @@ public:
 private:
     struct Track {
         std::array<std::int32_t,3> cell{};
+        std::array<float,3> at{};
         std::uint64_t owner{},first{},last{},generation{};
         std::uint64_t components{};
         bool confirmed{},timedOut{};

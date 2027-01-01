@@ -22,6 +22,7 @@ bool quantize(const Observation &value,float cellSize,Cell &cell) {
 
 // Same Chebyshev distance as the script pool, but keep full signed cells:
 // distant positions must not alias just because the packed 12/8/12 bits wrap.
+// It decides who is near. Among several, the exact distance tells which one.
 u32 distance(const Cell &a,const Cell &b) {
     u32 largest=0;
     for (size_t i=0;i<a.size();++i) {
@@ -48,19 +49,21 @@ void locate(const IdentityConfig &config,const auto &tracks,u64 active,u64 frame
         if (!lookup && config.wide && (!input[i].component || *input[i].component>=config.component_bits())) continue;
         if (!quantize(input[i],config.cellSize,m.cell)) continue;
         m.valid=true;
-        u32 best=UINT32_MAX;
+        float best=INFINITY,second=INFINITY;
         for (auto bits=active;bits;bits&=bits-1) {
             const u32 j=std::countr_zero(bits);
             const auto &t=tracks[j];
-            if (lookup && frame-t.last>config.expiryFrames) continue;
-            const auto d=distance(m.cell,t.cell);
-            if (d>radius) continue;
-            if (d<best) {
-                best=d;
-                m.nearest=u64{1}<<j;
-                m.slot=j;
-            } else if (d==best) m.nearest|=u64{1}<<j;
+            if ((lookup && frame-t.last>config.expiryFrames) || distance(m.cell,t.cell)>radius) continue;
+            m.nearest|=u64{1}<<j;
+            float d=0;
+            for (size_t k=0;k<3;++k) d+=((*input[i].position)[k]-t.at[k])*((*input[i].position)[k]-t.at[k]);
+            if (d<best) {second=best;best=d;m.slot=j;}
+            else second=std::min(second,d);
         }
+        // Two of one character can stand closer than a cell tells them
+        // apart. A movement between two draws is far shorter than that.
+        const float blur=config.cellSize/8;
+        if (m.nearest && second>best*2.25f+blur*blur) m.nearest=u64{1}<<m.slot;
         m.conflict=(m.nearest&(m.nearest-1))!=0;
         for (size_t j=0;j<i;++j) {
             auto &prior=matches[j];
@@ -166,6 +169,7 @@ bool IdentityPool::resolve(u64 frame,std::span<const Observation> input,
         }
         auto &t=tracks[m.slot];
         t.cell=m.cell;
+        t.at=*in.position;
         if (config.refreshOnRead) t.last=frame;
         result.generation=t.generation;
         if (t.confirmed) {

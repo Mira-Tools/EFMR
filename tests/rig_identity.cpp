@@ -1,4 +1,5 @@
 #include "rig/identity.h"
+#include <cmath>
 #include <iostream>
 #include <limits>
 
@@ -165,6 +166,36 @@ bool missing_and_timeout() {
     return true;
 }
 
+// Two of the same character, such as a squad member and a stand-in.
+bool twins() {
+    for (const bool together:{true,false}) {
+        IdentityPool pool;
+        CHECK(pool.reset({.minComponents=3}));
+        // Who comes at 1.75 m gets a slot of its own even at 30 frames per
+        // second, where the search reaches four times as far.
+        Frame f=1;
+        const auto both=[&](float a,float b,std::uint32_t part,std::array<Identity,2> &out,float scale=4) {
+            const std::array in{point(a,part),point(b,part)};
+            if (together) pool.resolve(f,in,out,scale);
+            else for (size_t i=0;i<2;++i) out[i]=one(pool,f,in[i],scale);
+        };
+        std::array<Identity,2> out;
+        for (;f<4;++f) for (std::uint32_t part=0;part<3;++part) both(0,1.75f,part,out);
+        CHECK(out[0].slot && out[1].slot && *out[0].slot!=*out[1].slot);
+        const auto left=*out[0].slot,right=*out[1].slot;
+        // They dance towards each other, past a distance of one cell, and
+        // apart again. Neither ever gets the other's slot.
+        for (int i=0;i<=200;++i,++f) {
+            const float gap=.07f+1.68f*std::abs(float(i)/100-1);
+            for (std::uint32_t part=0;part<3;++part) {
+                both(.875f-gap/2,.875f+gap/2,part,out,1);
+                CHECK(out[0].slot==left && out[1].slot==right);
+            }
+        }
+    }
+    return true;
+}
+
 bool partly_visible_teammate() {
     IdentityPool pool;
     CHECK(pool.reset({.minComponents=3}));
@@ -180,5 +211,5 @@ bool partly_visible_teammate() {
 }
 }
 int main() {
-    return read_only_batch() && threshold_and_expiry() && movement_and_owner() && batch_order_and_conflicts() && live_capacity() && missing_and_timeout() && partly_visible_teammate()?0:1;
+    return read_only_batch() && threshold_and_expiry() && movement_and_owner() && batch_order_and_conflicts() && live_capacity() && missing_and_timeout() && twins() && partly_visible_teammate()?0:1;
 }
