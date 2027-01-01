@@ -7,6 +7,7 @@
 #include "game/lod_lock.h"
 #include "game/camera.h"
 #include "game/dance.h"
+#include "game/sounds.h"
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
 #include "game/engine_material.h"
@@ -79,6 +80,7 @@ void reload_scripts(bool pressed,bool requested) {
     camera::configure(rt->base,rt->scripts,rt->log);
     squad::configure(rt->base,rt->scripts,rt->log);
     dance::configure(rt->base,rt->scripts,rt->log);
+    sounds::configure(rt->scripts,rt->log);
     configure_binds();
     nodes::configure(rt->scripts,rt->log);
     materials::configure(rt->scripts,rt->log);

@@ -30,7 +30,7 @@ class Engine {
     engine::Call<bool(Object)> squadLoading,released,moving,inAir,climbing,active;
     engine::Call<int32_t(Object)> slotCount,childCount;
     engine::Call<Object(Object,int32_t)> member,child;
-    engine::Call<Object(Object)> animation,movement,transform,gameObject,name,smrBones,sharedMesh,bindposes;
+    engine::Call<Object(Object)> animation,movement,transform,gameObject,parent,name,smrBones,sharedMesh,bindposes;
     engine::Call<Object(Object,Object,bool)> componentIn,componentsIn;
     engine::Call<void(Object,Vec3 *,Quat *)> getPose,getLocal;
     engine::Call<void(Object,Vec3,Quat)> setLocal;
@@ -46,6 +46,9 @@ public:
     // adds what hangs from the hips to the bones of the body.
     bool capture(const engine::Live &live,Object entity,Rig &out,std::string &problem,bool hanging=false) const;
     Object model(const Rig &rig) const {return gameObject(rig.animator);}
+    // One bone of a character by its plain name, the model's root without
+    // one. Null when the character shows another prefab than the named one.
+    Object find(const engine::Live &live,Object entity,std::string_view prefab,std::string_view bone) const;
     void release(const engine::Live &live,Rig &rig) const;
     // The model still is this character's. Shown is asked separately, as a
     // hidden one can still be handed back.

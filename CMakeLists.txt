@@ -86,6 +86,7 @@ add_library(efrules STATIC
   src/motion/vmd.cpp src/motion/vmd.h
   src/motion/skeleton.cpp src/motion/skeleton.h src/motion/retarget.cpp src/motion/retarget.h
   src/motion/stage.h src/motion/music.cpp src/motion/music.h
+  src/motion/audio_output.cpp src/motion/audio_output.h src/motion/sound.cpp src/motion/sound.h
   src/motion/clock.h src/motion/library.cpp src/motion/library.h
   src/motion/performance.cpp src/motion/performance.h
   src/motion/expression.cpp src/motion/expression.h src/motion/pmx.cpp src/motion/pmx.h
@@ -110,6 +111,7 @@ add_library(efrules STATIC
   src/script/compiler/skeleton.cpp
   src/script/compiler/weighted.cpp
   src/script/compiler/shape.cpp
+  src/script/sound.h src/script/compiler/sound.cpp src/script/vm/sound.cpp
   src/script/compiler/proportions.cpp
   src/script/compiler/follow.cpp src/script/compiler/engine_sections.cpp
   src/script/compiler/menu.cpp
@@ -200,6 +202,7 @@ add_library(efruntime STATIC
   src/game/actor_rig.cpp src/game/actor_rig.h src/game/dance.cpp src/game/dance.h
   src/game/face.cpp src/game/face.h
   src/game/cloth.cpp src/game/cloth.h
+  src/game/sounds.cpp src/game/sounds.h
   src/game/close_view.h src/game/close_view_runtime.cpp src/game/close_view_runtime.h
   src/game/squad_fx.cpp src/game/squad_fx.h
   src/game/world_tick.cpp
@@ -403,7 +406,7 @@ foreach(lib IN ITEMS efrules efruntime efvulkan efmr_loader)
 endforeach()
 
 enable_testing()
-foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_chain motion_library motion_music dance_settings squad_slots world_tick hdr_math key_latch unprovided packs perf)
+foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_chain motion_library motion_music motion_sound script_sound dance_settings squad_slots world_tick hdr_math key_latch unprovided packs perf)
   add_executable(${test}_tests tests/${test}.cpp)
   target_link_libraries(${test}_tests PRIVATE efrules)
   add_test(NAME ${test} COMMAND ${test}_tests)

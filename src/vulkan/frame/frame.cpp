@@ -8,6 +8,7 @@
 #include "game/lod_lock.h"
 #include "game/camera.h"
 #include "game/dance.h"
+#include "game/sounds.h"
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
 #include "game/engine_material.h"
@@ -68,6 +69,7 @@ static void present_scripts() {
         materials::on_frame();
         ink::on_frame();
         state::on_frame();
+        sounds::on_frame();
     }
     const auto now=std::chrono::steady_clock::now();
     ef::Frame f;
@@ -131,6 +133,7 @@ static void present_scripts() {
         uid::script_hud(rt->scripts,hidden);
         nodes::publish(rt->scripts,hidden);
         materials::publish(rt->scripts,hidden);
+        sounds::publish(rt->scripts,hidden);
     }
     if (!f.actions.empty()) finish_control();
     if (!rt->control.listings.empty()) finish_layers();

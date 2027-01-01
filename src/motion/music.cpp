@@ -1,10 +1,8 @@
 #include "music.h"
-#include <windows.h>
-#include <audioclient.h>
+#include "audio_output.h"
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
-#include <mmdeviceapi.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <atomic>
@@ -20,16 +18,6 @@ namespace {
 using Microsoft::WRL::ComPtr;
 constexpr double ticks=1e7; // 100 ns units
 
-// The output went away: unplugged, or taken over by another mode.
-struct DeviceLost {};
-void check(HRESULT result,const char *what) {
-    if (result==AUDCLNT_E_DEVICE_INVALIDATED || result==AUDCLNT_E_RESOURCES_INVALIDATED) throw DeviceLost{};
-    if (FAILED(result)) {
-        char text[96];
-        sprintf_s(text,"%s 0x%08lx",what,static_cast<unsigned long>(result));
-        throw std::runtime_error(text);
-    }
-}
 // Bound by hand, so a game without music never loads the media libraries.
 struct Media {
     decltype(&::MFStartup) startup{};
@@ -51,10 +39,6 @@ const Media &media() {
     static const Media m;
     return m;
 }
-struct Apartment {
-    const HRESULT result=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-    ~Apartment() {if (SUCCEEDED(result)) CoUninitialize();}
-};
 constexpr DWORD audio=DWORD(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
 }
 
@@ -158,24 +142,8 @@ void Music::State::session(const std::filesystem::path &path,double from) {
         now.length=decoder.seconds();
     }
     if (from>0) decoder.seek(from);
-    ComPtr<IMMDeviceEnumerator> devices;
-    ComPtr<IMMDevice> device;
-    ComPtr<IAudioClient> client;
-    check(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&devices)),"audio devices");
-    check(devices->GetDefaultAudioEndpoint(eRender,eMultimedia,&device),"audio output");
-    check(device->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,&client),"audio output");
-    WAVEFORMATEX format{WAVE_FORMAT_IEEE_FLOAT,WORD(Decoder::channels),Decoder::rate,
-                        Decoder::rate*Decoder::channels*4,WORD(Decoder::channels*4),32,0};
-    check(client->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                             2000000,0,&format,nullptr),"audio format");
-    UINT32 capacity{};
-    ComPtr<IAudioRenderClient> output;
-    ComPtr<IAudioClock> clock;
-    UINT64 frequency{};
-    check(client->GetBufferSize(&capacity),"audio buffer");
-    check(client->GetService(IID_PPV_ARGS(&output)),"audio buffer");
-    check(client->GetService(IID_PPV_ARGS(&clock)),"audio clock");
-    check(clock->GetFrequency(&frequency),"audio clock");
+    AudioOutput output(.2);
+    const auto capacity=output.capacity();
     std::vector<float> block;
     size_t used{};
     double base=from;
@@ -184,11 +152,10 @@ void Music::State::session(const std::filesystem::path &path,double from) {
     while (!ordered()) {
         const bool hold=paused.load();
         if (started && hold!=held) {
-            check(hold?client->Stop():client->Start(),"audio output");
+            output.run(!hold);
             held=hold;
         }
-        UINT32 queued{};
-        check(client->GetCurrentPadding(&queued),"audio output");
+        auto queued=output.queued();
         while (!hold && queued<capacity && !ended) {
             if (used==block.size()) {
                 double at{};
@@ -205,24 +172,21 @@ void Music::State::session(const std::filesystem::path &path,double from) {
                     first=false;
                 }
             }
-            const auto frames=std::min<UINT32>(capacity-queued,UINT32((block.size()-used)/Decoder::channels));
-            BYTE *data{};
-            check(output->GetBuffer(frames,&data),"audio buffer");
+            const auto frames=std::min(capacity-queued,uint32_t((block.size()-used)/Decoder::channels));
+            const auto to=output.lock(frames);
             const float gain=level.load();
-            const auto to=reinterpret_cast<float *>(data);
             for (size_t i=0;i<size_t(frames)*Decoder::channels;++i) to[i]=block[used+i]*gain;
-            check(output->ReleaseBuffer(frames,0),"audio buffer");
+            output.unlock(frames);
             used+=size_t(frames)*Decoder::channels;
             queued+=frames;
             written+=frames;
         }
         if (!started && !hold && (queued==capacity || ended)) {
-            check(client->Start(),"audio output");
+            output.run(true);
             started=true;
         }
-        UINT64 heard{},when{};
-        check(clock->GetPosition(&heard,&when),"audio clock");
-        const double position=base+double(heard)/double(frequency);
+        uint64_t when{};
+        const double position=base+output.heard(when);
         const bool done=ended && (!written || !queued);
         publish(started && !done,position,when,done);
         if (done) return;
@@ -230,7 +194,6 @@ void Music::State::session(const std::filesystem::path &path,double from) {
         wake.wait_for(lock,std::chrono::milliseconds(10),
             [&] {return order.open || order.seek || order.stop || order.quit;});
     }
-    client->Stop();
 }
 void Music::State::run() {
     const Apartment apartment;

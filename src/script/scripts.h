@@ -6,6 +6,7 @@
 #include "engine.h"
 #include "game_values.h"
 #include "packs.h"
+#include "sound.h"
 #include <bitset>
 
 namespace ef {
@@ -136,6 +137,7 @@ struct MaterialFeatures {
     bool identityComponents{},menuState{},wideIdentity{},quantizedShape{},identityQuery{},identityConfirmed{},weightedBones{};
     bool followScale{},animation{},animationDrivers{};
     bool engineNodes{},engineMaterials{};
+    bool sound{};
 };
 struct Statistics {
     size_t files{}, sections{}, actions{}, overrides{}, selectors{}, callbacks{}, shaders{}, keys{}, invalid{};
@@ -265,6 +267,10 @@ public:
     // Rules and current values for live objects of the game (engine.h).
     // Frame thread only.
     const EngineState &engine() const;
+    // The [NativeSound...] sections, and what the commands asked for since
+    // the last call. Frame thread only.
+    std::span<const ScriptSound> sounds() const;
+    std::vector<SoundEvent> take_sounds();
     const std::vector<OverlayItem> &overlay() const;
     bool gamepad_menu() const;
     const std::vector<ShaderRule> &shader_rules() const;

@@ -46,7 +46,7 @@ struct MenuGraph {
             case Op::Branch:
                 if (i.c || !scalar(i.a)) throw Fault{"non-scalar menu condition"};
                 break;
-            case Op::Jump:break;
+            case Op::Jump: case Op::Sound:break;
             case Op::Call:visit(i.a);break;
             default:throw Fault{"unsupported menu command"};
             }

@@ -199,6 +199,7 @@ void Machine::run(Id id,unsigned depth) {
             if (!program.presets.contains(i.a)) throw Fault{"unknown preset"};
             presetEvents.push_back(&i);
             break;
+        case Op::Sound: sound(i);break;
         case Op::SetPool: {
             Id pool=target(i.a);
             int key=pool_index(pool,eval(i.c),true);

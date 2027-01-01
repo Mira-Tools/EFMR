@@ -1,4 +1,5 @@
 #include "actor_rig.h"
+#include "live_scene.h"
 #include "motion/chain.h"
 #include <algorithm>
 #include <cmath>
@@ -95,6 +96,7 @@ void Engine::bind(engine::Binder &b) {
     b.call(componentIn,objects,"GetComponentInChildren",Class,{{Class},{Boolean}});
     b.call(componentsIn,objects,"GetComponentsInChildren",29,{{Class},{Boolean}});
     b.call(name,unity,"get_name",String,{});
+    b.want(parent,transforms,"get_parent",Class,{});
     b.call(childCount,transforms,"get_childCount",Int32,{});
     b.call(child,transforms,"GetChild",Class,{integer});
     b.call(getPose,transforms,"GetPositionAndRotation",Void,{{ValueType},{ValueType}});
@@ -217,6 +219,28 @@ bool Engine::capture(const engine::Live &live,Object entity,Rig &out,std::string
         out.bind[i].rotation=normalize(p.rotation*t.rotation);
     }
     return true;
+}
+Object Engine::find(const engine::Live &live,Object entity,std::string_view prefab,std::string_view bone) const {
+    if (!entity || released(entity)) return nullptr;
+    const auto own=animation(entity);
+    const auto animator=own?engine::field(own,animatorAt):nullptr;
+    if (!live.alive(animator)) return nullptr;
+    const auto root=transform(animator);
+    if (!prefab.empty()) {
+        // The prefab is the animated object itself or sits above it.
+        auto t=root;
+        for (int up=0;t && !ef::live::same_name(ef::live::prefab_name(live.text(name(t))),prefab);++up)
+            t=parent && up<3?parent(t):nullptr;
+        if (!t) return nullptr;
+    }
+    if (bone.empty()) return root;
+    const auto wanted=motion::plain(bone);
+    std::vector<Object> nodes{root};
+    for (size_t i=0;i<nodes.size();++i) {
+        if (motion::plain(live.text(name(nodes[i])))==wanted) return nodes[i];
+        for (int c=0;c<childCount(nodes[i]) && nodes.size()<maxTransforms;++c) nodes.push_back(child(nodes[i],c));
+    }
+    return nullptr;
 }
 void Engine::release(const engine::Live &live,Rig &rig) const {
     for (const auto h:rig.handles) if (h) live.api.gchandle_free(h);

@@ -90,6 +90,8 @@ fs::path Scripts::image_hint(uint64_t key) const {
 }
 void Scripts::present(const Frame &frame) { impl->present_frame(frame); }
 const EngineState &Scripts::engine() const {return impl->program.engine;}
+std::span<const ScriptSound> Scripts::sounds() const {return impl->program.sounds;}
+std::vector<SoundEvent> Scripts::take_sounds() {return std::exchange(impl->soundEvents,{});}
 const std::vector<OverlayItem> &Scripts::overlay() const {return impl->menu;}
 bool Scripts::gamepad_menu() const {return impl->menuFocus.pointer==menu::Pointer::Gamepad;}
 const std::vector<ShaderRule> &Scripts::shader_rules() const {return impl->program.patches;}

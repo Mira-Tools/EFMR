@@ -250,6 +250,10 @@ void Compiler::load_file(const File &f) {
                 s.name.starts_with("nativenode")?load_engine_node(f,s):load_engine_material(f,s);
             continue;
         }
+        if (native && s.name.starts_with("nativesound")) {
+            if (mod || modsFolder.empty()) load_sound(f,s);
+            continue;
+        }
         if (s.name.starts_with("resource")) { load_resource(s,f.dir); continue; }
         if (s.name.starts_with("pool")) { load_pool(s); continue; }
         if (s.name.starts_with("filter")) {load_filter(program,s,resolve(s.name));continue;}

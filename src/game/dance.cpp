@@ -6,6 +6,7 @@
 #include "dance_settings.h"
 #include "face.h"
 #include "game_state.h"
+#include "sounds.h"
 #include "world_tick.h"
 #include "motion/clock.h"
 #include "motion/music.h"
@@ -107,6 +108,7 @@ struct Module {
     motion::Music music;
     bool musicAsked{};
     double musicWait{};
+    float loud{}; // the volume the music has
     float weight{},fade{},headScale=1;
     double running{};
     bool ending{},paused{},held{};
@@ -352,7 +354,7 @@ double listen(Module &s,double &dt) {
     if (!s.musicAsked) {
         const double at=s.clock.time+set.audioOffset;
         if (at<0) return silent;
-        s.music.play(set.music,at,s.active.volume);
+        s.music.play(set.music,at,s.loud);
         s.musicAsked=true;
         s.musicWait=0;
     }
@@ -393,6 +395,8 @@ void advance(Module &s) {
         s.held=hold;
         s.music.pause(hold);
     }
+    // Voices of a Mod are heard over the music.
+    if (const float volume=s.active.volume*sounds::duck();volume!=s.loud) s.music.volume(s.loud=volume);
     const float step=float(dt);
     if (s.ending) s.weight=s.fade>0?s.weight-step/s.fade:0;
     else if (s.weight<1) s.weight=s.fade>0?std::min(1.f,s.weight+step/s.fade):1;
@@ -514,7 +518,6 @@ void tick(void *,float) {
             std::lock_guard lock(s.guard);
             s.active=s.published;
             s.applied=revision;
-            s.music.volume(s.active.volume);
         }
         shortcuts(s);
         obey(s);

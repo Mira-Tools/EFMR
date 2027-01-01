@@ -49,6 +49,10 @@ struct Machine {
         return {};
     }
     void update_presets();
+    // Starts and stops since the frame thread last took them. A list that
+    // runs for every draw starts a sound once per frame.
+    std::vector<SoundEvent> soundEvents;
+    void sound(const Instruction &i);
     u32 frameNo=1,serial{},nextResource{};
     bool aborted{};
     unsigned hiddenUidThisFrame{};

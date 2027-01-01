@@ -78,6 +78,9 @@ private:
     void load_animation(const File &file,const Section &section);
     void load_engine_node(const File &file,const Section &section);
     void load_engine_material(const File &file,const Section &section);
+    void load_sound(const File &file,const Section &section);
+    Instruction sound_command(bool stop,const string &value);
+    void check_sounds() const;
     void script_clock(const File &file,size_t firstExpression);
     Instruction palette_command(bool draw,SV value,const fs::path &dir);
     void check_menu_commands() const;

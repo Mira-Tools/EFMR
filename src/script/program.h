@@ -34,7 +34,7 @@ enum class Op : unsigned char {
     Abort, ResetLimit, CheckRange, FillPool, CaptureOrOpaque, BindBackBuffer, IdentityQuery,
     DrawIndirect, RenderIndirect, DispatchIndirect, Palette, NativeTranslucent, FollowAnchor, Follow,
     BranchInstances, FilterAssign, FilterSlots, ExtractConstants,
-    CheckPixels, SetLiteral, ClearBinding, BindGeometry
+    CheckPixels, SetLiteral, ClearBinding, BindGeometry, Sound
 };
 struct Instruction {
     Op op;
@@ -336,6 +336,9 @@ struct Program {
     EngineState engine;
     std::vector<NodeInputs> nodeInputs;
     std::vector<MaterialInputs> materialInputs;
+    std::vector<ScriptSound> sounds;
+    std::unordered_map<Id,u32> soundIds;
+    std::vector<Id> soundCommands;
     std::unordered_map<Id,PaletteBindings> palettes;
     std::vector<Id> menuCommands;
     std::vector<MaterialRule> materials;
