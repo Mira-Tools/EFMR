@@ -27,7 +27,8 @@ struct Body {
         for (size_t i=0;i<bones.size();++i) if (bones[i].name==name) return int(i);
         return -1;
     }
-    Body() {
+    // `ankle` is how far the ankles stand from the middle.
+    explicit Body(float ankle=.09f) {
         const int root=add("Root",-1,{0,0,0}),base=add("Bip001",root,{0,.9f,0});
         const int pelvis=add("Bip001_Pelvis",base,{0,.9f,0});
         const int spine=add("Bip001_Spine",pelvis,{0,1,0}),chest=add("Bip001_Spine1",spine,{0,1.15f,0});
@@ -47,9 +48,9 @@ struct Body {
             const int finger=add(own("_Finger1").c_str(),hand,{.66f*s,1.32f,.02f});
             add(own("_Finger11").c_str(),finger,{.7f*s,1.32f,.02f});
             const int thigh=add(own("_Thigh").c_str(),pelvis,{.09f*s,.86f,0});
-            const int calf=add(own("_Calf").c_str(),thigh,{.09f*s,.42f,.01f});
-            const int foot=add(own("_Foot").c_str(),calf,{.09f*s,.08f,-.02f});
-            add(own("_Toe0").c_str(),foot,{.09f*s,.02f,.1f});
+            const int calf=add(own("_Calf").c_str(),thigh,{(.09f+ankle)*.5f*s,.42f,.01f});
+            const int foot=add(own("_Foot").c_str(),calf,{ankle*s,.08f,-.02f});
+            add(own("_Toe0").c_str(),foot,{ankle*s,.02f,.1f});
         }
     }
     // Root space after the placements, everything else in its bind pose.
@@ -141,6 +142,37 @@ int main() {
     play(step);
     CHECK(near(body["Bip001_L_Foot"],{-.09f,.08f+2*map.scale(),-.02f+3*map.scale()},.004f));
     CHECK(near(body["Bip001_R_Foot"],{.09f,.08f,-.02f},.004f));
+    // On a build with legs of another slope the knee goes where the motion
+    // has it, also while the leg is almost straight.
+    {
+        Body narrow(.05f);
+        Retarget fit(source,narrow.bones);
+        Vmd sway;
+        for (int f=0;f<=200;++f) {
+            const float t=float(f)/30;
+            sway.bones["センター"].keys.push_back({uint32_t(f),{.5f*std::sin(t*3),-.45f+.45f*std::sin(t*1.3f),0},euler(0,15*std::sin(t*1.7f),4*std::sin(t*2.3f)),{}});
+        }
+        sway.last=200;
+        const Solver solver(source,sway);
+        const auto bow=[](Vec3 a,Vec3 knee,Vec3 b) {const auto l=unit(b-a);return knee-a-l*dot(knee-a,l);};
+        int bends{};
+        for (int f=0;f<=200;++f) {
+            solver.evaluate(f,p);
+            fit.apply(p,placed);
+            narrow.pose(placed);
+            for (const bool left:{true,false}) {
+                const std::string g=left?"Bip001_L":"Bip001_R",s=left?"左":"右";
+                const auto at=[&](const char *n) {return to_game(p.position[size_t(source.find(s+n))]);};
+                const auto want=bow(at("足D"),at("ひざD"),at("足首D"))*fit.scale(),is=bow(narrow[g+"_Thigh"],narrow[g+"_Calf"],narrow[g+"_Foot"]);
+                // A few centimetres are enough to see, and to compare.
+                if (dot(want,want)<.03f*.03f || dot(is,is)<.03f*.03f) continue;
+                ++bends;
+                CHECK(dot(unit(want),unit(is))>.94f); // 20 degrees
+            }
+        }
+        CHECK(bends>100);
+    }
+    play(step);
 
     // A stage beside the root carries the whole performance along.
     const auto foot=body["Bip001_L_Foot"],top=body["Bip001_Head"];

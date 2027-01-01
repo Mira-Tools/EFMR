@@ -163,8 +163,21 @@ void Retarget::plant(const Leg &leg,const Pose &source,const Transform &stage) {
     const auto hip=position[size_t(leg.thigh)],knee=position[size_t(leg.calf)],foot=position[size_t(leg.foot)];
     const auto goal=stage.position+rotate(stage.rotation,
         leg.rest+to_game(source.position[size_t(leg.source)]-sourceRest[size_t(leg.source)])*ratio);
-    const auto forward=rotate(rotation[size_t(pelvis)],rotate(inverse(bones[size_t(pelvis)].rotation),{0,0,1}));
-    const auto limb=bend_limb(hip,knee,goal,forward,leg.upper,leg.lower);
+    // What is left of the bend of a leg that is almost straight comes from the
+    // other build and points anywhere. The straighter the leg, the more the
+    // front of the thigh tells where the knee goes.
+    const auto line=goal-hip;
+    const float reach=length(line);
+    if (reach<1e-4f) return;
+    const auto across=[&](Vec3 v) {return v-line*(dot(v,line)/(reach*reach));};
+    auto side=across(knee-hip);
+    const float clear=.15f*(leg.upper+leg.lower);
+    if (const float off=length(side);off<clear) {
+        const auto &align=drives[size_t(drive[size_t(leg.thigh)])].align;
+        const auto front=across(rotate(rotation[size_t(leg.thigh)]*inverse(align*bones[size_t(leg.thigh)].rotation),{0,0,1}));
+        if (const float l=length(front);l>1e-4f) side=side+front*((clear-off)/l);
+    }
+    const auto limb=bend_limb(hip,hip+side,goal,side,leg.upper,leg.lower);
     if (!limb) return;
     auto &thigh=rotation[size_t(leg.thigh)],&calf=rotation[size_t(leg.calf)];
     thigh=normalize(from_to(knee-hip,limb->middle-hip)*thigh);
