@@ -1,6 +1,7 @@
 #include "script/scripts.h"
 #include "script/mods_shortcut.h"
 #include "script/key_latch.h"
+#include "game/phone_rules.h"
 #include "game/squad_shortcut.h"
 #include <fstream>
 #include <iostream>
@@ -293,8 +294,40 @@ material=textures
             CHECK(!outline.enabled() && log.str().find("Outline shortcut conflict key=")!=std::string::npos);
         }
     }
+    {
+        // The phone layout: off by default. Its key may stay empty.
+        load("[native]\nglow=on\n");
+        CHECK(!vm.options().phoneLayout && vm.options().phoneKey.empty());
+        load("[native]\nphone_layout=on\nphone_layout_key=\n");
+        CHECK(vm.options().valid && vm.options().phoneLayout && vm.options().phoneKey.empty());
+        std::ostringstream log;
+        phone::Shortcut layout;
+        layout.configure(vm,log);
+        CHECK(layout.on() && !layout.enabled() && log.str().empty());
+        load("[native]\nphone_layout=off\nphone_layout_key=f9\n");
+        layout.configure(vm,log);
+        bool down=false;
+        Frame input;
+        input.pressed=[&](std::string_view key) {return (key=="f9" || key=="f9 no_modifiers") && down;};
+        auto press=[&](bool key) {down=key;return layout.sample(input);};
+        CHECK(layout.enabled() && !layout.on() && log.str()=="Phone layout shortcut toggle key=f9\n");
+        CHECK(!press(true) && !press(false) && press(true) && layout.on() && !press(true) && !press(false) && press(true) && !layout.on());
+        // A key held while the game was in the background is no press.
+        input.focused=false;
+        CHECK(!press(true));
+        input.focused=true;
+        CHECK(!press(true) && !press(false) && press(true) && layout.on());
+        CHECK(save_option(root,"phone_layout","on") && read_options(root,{}).phoneLayout && read_options(root,{}).phoneKey=="f9");
+        for (const auto *taken:{"phone_layout_key=f8","phone_layout_key=f9\noutline_key=f9","phone_layout_key=f9\nperf_key=f9"}) {
+            load(std::string("[native]\n")+taken+"\n");
+            log.str({});
+            layout.configure(vm,log);
+            CHECK(!layout.enabled() && log.str().starts_with("Phone layout shortcut conflict key="));
+        }
+    }
     load("[native]\nglow=off\n");
-    for (const auto &bad:{"[native]\nglow=on\nglow=off","[native]\nmenu=no","[native]\nhud_key=f10","[native]\nmods_key=f10",
+    for (const auto &bad:{"[native]\nphone_layout=touch","[native]\nphone_layout=","[native]\nphone_layout_key=f10","[native]\noutline_key=",
+                         "[native]\nglow=on\nglow=off","[native]\nmenu=no","[native]\nhud_key=f10","[native]\nmods_key=f10",
                          "[native]\ntexture_max_size=512","[native]\ninvalid=on","[native]\nmenu=off\n;\xff",
                          "[native]\noutline=yes","[native]\noutline_key=f10","[native]\noutline_color=fff",
                          "[native]\noutline_color=GG0000","[native]\noutline_color=0x1234","[native]\noutline_width=0",

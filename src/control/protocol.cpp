@@ -589,7 +589,9 @@ std::string hotkeys_reply(std::string_view id,uint32_t generation,bool hidden,co
     auto w=head(id,true);
     const auto &cam=s.camera;
     w.field("generation",generation).field("hidden",hidden).field("menuOnly",s.menuOnly).field("menu",s.menu)
-     .field("outline",s.outline).field("hunting",s.hunting)
+     .field("outline",s.outline).field("hunting",s.hunting).key("phoneLayout").open('{')
+     .field("enabled",s.phone.enabled).field("state",s.phone.state).field("shown",s.phone.shown).field("changedBy",s.phone.by)
+     .field("keysLost",s.phone.keysLost).field("missing",s.phone.missing).close('}')
      .key("camera").open('{').field("present",cam.present).field("enabled",cam.enabled)
      .field("padToggle",cam.padToggle).field("dof",cam.dof).field("path",cam.path).key("pad").open('{');
     for (const auto &[name,value]:cam.pad) w.field(name,std::string_view(value));

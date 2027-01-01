@@ -125,14 +125,14 @@ bool KeyFrame::chord(std::string_view chord) {
 void FrameworkKeys::configure(const Scripts &scripts,bool hunting,std::ostream &log) {
     const auto &o=scripts.options();
     reload={input_code(o.reloadKey)};
-    toggles={input_code(o.hudKey),input_code(o.modsKey),input_code(o.outlineKey),input_code(o.perfKey)};
+    toggles={input_code(o.hudKey),input_code(o.modsKey),input_code(o.outlineKey),input_code(o.perfKey),input_code(o.phoneKey)};
     if (o.reloadKey!="f10") log<<"Reload shortcut key="<<o.reloadKey<<'\n';
     if (scripts.uses_single_key(o.reloadKey)) log<<"Reload shortcut shared with script key="<<o.reloadKey<<'\n';
     auto bind=[&](std::string_view key,const char *label,bool taken) -> Binding {
         if (!hunting || key.empty()) return {};
         const bool ctrl=key.starts_with("ctrl ");
         if (taken || (!ctrl && (key==o.reloadKey || scripts.uses_single_key(key) || key==o.hudKey ||
-                                key==o.modsKey || key==o.outlineKey || key==o.perfKey))) {
+                                key==o.modsKey || key==o.outlineKey || key==o.perfKey || key==o.phoneKey))) {
             log<<label<<" shortcut conflict key="<<key<<'\n';
             return {};
         }
@@ -144,7 +144,7 @@ void FrameworkKeys::configure(const Scripts &scripts,bool hunting,std::ostream &
 }
 
 void FrameworkKeys::watch(KeyFrame &frame) const {
-    for (int code:{reload.code,capture.code,skip.code,toggles[0],toggles[1],toggles[2],toggles[3]})
+    for (int code:{reload.code,capture.code,skip.code,toggles[0],toggles[1],toggles[2],toggles[3],toggles[4]})
         if (code) frame.request(code);
     if (toggles[0]) frame.request(VK_ESCAPE);
     for (int code:{VK_SHIFT,VK_CONTROL,VK_MENU}) frame.request(code);

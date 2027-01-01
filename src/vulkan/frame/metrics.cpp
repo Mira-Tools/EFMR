@@ -10,6 +10,7 @@
 #include "game/dance.h"
 #include "game/bone_rules.h"
 #include "game/sounds.h"
+#include "game/phone_layout.h"
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
 #include "game/engine_material.h"
@@ -226,6 +227,7 @@ void log_frame() {
         sounds::report(rt->log);
         cloth::report(rt->log);
         voices::report(rt->log);
+        phone::report(rt->log);
         controllers::report(rt->log);
         crash_upload::report(rt->log);
         hdr_report(rt->log);

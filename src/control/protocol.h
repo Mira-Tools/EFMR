@@ -128,6 +128,7 @@ struct RuntimeKeys {
     bool hunting{},capture{},skip{};
     const Binds *binds{};
     bool perf{};
+    bool phone{};
 };
 struct Hotkey {
     std::string_view scope,section,type;
@@ -155,6 +156,14 @@ struct Shortcut {
 };
 struct Hotkeys {
     bool menuOnly{},menu{},outline{},hunting{};
+    // The layout for touch screens: the option, the state of its connection
+    // to the game, the layout on screen, who chose it, how many keys lost
+    // their control and what the game lacks.
+    struct Phone {
+        bool enabled{};
+        std::string_view state="off",shown="unknown",by="none",missing;
+        unsigned keysLost{};
+    } phone;
     struct Camera {
         bool present{},enabled{},padToggle{},dof{},path{};
         std::vector<std::pair<std::string_view,std::string>> pad;

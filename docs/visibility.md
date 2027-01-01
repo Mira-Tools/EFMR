@@ -44,6 +44,7 @@ hud_key=off
 mods_key=f11
 outline_key=off
 perf_key=off
+phone_layout_key=
 menu=on
 glow=on
 rain=on
@@ -58,11 +59,11 @@ The shortcuts above accept the following lower-case key names.
 * `left`, `right`, `up`, `down`, `home`, `end`, `insert`, `delete`, `prior` (Page Up) and `next` (Page Down).
 * `numpad0` through `numpad9`, `add`, `subtract`, `multiply`, `divide`, `decimal` and `numpad_enter`.
 
-Use one key per binding, with no leading zeros or `vk_` prefix. All except `reload_key` also accept `off`. Only `capture_key` and `skip_key` accept a `ctrl ` prefix with one space, for example `ctrl end`. Those two shortcuts require [hunting](draw-analysis.md#optional-capture) to be enabled. Skip also needs an exact draw filter.
+Use one key per binding, with no leading zeros or `vk_` prefix. All except `reload_key` also accept `off`, and `phone_layout_key` may be empty. Only `capture_key` and `skip_key` accept a `ctrl ` prefix with one space, for example `ctrl end`. Those two shortcuts require [hunting](draw-analysis.md#optional-capture) to be enabled. Skip also needs an exact draw filter.
 
 Use the current reload key to apply a new one. References to F10 in this guide and the existing reload log lines refer to that operation. The default F10 works with or without modifiers. Other single keys require Shift, Ctrl and Alt to be up. After loading or returning to the game, release any held shortcut before using it. Hold the skip chord to keep skipping draws.
 
-Reload always works, even if a script shares the key. For other single keys the first claimant wins in this order: script or enabled menu, HUD, mods, outline, performance panel, capture, skip. `outline_key` takes part with the outline off as well (from 1.1.0.278). A Ctrl chord can share its main key with a single-key binding. If both hunting chords are identical, capture wins. The player's own [user shortcuts](control.md#user-shortcuts) come after all of these. Check the [hotkeys reply](control.md#hotkeys) for the actual conflicts. A mod's own chord can still respond alongside a Ctrl chord.
+Reload always works, even if a script shares the key. For other single keys the first claimant wins in this order: script or enabled menu, HUD, mods, outline, performance panel, [phone layout](phone-layout.md), capture, skip. `outline_key` takes part with the outline off as well (from 1.1.0.278). A Ctrl chord can share its main key with a single-key binding. If both hunting chords are identical, capture wins. The player's own [user shortcuts](control.md#user-shortcuts) come after all of these. Check the [hotkeys reply](control.md#hotkeys) for the actual conflicts. A mod's own chord can still respond alongside a Ctrl chord.
 
 ### HUD and mod visibility
 

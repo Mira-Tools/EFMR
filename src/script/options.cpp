@@ -60,9 +60,9 @@ NativeOptions read_options(const std::filesystem::path &base,const NativeOptions
         auto *binding=key=="reload_key"?&selected.reloadKey:key=="capture_key"?&selected.captureKey:
                       key=="skip_key"?&selected.skipKey:key=="hud_key"?&selected.hudKey:
                       key=="mods_key"?&selected.modsKey:key=="outline_key"?&selected.outlineKey:
-                      key=="perf_key"?&selected.perfKey:nullptr;
+                      key=="perf_key"?&selected.perfKey:key=="phone_layout_key"?&selected.phoneKey:nullptr;
         if (binding) {
-            if (value=="off" && key!="reload_key") binding->clear();
+            if ((value=="off" && key!="reload_key") || (value.empty() && key=="phone_layout_key")) binding->clear();
             else if (shortcut_key(value,key=="reload_key",key=="capture_key" || key=="skip_key")) *binding=value;
             else return invalid();
             continue;
@@ -132,6 +132,7 @@ NativeOptions read_options(const std::filesystem::path &base,const NativeOptions
         else if (key=="damage_text") selected.damageText=enabled;
         else if (key=="menu_only") selected.menuOnly=enabled;
         else if (key=="outline") selected.outline=enabled;
+        else if (key=="phone_layout") selected.phoneLayout=enabled;
         else if (key=="ink_weapon") selected.inkWeapon=enabled;
         else if (key=="ink_character") selected.inkCharacter=enabled;
         else if (key=="ink_effects") selected.inkEffects=enabled;

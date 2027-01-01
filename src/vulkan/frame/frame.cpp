@@ -12,6 +12,7 @@
 #include "game/dance.h"
 #include "game/bone_rules.h"
 #include "game/sounds.h"
+#include "game/phone_layout.h"
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
 #include "game/engine_material.h"
@@ -87,6 +88,7 @@ static void present_scripts() {
         sounds::on_frame();
         cloth::on_frame();
         voices::on_frame();
+        phone::on_frame();
     }
     const auto now=std::chrono::steady_clock::now();
     ef::Frame f;
@@ -129,6 +131,7 @@ static void present_scripts() {
         rt->mods.sample(input,rt->log);
         squad::sample(input,rt->log);
         rt->perf.sample(input,rt->log);
+        phone::sample(input,rt->log);
     };
     if (generation==rt->control.generation) {
         if (keys.interrupted && focused) toggles({});

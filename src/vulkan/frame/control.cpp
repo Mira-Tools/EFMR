@@ -1,6 +1,7 @@
 #include "control.h"
 #include "game/camera.h"
 #include "game/dance.h"
+#include "game/phone_layout.h"
 #include "game/squad_fx.h"
 #include "uid/layers.h"
 #include "uid/service.h"
@@ -91,8 +92,10 @@ bool take_control() {
                 control::Hotkeys snapshot;
                 rt->scripts.hotkeys(snapshot,{uid::hud_shortcut_enabled(),rt->mods.enabled(),squad::shortcut_enabled(),
                                               camera::published_settings(),rt->hunting.enabled(),
-                                              rt->shortcuts.capture.code!=0,rt->shortcuts.skip.code!=0,&rt->binds,rt->perf.enabled()});
+                                              rt->shortcuts.capture.code!=0,rt->shortcuts.skip.code!=0,&rt->binds,rt->perf.enabled(),phone::shortcut_enabled()});
                 snapshot.outline=squad::outline_shown();
+                const auto layout=phone::status();
+                snapshot.phone={layout.enabled,layout.state,layout.shown,layout.by,layout.missing,layout.keysLost};
                 reply(*exchange,control::hotkeys_reply(request.id,c.generation,rt->mods.hidden(),snapshot));
             } catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
             break;

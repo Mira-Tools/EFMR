@@ -94,7 +94,7 @@ struct FrameworkKeys {
         bool down(const KeyFrame &frame);
     };
     Binding reload,capture,skip;
-    std::array<int,4> toggles{};
+    std::array<int,5> toggles{};
     void configure(const Scripts &scripts,bool hunting,std::ostream &log);
     void watch(KeyFrame &frame) const;
 };

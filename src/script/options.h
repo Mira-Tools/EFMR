@@ -52,6 +52,10 @@ struct NativeOptions {
     float outline_width(size_t i) const {return outlineSlots[i].width.value_or(outlineWidth);}
     float outline_opacity(size_t i) const {return outlineSlots[i].opacity.value_or(outlineOpacity);}
     float outline_intensity(size_t i) const {return outlineSlots[i].intensity.value_or(outlineIntensity);}
+    // The layout for touch screens in place of the one for keyboard and
+    // mouse, and the shortcut that flips and saves it (game/phone_layout.h).
+    bool phoneLayout{};
+    std::string phoneKey;
     // Four material channels on squad members only, 0 to 1, pushed by
     // game/squad_fx.h; negative (off) leaves each to the game. Unrelated to
     // rain, which switches the rain maps of Mod materials.

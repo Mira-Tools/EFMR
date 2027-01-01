@@ -12,7 +12,7 @@ namespace ef::world {
 // Dance too, whose start and end switch its numbers, and has to be done
 // before the game moves cloth, right after this tick. Sounds come last:
 // they are heard from where the camera and the bones ended up.
-enum Slot : unsigned {Dance,Rules,Cloth,Camera,Squad,Ink,Nodes,Materials,State,Layers,Effects,Voices,Sounds,SlotCount};
+enum Slot : unsigned {Dance,Rules,Cloth,Camera,Squad,Ink,Nodes,Materials,State,Layers,Phone,Effects,Voices,Sounds,SlotCount};
 using Listener=void (*)(void *manager,float dt);
 using Original=void (*)(void *,float,const void *);
 using Update=void (*)(void *,const void *);

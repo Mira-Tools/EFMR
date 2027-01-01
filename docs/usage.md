@@ -18,6 +18,8 @@ EFF 的舞蹈包先用[离线导入工具](author-import.md#dances-of-eff-packag
 
 [`efmr-voices.ini`](voices.md) 可以让某几个说话人用另一种已经下载的配音语言，其余人不变。剧情和长语音的时长、口型一起换。
 
+`efmr-options.ini` 的 [`phone_layout`](phone-layout.md) 把界面换成游戏自带的触屏布局，操作仍按键盘鼠标处理。
+
 ## 处理快捷键冲突
 
 两个 Mod 响应同一个按键时，在想停用快捷键的 Mod 文件夹里新建空文件 `efmr-menu-only.txt`，再按 F10。删除文件并按 F10 即可恢复。
