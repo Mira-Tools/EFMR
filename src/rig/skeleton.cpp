@@ -4,7 +4,9 @@
 #include "weighted.h"
 #include "efmi/core_kernels.h"
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace ef::rig {
@@ -64,6 +66,26 @@ struct Skeleton::State {
     Compute cs;
     PaletteSpare spare;
     std::unique_ptr<WeightedPalette> weighted;
+    // Every draw binds a version of the whole palette, but few scenes fill
+    // more than the first of its slots. Hold as many as have been in use.
+    u32 capacity{};
+    static size_t size(const Layout &layout,u32 slots) {
+        return (implicitRows+2ull*slots*layout.bones*rowsPerBone)*rowBytes;
+    }
+    void reserve(u32 slot) {
+        if (slot<capacity) return;
+        capacity=std::min(layout.slots,std::bit_ceil(slot+1));
+        auto &data=*cs.uav[0].data;
+        const auto used=data.zeroFrom;
+        const auto names=data.blocks;
+        auto next=std::make_shared<Bytes>(size(layout,capacity));
+        std::memcpy(next->data(),data.bytes->data(),std::min(used,data.bytes->size()));
+        data.before_write();
+        data.bytes=std::move(next);
+        data.zeroFrom=used;
+        data.blocks=names;
+        spare={};
+    }
 };
 
 Skeleton::Skeleton()=default;
@@ -82,11 +104,11 @@ bool Skeleton::reset(Layout layout) {
     } else if (layout.components.empty() || !prepare(layout)) return false;
     next->last.resize(layout.components.size()*layout.slots);
     next->revisions.resize(layout.slots);
-    const auto rows=implicitRows+2*layout.slots*layout.bones*rowsPerBone;
+    next->capacity=std::min(layout.slots,std::max(2u,65536u/(2*layout.bones*rowsPerBone*rowBytes)));
     auto &cs=next->cs;
     auto data=std::make_shared<Data>();
     data->stride=rowBytes;
-    data->bytes=std::make_shared<Bytes>(size_t(rows)*rowBytes);
+    data->bytes=std::make_shared<Bytes>(State::size(layout,next->capacity));
     data->zeroFrom=0;
     cs.uav[0]={std::move(data)};
     cs.groups={implicitBones/64,1,1};
@@ -98,6 +120,7 @@ bool Skeleton::reset(Layout layout) {
 
 void Skeleton::clear_slot(u32 slot) {
     if (!state || slot>=state->layout.slots) return;
+    state->reserve(slot);
     auto &view=state->cs.uav[0];
     auto &layout=state->layout;
     const auto bytes=2ull*layout.bones*rowsPerBone*rowBytes;
@@ -149,6 +172,7 @@ Selection Skeleton::update(const Input &in) {
     }
     // Even a reused pose needs a valid config for the per-instance override.
     if (config.size()<(isRolling?22u:3u)*sizeof(u32)) return {Status::Fallback,"config-range"};
+    state->reserve(*in.slot);
 
     if (state->weighted) {
         if (!isRolling || config.size()<InstanceWindow::size) return {Status::Fallback,"weighted-config"};

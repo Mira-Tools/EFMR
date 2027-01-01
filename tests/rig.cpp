@@ -328,7 +328,25 @@ static bool named_props() {
     return moved;
 }
 
+// A palette holds only the slots in use, and its rows never move.
+static bool grows() {
+    Layout layout{100,32};
+    layout.components.push_back({0,100,{View{}}});
+    Skeleton rig;
+    if (!rig.reset(std::move(layout))) return false;
+    const auto before=rig.record();
+    constexpr size_t slot=2*100*48,start=1536*16;
+    if (before.size()>=start+32*slot || before.size()<start+2*slot) return false;
+    rig.clear_slot(20);
+    const auto after=rig.record();
+    const auto bytes=after.read();
+    return before.size()<start+20*slot && after.size()==start+32*slot &&
+        std::equal(before.read().begin(),before.read().begin()+start,bytes.begin()) &&
+        std::all_of(bytes.begin()+start,bytes.end(),[](auto b){return !b;}) &&
+        after.data->blocks && before.data->blocks==nullptr;
+}
+
 int main() {
     return merging() && sparse_snapshots() && failure_and_retry() && constant_and_history() &&
-        split_poses() && truncated_upgrade() && named_props()?0:1;
+        split_poses() && truncated_upgrade() && grows() && named_props()?0:1;
 }

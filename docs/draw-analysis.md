@@ -306,7 +306,7 @@ Where the driver maps all of the card's memory (resizable BAR), Mod meshes and t
 
 A file that a script uses as a buffer keeps its bytes in system memory until nothing has read them for about a minute. The upload, its index bounds and the size of the resource stay, so a visible mesh needs no file access. A later read by a script or a compute pass loads the file again. After a reload, an unchanged file keeps its upload without being read, as shown by `reloadHits=`. Files without a change journal keep their bytes for a comparison. When memory on the card runs short, the upload of a mesh that no draw has used for 3600 frames is dropped and made again on its next use.
 
-Each version of a merged skeleton's palette names its blocks of 1 KiB. A new upload writes only the blocks whose name differs from what the same place already holds. `reusedBlockKB=` counts the bytes left in place, and `mirrorKB=` is the system memory used to compare the other kinds of streamed data.
+A merged skeleton's palette starts with a few of the declared instance slots and grows when a higher one is assigned. Each version names its blocks of 1 KiB, and a new upload writes only the blocks whose name differs from what the same place already holds. `reusedBlockKB=` counts the bytes left in place, and `mirrorKB=` is the system memory used to compare the other kinds of streamed data.
 
 ### Images on the graphics card
 
