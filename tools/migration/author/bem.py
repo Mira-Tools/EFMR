@@ -9,13 +9,15 @@ from .common import check, fmt, identity, join, lookup, negate, number, sha, swi
 from .engine import Materials, lerp, move_nodes
 from .mesh import indexed, sparse_target, streams, texture_dds
 from .rolling import draw_ranges
+from .skeleton import skeletons
 
 
 BASE = {"native-materials", "palette-u8", "indices-u32"}
 KNOWN = BASE | {"fixed-appearances", "composable-options", "keep-material-textures", "texture-slots",
                 "resource-bone-aliases", "body-parameters", "mesh-position-deltas", "multi-resource-targets",
                 "static-meshes", "dynamic-drivers-v1", "material-overrides-v1", "material-render-state-v1",
-                "material-parameter-bindings-v1", "root-offset-v1", "prop-offsets-v1"}
+                "material-parameter-bindings-v1", "root-offset-v1", "prop-offsets-v1", "skeleton-v1",
+                "skeleton-animation-retarget-v1"}
 # A mesh built for one of these looks broken without it, so the package cannot be converted in part.
 SHAPING = re.compile("skelet|bone|skin|weight|mesh|geometr|vert|ind(ex|ic)|palette|morph|shape|deform|pose|bind")
 
@@ -218,6 +220,9 @@ class BemPackage(Source):
                 script.present += [f"if {active}", f"{effective}={lo}+({hi}-{lo})*({a}+({b}-{a})*{wave})", "endif"]
             script.present += ["else", *(f"{v}={p['neutral']}" for v in dict.fromkeys((effective, slider))), "endif"]
         self.nodes(script)
+        self.skeletons = skeletons(self, script)
+        for skeleton in self.skeletons.values():
+            skeleton.prepare()
         # Re-evaluate option and slider values after a key or menu edit.
         if script.present:
             script.section("CommandListInputs", script.present)
@@ -462,33 +467,56 @@ class BemPackage(Source):
             self.reached.add((component, slot))
             mapped[slot], layers = self.material_values(binding, self.material_drivers.get((component, slot), []))
             self.materials.claim(target["mesh_name"], slot, candidate.get("when", True), layers)
-        if not changes:
-            return
+        rig = self.rig(target)
+        pose = rig and rig.commands(component, "keep")
+        moved = bool(pose) and (component, "keep") in rig.retargets
         for body, covered in draws:
-            wanted = [changes.get(slot) for slot in covered]
-            if not any(wanted):
-                continue
+            body += pose or []
+            if self.pictures(script, binding, target, covered, changes, body, mapped) or moved:
+                body += ["handling=skip", "draw=from_caller"]
+            if pose:
+                body.append("endif")
+
+    def rig(self, component):
+        if component.get("renderer_kind", "skinned") != "skinned" or not self.skeletons:
+            return None
+        return self.skeletons.get(component["resource"]) if "resource" in component else next(iter(self.skeletons.values()))
+
+    def pictures(self, script, binding, target, covered, changes, body, mapped):
+        """Apply new pictures to a kept range. Tells whether there are any."""
+        wanted = [changes.get(slot) for slot in covered]
+        if any(wanted):
             # The draws of several materials over one range look alike here.
             if any(textures != wanted[0] for textures in wanted):
                 names = ", ".join(target["materials"][slot] for slot in covered)
                 script.issue(f"{target['mesh_name']}: kept pictures of materials that share one index range ({names})")
-                continue
+                return False
             body.append("material=clear")
-            if script.material(binding, self.textures(script, wanted[0]), body, mapped[covered[0]])[0]:
-                body += ["handling=skip", "draw=from_caller"]
+            return script.material(binding, self.textures(script, wanted[0]), body, mapped[covered[0]])[0]
+        return False
 
     def replace(self, script, binding, component, candidate, default, draws):
         target = self.component(component)
         index = candidate["mesh"]
         mesh = lookup(self.manifest["meshes"], index)
-        buffers = vertex_data(self, mesh, target, binding)
+        rig = self.rig(target)
+        names = None
+        if rig:
+            shape = rig.retargets[component, index]
+            names = ([str(i) for i in range(shape["count"])] if shape["plain"] is None
+                     else [binding["bones"][i] for i in shape["plain"]])
+        pose = rig and rig.commands(component, index)
+        moved = bool(pose) and shape["plain"] is None
+        buffers = vertex_data(self, mesh, target, {**binding, "bones": names} if moved else binding, names)
         vertices, width = mesh["vertex_count"], mesh["index_size"]
         weights = self.shape_inputs(script, index, buffers[0], vertices)
         commands = streams(script, binding, buffers, vertices, weights)
         selected = [self.condition(d.get("when", True)) for d in mesh["draws"]]
         check(selected and (not default or any(initial for _, initial in selected)), "BEM default mesh has no draws")
         for body, _ in draws:
-            body += ["if " + "||".join(f"({expr})" for expr, _ in selected), "handling=skip", *commands]
+            # A mesh on the draw's own palette only supplies the pose.
+            body += [*(pose or []), *(["endif"] if pose and not moved else []),
+                     "if " + "||".join(f"({expr})" for expr, _ in selected), "handling=skip", *commands]
         legacy = self.payload(mesh["indices"]) if "indices" in mesh else None
         start = 0
         seen = [{} for _ in draws]
@@ -525,12 +553,13 @@ class BemPackage(Source):
                 continue
             body += [f"if {rule}", "material=clear"]
             _, alpha = script.material(binding, self.textures(script, draw.get("textures", [])), body, properties)
+            check(alpha is None or not moved, "pieces on a skeleton of their own cannot be translucent")
             indexed(script, data, width, count, vertices, body, alpha)
             body.append("endif")
         if legacy is not None:
             check(start == mesh["index_count"] and len(legacy) == start * width, "invalid BEM v1.0 indices")
         for (body, covered), pieces in zip(draws, seen):
-            body.append("endif")
+            body += ["endif"] * (2 if moved else 1)
             if any(slots != set(covered) for slots in pieces.values()):
                 script.issue("materials that share one index range are drawn with every shader of the range")
         return {"mesh": index, "vertices": vertices, "draws": len(mesh["draws"])}
@@ -558,8 +587,10 @@ class BemPackage(Source):
             if op == "keep":
                 self.keep(script, binding, component, candidate, draws)
             elif op == "hide":
+                rig = self.rig(target)
+                pose = rig and rig.commands(component, "hide", observe=True)
                 for body, _ in draws:
-                    body.append("handling=skip")
+                    body += ["handling=skip", *([*pose, "endif"] if pose else [])]
             else:
                 check(op == "replace", "unknown BEM component operation")
                 report[-1].update(self.replace(script, binding, component, candidate, default, draws))

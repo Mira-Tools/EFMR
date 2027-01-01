@@ -166,10 +166,6 @@ class BemContainers(AuthorFixture):
         plan["bindings"]["0"].update(count=9, textures={"paint": "diffuse", "trim_d": "diffuse"})
         return m, data, plan
 
-    def sections(self):
-        text = (self.dst / "author.efvk").read_text(encoding="utf-8")
-        return {part.partition("]")[0]: part for part in text.split("\n[")}
-
     def test_each_material_slot_has_its_own_draw(self):
         m, data, plan = self.material_slots()
         slots = [{"hash": "abcd1234", "count": 6, "first": 0}, {"hash": "abcd5678", "count": 3, "first": 6}]

@@ -187,8 +187,9 @@ def target_palette(package, component, mesh, binding):
     for index, others in bone_aliases(component, world).items():
         if int(index) < len(bones) and bones[int(index)] in others:
             rename(int(index), component["bone_names"][int(index)])
-    used = {bone["name"] for bone in mesh["bones"]}
-    for donor in {bone["component"]: package.component(bone["component"]) for bone in mesh["bones"]}.values():
+    bones_used = mesh["bones"] if mesh else []
+    used = {bone["name"] for bone in bones_used}
+    for donor in {bone["component"]: package.component(bone["component"]) for bone in bones_used}.values():
         for index, others in bone_aliases(donor, world).items():
             found = [i for i, name in enumerate(bones) if name in others and name not in used]
             if len(found) == 1:
@@ -196,7 +197,8 @@ def target_palette(package, component, mesh, binding):
     return {**binding, "bones": bones}
 
 
-def vertex_data(package, mesh, target, binding):
+def vertex_data(package, mesh, target, binding, palette=None):
+    """`palette` stands in for the mesh's own bone names where a skeleton has resolved them."""
     import numpy as np
     from .mesh import skin_stream
     n = uint(mesh["vertex_count"], 1048576, 1)
@@ -226,10 +228,11 @@ def vertex_data(package, mesh, target, binding):
     if static:
         check(not mesh.get("bones") and not {12, 13} & attributes.keys(), "unexpected skinning in a static BEM mesh")
         return buffers
-    names = []
-    binding = target_palette(package, target, mesh, binding)
-    check(1 <= len(mesh["bones"]) <= 256, "invalid BEM palette size")
-    for donor in mesh["bones"]:
+    names = palette or []
+    if palette is None:
+        binding = target_palette(package, target, mesh, binding)
+        check(1 <= len(mesh["bones"]) <= 256, "invalid BEM palette size")
+    for donor in mesh["bones"] if palette is None else ():
         component = package.component(donor["component"])
         index = uint(donor["index"], len(component["bone_names"]) - 1)
         check(component.get("resource") == target.get("resource") and component["bone_names"][index] == donor["name"],

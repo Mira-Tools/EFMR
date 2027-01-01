@@ -210,6 +210,10 @@ class AuthorFixture(unittest.TestCase):
             item.update(hash="abcd1234", count=3, bones=names, strides=[16, 8, 12], textures={"paint": "diffuse"})
         return plan
 
+    def sections(self):
+        text = (self.dst / "author.efvk").read_text(encoding="utf-8")
+        return {part.partition("]")[0]: part for part in text.split("\n[")}
+
     def convert(self, src, mapping, dst=None):
         dest = dst or self.dst
         plan = self.path / "map.json"
@@ -221,7 +225,8 @@ class AuthorFixture(unittest.TestCase):
             self.assertIn("Native entries=1 fallback packs=0", run.stdout)
             self.assertIn("0 uncompiled", run.stdout)
             self.assertIn("0 execution failures, 0 unprovided variables", run.stdout)
-            self.assertIn("1 custom IB plans", run.stdout)
+            sections = (dest / "author.efvk").read_text(encoding="utf-8").split("\n\n")
+            self.assertIn(f"{sum('ib=ref' in part for part in sections)} custom IB plans", run.stdout)
         return result
 
 

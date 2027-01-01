@@ -173,9 +173,17 @@ def select(package, plan, catalog_path, skeleton_path, reference, rolling_cb=Non
     observed = selectors(reference) if reference else set()
     donors = []
     if rolling_cb is not None:
-        check(package.kind == "EFF3" and skeleton is not None and reference, "rolling mode requires EFF and all evidence")
         uint(rolling_cb, 15)
-        donors = donor_components(skeleton, catalog, observed)
+        if package.kind == "BEM1":
+            plan["rolling_cb"] = rolling_cb
+        else:
+            check(skeleton is not None and reference, "rolling mode requires all evidence")
+            donors = donor_components(skeleton, catalog, observed)
+    if package.kind == "BEM1" and skeleton is not None and target.get("skeletons"):
+        from .skeleton import game_binds
+        names = {r["id"]: r["name"] for r in target.get("resources", [])}
+        plan["skeletons"] = {resource: game_binds(skeleton, names.get(resource, resource)) for resource in target["skeletons"]
+                             if names.get(resource, resource) in skeleton["skeletons"]}
     candidates = plan.pop("bindings")
     plan["catalog"] = {"character": catalog["character_id"], "revision": catalog["revision"],
                        "skeleton": skeleton["revision"] if skeleton else None, "selectors": len(observed)}

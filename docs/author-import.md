@@ -75,6 +75,22 @@ The remaining values of `material_overrides`, `material_parameter_bindings` and 
 
 `bone_aliases` in `sources` shows the other names a package knows for its bones. The `bones` of a binding may use any of them.
 
+## Skeletons of BEM 1.6
+
+A package can bring a skeleton with other proportions, moved joints or added bones. The importer writes the tables for the runtime's [retarget](skeleton.md#skeletons-of-another-shape) and binds every part that the new bones need. A mesh whose bones all stay as in the game takes the ordinary path, and so does a package whose skeleton changes nothing.
+
+```powershell
+python -B -m tools.migration .\Model.bem --author inspect --catalog .\catalog\actor.json --skeleton .\catalog\skeletons\actor.json --rolling-cb 2 > model.json
+```
+
+- `rolling_cb` in the mapping is the vertex constant slot of the rolling configuration, as for [EFF poses](#cross-component-eff-poses). A skeleton of its own cannot be converted without it.
+- The game's pose is read from the matrices of the bound parts. Keep the binding of every part that owns bones, also of parts the package hides or keeps. Kept parts that hang on moved bones of the game are redrawn with the new pose.
+- `skeletons` in the mapping holds the game's inverse bind matrices, which an inspection with `--skeleton` fills in. They often differ from the rest pose. Without them the importer takes those that the package repeats for unmoved bones and derives the rest, which can shift the affected vertices.
+- The report lists for each resource the changed and added nodes, the parts that supply poses (`suppliers`), where the bind matrices came from (`binds`) and how far the hands moved at rest (`hands`).
+- `inferred` names the bones of the game that no bound part owns. They hang from their parents at their rest pose. `Root` and `Bip001` are usually among them.
+
+Weapons and props stay on the game's hands. A package's own `prop_offsets` still apply. The scene and menu models share their draws, so the scene model's skeleton serves both, and an issue says when the two differ. Pieces on a skeleton of their own cannot be translucent. Draws with several instances or with matrices in a constant buffer keep the original.
+
 ## Cross-component EFF poses
 
 For a confirmed rolling pose layout add `--rolling-cb 2` to the catalog inspection to use VS constant buffer 2 and the matrix stream at VS t0. Set the slot to the actual captured configuration. Omit it for ordinary in-component binding.
@@ -99,7 +115,7 @@ Output includes `ef-vulkan.mod`, `author.efvk`, deduplicated resources under `da
 | Source | Supported operations | Limitations |
 |---|---|---|
 | EFF Format 3 | INI assembly, EFFMESH v6 editable geometry, DDS, skinned and static parts, visible conditions, shape weights, parameter defaults, derived values, simple press/cycle/hold keys, numeric actions, parameter-change rules and scalar sampled channels | Requires an editable snapshot. Event processing uses changes at frame boundaries in source order. Uncompressed scalar EFF_ANIMATION_SAMPLES/1 clips use native playback. Physics, game animation graphs, bone tracks, arbitrary Unity material properties, normal deltas and lower LOD substitutions need separate adaptation. |
-| BEM v1 | Fixed appearances, option groups and constraints, component keep/hide/replace, conditional draws, texture slots, static resource targets, body parameters, sparse shape frames, looping and one-shot waveforms, morph and material drivers, material values, keywords, passes and queues, prop and root offsets | Atypical material donors retain the current shader. Unsupported target declarations fail conversion. Custom skeleton replacement, animation retargeting, Web UI, executable code and audio are outside the importer. |
+| BEM v1 | Fixed appearances, option groups and constraints, component keep/hide/replace, conditional draws, texture slots, static resource targets, body parameters, sparse shape frames, looping and one-shot waveforms, morph and material drivers, material values, keywords, passes and queues, prop and root offsets, changed and added bones | Atypical material donors retain the current shader. Unsupported target declarations fail conversion. Web UI, executable code and audio are outside the importer. |
 
 A BEM package that asks for a capability the importer does not know is converted without it and the report names it under `unsupported_capabilities`. The conversion fails when the name concerns meshes, bones or skinning, and for ASTC pictures, which desktop graphics cards cannot read. `sounds` lists the sounds of drivers, `extras` a cover or Web UI beside the model, and `game_baseline` the game version the package was made for. An issue points out a catalog of another game version.
 
@@ -107,4 +123,4 @@ The native menu follows `selection_constraints` and `available_when`. A group wi
 
 Supported BEM texture payloads are RGBA32, BC1, BC3, BC4, BC5, BC7 and R8 with data length checked across every mip. The installer and external BEM runtime remain available for features that require the original engine integration.
 
-Run `python -B tests/test_author_import.py` and `python -B tests/test_author_bem.py` for generated fixtures. Set the environment variable `EFMR_AUDIT` to the local audit executable to also check the generated native entries and replacement plans through EFMR.
+Run `tests/test_author_import.py`, `tests/test_author_bem.py` and `tests/test_author_skeleton.py` with `python -B` for generated fixtures. Set the environment variable `EFMR_AUDIT` to the local audit executable to also check the generated native entries and replacement plans through EFMR.
