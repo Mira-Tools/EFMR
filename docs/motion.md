@@ -134,6 +134,7 @@ The game's cloth goes on during a dance and moves the skirts, sleeves and hair i
 - `skirt_bones` replaces this rule with parts of bone names, separated by commas, such as `skirt_bones=ribbon,coat`. Blanks, underscores and case do not matter. Strands of cloth are still left alone.
 - `skirt_follow` is how far a strand swings out when the thigh below it rises, in degrees per degree. `skirt_gravity` from 0 to 1 is how far the strands of a leaning body turn to the vertical. Upside down they keep their shape. `skirt_smoothing` is the part of the last pose that is left after 1/60 second.
 - `skirt_radius` scales the thickness of the legs that the strands keep out of. Raise it when skin still shows, lower it when the skirt looks inflated. What the clothes already overlap when the character stands straight is allowed.
+- Cloth that the game moves itself can be calmed or stiffened with [`efmr-cloth.ini`](cloth.md) (in Chinese), also during performances only.
 - `skirt` and `skirt_bones` count from the next performance on. The other values take effect with F10.
 
 Only bones of the game's own skeleton can move. A Mod that brings a skeleton of its own keeps its strands as they are.

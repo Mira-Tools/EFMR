@@ -6,6 +6,7 @@
 #include "uid/service.h"
 #include "game/lod_lock.h"
 #include "game/camera.h"
+#include "game/cloth_tune.h"
 #include "game/dance.h"
 #include "game/sounds.h"
 #include "game/squad_fx.h"
@@ -81,6 +82,7 @@ void reload_scripts(bool pressed,bool requested) {
     squad::configure(rt->base,rt->scripts,rt->log);
     dance::configure(rt->base,rt->scripts,rt->log);
     sounds::configure(rt->scripts,rt->log);
+    cloth::configure(rt->base,rt->log);
     configure_binds();
     nodes::configure(rt->scripts,rt->log);
     materials::configure(rt->scripts,rt->log);

@@ -7,6 +7,7 @@
 #include "uid/service.h"
 #include "game/lod_lock.h"
 #include "game/camera.h"
+#include "game/cloth_tune.h"
 #include "game/dance.h"
 #include "game/sounds.h"
 #include "game/squad_fx.h"
@@ -70,6 +71,7 @@ static void present_scripts() {
         ink::on_frame();
         state::on_frame();
         sounds::on_frame();
+        cloth::on_frame();
     }
     const auto now=std::chrono::steady_clock::now();
     ef::Frame f;
