@@ -132,6 +132,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         uid::configure(rt->base,rt->scripts,rt->log);
         damage_text::configure(rt->scripts.options().damageText,rt->log);
         rt->mods.configure(rt->scripts,rt->log);
+        rt->perf.configure(rt->scripts,rt->log);
         lod::configure(rt->scripts.options().lod0,rt->log);
         camera::configure(rt->base,rt->scripts,rt->log);
         squad::configure(rt->base,rt->scripts,rt->log);
@@ -190,6 +191,7 @@ void VKAPI_CALL onDestroyDevice(VkDevice d, const VkAllocationCallbacks *a) {
         rt->variantWarmer.reset();
         rt->reloadKey=false;
         close_control();
+        rt->perf.close();
         for (auto &[chain,surface]:rt->surfaces) close_surface(surface);
         hdr_close();
         rt->surfaces.clear();rt->queues.clear();rt->families.clear();

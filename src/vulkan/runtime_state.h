@@ -18,6 +18,7 @@
 #include "frame/frame_trace.h"
 #include "frame/metrics.h"
 #include "frame/memory_budget.h"
+#include "frame/perf_panel.h"
 #include "frame/surface.h"
 #include "recording.h"
 #include "ttl/sampler_cache.h"
@@ -49,6 +50,7 @@ struct Runtime {
     ef::FrameworkKeys shortcuts;
     ef::Activity activity;
     ControlState control;
+    PerfMonitor perf;
     control::Binds binds;
     UiProbe uiProbe;
     Hunting hunting;

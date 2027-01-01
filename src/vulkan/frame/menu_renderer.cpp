@@ -1,5 +1,4 @@
 #include "vulkan/runtime_state.h"
-#include "uid/service.h"
 #include "text_shader.h"
 #include "overlay_bindings.h"
 #include "overlay_targets.h"
@@ -204,7 +203,7 @@ static void driver_call(std::unique_lock<std::shared_mutex> *registry,std::uniqu
 // reading its UBO. Prefer the completed primary, then an independent
 // recording. Only a full pair needs a host wait, on the older submit.
 void await_menu_image(const VkPresentInfoKHR &present,std::unique_lock<std::shared_mutex> &registry) {
-    if (rt->scripts.overlay().empty() || uid::hud_hidden() || rt->mods.hidden()) return;
+    if (window_overlay().empty()) return;
     const auto it=rt->surfaces.find(present.pSwapchains[0]);
     const auto index=present.pImageIndices[0];
     if (it==rt->surfaces.end() || index>=it->second.slots.size()) return;
@@ -225,7 +224,7 @@ void await_menu_image(const VkPresentInfoKHR &present,std::unique_lock<std::shar
     // Private targets have their own memory budget. Never duplicate
     // them or the encoder's work on HDR stand-ins.
     if (!image.spareFailed && !it->second.standIns && !primary.draws.empty() &&
-        !rt->reloadUI.load() && !private_layers_present(rt->scripts.overlay())) {
+        !rt->reloadUI.load() && !private_layers_present(window_overlay())) {
         if (!spare.complete && !make_overlay_slot(spare,it->second.family)) image.spareFailed=true;
         if (spare.complete) {
             const auto result=poll(spare);
@@ -262,8 +261,8 @@ static bool refresh_layers(Surface &sc,SurfaceSlot &slot,const std::vector<Overl
 }
 
 VkSemaphore paint(VkQueue queue,const VkPresentInfoKHR &present,std::unique_lock<std::shared_mutex> *registry) {
-    const auto &items=rt->scripts.overlay();
-    if (items.empty() || uid::hud_hidden() || rt->mods.hidden()) return {};
+    const auto &items=window_overlay();
+    if (items.empty()) return {};
     Timing::Measure timer{rt->metrics.menuCost};
     auto surface=rt->surfaces.find(present.pSwapchains[0]);
     auto q=rt->queues.find(queue);

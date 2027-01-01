@@ -125,6 +125,8 @@ struct Output {
     std::string reason;
     bool missingTexture{};
     bool nativeOnly{};
+    // While the scripts are measured, the last pack that added a draw.
+    u32 pack=Pack::none;
     std::shared_ptr<rig::PoseLinks> poses;
 };
 struct MaterialFeatures {
@@ -304,6 +306,10 @@ public:
     // need from each other.
     const std::vector<Pack> &packs() const;
     const std::vector<PackNeed> &pack_needs() const;
+    // Times the scripts of each pack while on. The costs only grow.
+    void measure(bool on);
+    bool measured() const;
+    std::span<const PackCost> pack_costs() const;
     float value(std::string name) const;
     bool defined(std::string name) const;
 };

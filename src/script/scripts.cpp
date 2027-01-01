@@ -173,6 +173,12 @@ float Scripts::value(string n) const {
 }
 const std::vector<Pack> &Scripts::packs() const {return impl->program.packs;}
 const std::vector<PackNeed> &Scripts::pack_needs() const {return impl->program.packNeeds;}
+void Scripts::measure(bool on) {
+    impl->measured=on;
+    if (on) impl->packCosts.resize(impl->program.packs.size());
+}
+bool Scripts::measured() const {return impl->measured;}
+std::span<const PackCost> Scripts::pack_costs() const {return impl->packCosts;}
 size_t Scripts::failure_count() const {
     size_t total=0;
     for (const auto &[_,n]:impl->program.failures) total+=n;

@@ -107,6 +107,7 @@ static void present_scripts() {
         uid::sample_hud(input);
         rt->mods.sample(input,rt->log);
         squad::sample(input,rt->log);
+        rt->perf.sample(input,rt->log);
     };
     if (generation==rt->control.generation) {
         if (keys.interrupted && focused) toggles({});
@@ -144,6 +145,7 @@ static void present_scripts() {
         rt->log<<"Menu frame="<<rt->frame<<" items="<<rt->scripts.overlay().size()
                <<" owner="<<rt->scripts.value("$\\local\\modularmenufocus\\owner")<<std::endl;
     }
+    if (rt->perf.shown()) rt->perf.compose(hidden?nullptr:&rt->scripts.overlay());
     rt->activity.publish(rt->scripts,f.time);
     publish_control();
     if (now-rt->saved>std::chrono::seconds(2)) {
@@ -164,6 +166,7 @@ void end_frame(char boundary) {
                                  cycles,rt->kernels.current_stats());
     } else rt->metrics.finish_pipelines(rt->frame,0);
     rt->frameTimes.note(now);
+    if (rt->perf.active()) rt->perf.frame(now,last && now>last?now-last:0);
     std::optional<Timing::Measure> maintenance(std::in_place,rt->metrics.maintenanceCost);
     if (rt->metrics.sampleStart && rt->frame==rt->metrics.sampleStart+1) {
         for (const auto &[key,n]:rt->metrics.samples)

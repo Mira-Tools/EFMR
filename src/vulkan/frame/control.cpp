@@ -90,7 +90,7 @@ bool take_control() {
                 control::Hotkeys snapshot;
                 rt->scripts.hotkeys(snapshot,{uid::hud_shortcut_enabled(),rt->mods.enabled(),squad::shortcut_enabled(),
                                               camera::published_settings(),rt->hunting.enabled(),
-                                              rt->shortcuts.capture.code!=0,rt->shortcuts.skip.code!=0,&rt->binds});
+                                              rt->shortcuts.capture.code!=0,rt->shortcuts.skip.code!=0,&rt->binds,rt->perf.enabled()});
                 snapshot.outline=squad::outline_shown();
                 reply(*exchange,control::hotkeys_reply(request.id,c.generation,rt->mods.hidden(),snapshot));
             } catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
@@ -153,6 +153,17 @@ bool take_control() {
                     reload=true;
                 }
             } catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
+            break;
+        }
+        case control::Command::Perf: {
+            const auto now=rt->frameTimes.last;
+            using enum control::PerfPart;
+            auto error=Error::None;
+            if (request.perf==Panel) rt->perf.show(request.alternate,rt->log);
+            else if (request.perf==Compare && !rt->perf.compare(now)) error=Error::Unavailable;
+            else if (request.perf==Cancel) rt->perf.cancel();
+            if (request.perf!=Report) note(request,error);
+            reply(*exchange,error!=Error::None?control::error_reply(request.id,error):control::perf_reply(request.id,rt->perf.ask(now)));
             break;
         }
         case control::Command::List: {

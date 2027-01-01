@@ -26,6 +26,7 @@ struct Timing {
             if (frameCost) *frameCost+=cost;
         }
     };
+    uint64_t total() const {return reported+ns;}
     // A report may run midway through a game interval. Keep the two
     // consumers independent without a second update on every draw.
     double per(u32 n) {

@@ -59,7 +59,8 @@ NativeOptions read_options(const std::filesystem::path &base,const NativeOptions
         if (!seen.insert(key).second) return invalid();
         auto *binding=key=="reload_key"?&selected.reloadKey:key=="capture_key"?&selected.captureKey:
                       key=="skip_key"?&selected.skipKey:key=="hud_key"?&selected.hudKey:
-                      key=="mods_key"?&selected.modsKey:key=="outline_key"?&selected.outlineKey:nullptr;
+                      key=="mods_key"?&selected.modsKey:key=="outline_key"?&selected.outlineKey:
+                      key=="perf_key"?&selected.perfKey:nullptr;
         if (binding) {
             if (value=="off" && key!="reload_key") binding->clear();
             else if (shortcut_key(value,key=="reload_key",key=="capture_key" || key=="skip_key")) *binding=value;

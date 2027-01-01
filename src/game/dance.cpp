@@ -620,7 +620,7 @@ void claim(Settings &s,Key key,const Scripts &scripts,std::ostream &log) {
     const auto &o=scripts.options();
     const auto &view=camera::published_settings();
     const bool taken=o.reloadKey==name || scripts.uses_single_key(name) || o.hudKey==name || o.modsKey==name || o.outlineKey==name ||
-        o.captureKey==name || o.skipKey==name || (view.present && view.enabled && std::count(view.keys.begin(),view.keys.end(),s.keys[key]));
+        o.captureKey==name || o.skipKey==name || o.perfKey==name || (view.present && view.enabled && std::count(view.keys.begin(),view.keys.end(),s.keys[key]));
     log<<"Motion "<<keyNames[key]<<(taken?" conflict key=":" key=")<<name<<'\n';
     if (taken) s.keys[key]=0;
 }

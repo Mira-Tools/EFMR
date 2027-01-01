@@ -254,6 +254,15 @@ struct Machine {
     }
     Output execute(const Input &draw);
     void run(Id id, unsigned depth=0);
+    // A list that the game calls, by a draw or a frame. While something
+    // measures, its time and draws go to the pack that declares it.
+    bool measured{};
+    std::vector<PackCost> packCosts;
+    void enter(Id id) {
+        if (measured) run_measured(id);
+        else run(id);
+    }
+    void run_measured(Id id);
     void set_material(const Instruction &instruction);
     void bind(const Transfer &transfer);
     void assign(const Transfer &transfer,View value,std::optional<int> element={});

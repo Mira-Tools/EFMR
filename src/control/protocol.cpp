@@ -1,4 +1,5 @@
 #include "protocol.h"
+#include "perf.h"
 #include "game/dance.h"
 #include "menu/controller.h"
 #include "script/syntax.h"
@@ -15,8 +16,8 @@ constexpr std::array<std::string_view,20> errorNames{
     "", "malformed", "version", "too_long", "unknown_command", "not_ready", "stale", "not_found", "unsupported",
     "inactive", "unavailable", "range", "menu_disabled", "mods_hidden", "failed", "reload_failed", "too_large",
     "timeout", "closing", "required"};
-constexpr std::array<std::string_view,16> commandNames{
-    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion","pack"};
+constexpr std::array<std::string_view,17> commandNames{
+    "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion","pack","perf"};
 
 bool valid_id(std::string_view id) {
     if (id.empty() || id.size()>MaxId) return false;
@@ -283,6 +284,15 @@ Parsed parse(std::string_view message) {
             valid=args.size()==4 && (args[1]=="on" || args[1]=="off") && whole(args[2],r.generation) &&
                   numbers(args[3],args[1]=="on"?r.on:r.off);
         }
+    } else if (name=="perf") {
+        r.command=Command::Perf;
+        valid=args.empty();
+        if (args.size()==1) {
+            const auto part=args[0];
+            valid=part=="show" || part=="hide" || part=="compare" || part=="cancel";
+            r.perf=part=="compare"?PerfPart::Compare:part=="cancel"?PerfPart::Cancel:PerfPart::Panel;
+            r.alternate=part=="show";
+        }
     } else if (name=="key") {
         r.command=Command::Key;
         valid=args.size()>=2 && whole(args[0],r.generation) && whole(args[1],r.target) && option(2,"back");
@@ -440,6 +450,44 @@ std::string required_reply(std::string_view id,const Scripts &scripts,std::span<
         if (w.size()>MaxReply) return error_reply(id,Error::Required);
     }
     return w.close(']').close('}').take();
+}
+
+std::string perf_reply(std::string_view id,const perf::Report &r) {
+    constexpr size_t listed=32;
+    constexpr double MiB=1024.0*1024;
+    auto w=head(id,true);
+    auto frames=[&](const perf::FrameStats &s) {
+        w.field("frames",s.frames).key("average").number(s.average,3).key("median").number(s.median,3)
+         .key("p99").number(s.p99,3).key("fps").number(s.fps(),1).key("low1").number(s.low1,1);
+    };
+    w.field("panel",r.panel).field("hidden",r.hidden).key("seconds").number(r.seconds,2);
+    frames(r.frames);
+    w.key("hitch");
+    if (r.hitch) w.open('{').key("ms").number(r.hitch->ms,1).key("ago").number(r.hitch->ago,1).close('}');
+    else w.null();
+    w.key("memory").open('{').key("usage").number(double(r.used)/MiB,1).key("budget").number(double(r.budget)/MiB,1)
+     .key("peak").number(double(r.peak)/MiB,1).close('}')
+     .key("mods").open('{').key("ms").number(r.modMs,3).key("draws").number(r.modDraws,1).close('}')
+     .key("packs").open('[');
+    for (size_t i=0;i<std::min(r.packs.size(),listed);++i)
+        w.open('{').field("path",std::string_view(r.packs[i].path)).key("ms").number(r.packs[i].ms,3)
+         .key("draws").number(r.packs[i].draws,1).close('}');
+    static constexpr std::array<std::string_view,4> states{"idle","running","done","stopped"};
+    const auto &c=r.compare;
+    w.close(']').key("compare").open('{').field("state",states[c.state]).key("part");
+    if (c.state==perf::Comparison::Running) w.text(c.part?"hidden":"shown");
+    else w.null();
+    w.key("remaining").number(c.remaining,1).key("reason");
+    if (c.reason.empty()) w.null();
+    else w.text(c.reason);
+    for (const auto &[name,part]:{std::pair{"shown",&c.shown},std::pair{"hidden",&c.hidden}}) {
+        w.key(name);
+        if (!*part) {w.null();continue;}
+        w.open('{');
+        frames(**part);
+        w.close('}');
+    }
+    return w.close('}').close('}').take();
 }
 
 std::string files_reply(std::string_view id,uint32_t generation,uint32_t offset,std::span<const std::string_view> files) {

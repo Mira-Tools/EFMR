@@ -100,6 +100,7 @@ add_library(efrules STATIC
   src/control/protocol.cpp src/control/protocol.h
   src/control/pipe.cpp src/control/pipe.h
   src/control/binds.cpp src/control/binds.h
+  src/control/perf.cpp src/control/perf.h
 
   src/script/compiler/compile_commands.cpp
   src/script/compiler/constant_extract.cpp
@@ -173,10 +174,11 @@ add_library(efrules STATIC
 )
 target_link_libraries(efrules PRIVATE windowscodecs ole32 advapi32 bcrypt mfuuid pcre2-8-static)
 target_include_directories(efrules PUBLIC src)
-# Bone names of the motion format are Japanese.
+# Bone names of the motion format are Japanese, the performance panel has Chinese text.
 set_source_files_properties(src/motion/skeleton.cpp src/motion/retarget.cpp src/motion/library.cpp
   src/motion/expression.cpp src/motion/pmx.cpp tests/motion_expression.cpp tests/motion_pmx.cpp
-  tests/motion_skeleton.cpp tests/motion_retarget.cpp PROPERTIES COMPILE_OPTIONS /utf-8)
+  tests/motion_skeleton.cpp tests/motion_retarget.cpp
+  src/control/perf.cpp tests/perf.cpp PROPERTIES COMPILE_OPTIONS /utf-8)
 
 add_library(efruntime STATIC
   src/uid/service.cpp src/uid/service.h
@@ -343,6 +345,7 @@ add_library(efruntime STATIC
   src/vulkan/frame/menu_shader.h
   src/vulkan/frame/memory_budget.cpp src/vulkan/frame/memory_budget.h
   src/vulkan/frame/metrics.cpp src/vulkan/frame/metrics.h
+  src/vulkan/frame/perf_panel.cpp src/vulkan/frame/perf_panel.h
   src/vulkan/frame/cutout_misses.h src/vulkan/frame/cutout_misses.cpp
   src/vulkan/frame/glow_misses.h src/vulkan/frame/glow_misses.cpp
   src/vulkan/draw/depth_cutout.cpp src/vulkan/draw/depth_cutout.h
@@ -368,7 +371,7 @@ target_include_directories(efruntime PRIVATE vendor/glslang vendor/SPIRV-Headers
 target_include_directories(efruntime PUBLIC vendor/Vulkan-Headers/include)
 target_link_libraries(efruntime
   PUBLIC efrules
-  PRIVATE minhook reflect glslang glslang-default-resource-limits SPIRV SPIRV-Tools-opt pcre2-8-static comctl32 dinput8 dxguid bcrypt hid cfgmgr32
+  PRIVATE minhook reflect glslang glslang-default-resource-limits SPIRV SPIRV-Tools-opt pcre2-8-static comctl32 gdi32 user32 dinput8 dxguid bcrypt hid cfgmgr32
 )
 
 if(MSVC)
@@ -398,7 +401,7 @@ foreach(lib IN ITEMS efrules efruntime efvulkan efmr_loader)
 endforeach()
 
 enable_testing()
-foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_library motion_music dance_settings squad_slots world_tick hdr_math key_latch unprovided packs)
+foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_library motion_music dance_settings squad_slots world_tick hdr_math key_latch unprovided packs perf)
   add_executable(${test}_tests tests/${test}.cpp)
   target_link_libraries(${test}_tests PRIVATE efrules)
   add_test(NAME ${test} COMMAND ${test}_tests)
@@ -736,6 +739,7 @@ if(EF_GPU_TEST)
   add_test(NAME present COMMAND present_tests)
   add_test(NAME native_present COMMAND present_tests --native)
   add_test(NAME palette_present COMMAND present_tests --palette)
+  add_test(NAME panel_present COMMAND present_tests --panel)
   add_test(NAME layered_present COMMAND present_tests --layers)
   set_tests_properties(layered_present PROPERTIES PASS_REGULAR_EXPRESSION "Layered overlay textures=3 instances=2 firstVertex=7 firstInstance=3")
   add_test(NAME multipass_present COMMAND present_tests --passes)
@@ -747,6 +751,6 @@ if(EF_GPU_TEST)
   add_executable(hdr_scene_tests tests/hdr_scene.cpp tests/postfx_scene_fixture.h)
   target_link_libraries(hdr_scene_tests PRIVATE efruntime Vulkan::Vulkan SPIRV-Tools-static user32)
   add_test(NAME hdr_scene COMMAND hdr_scene_tests)
-  set_tests_properties(gpu retained_texture present native_present layered_present multipass_present palette_present
+  set_tests_properties(gpu retained_texture present native_present layered_present multipass_present palette_present panel_present
     hdr_present hdr_output hdr_scene PROPERTIES FAIL_REGULAR_EXPRESSION "Validation Error|VUID-|SYNC-HAZARD" TIMEOUT 35)
 endif()

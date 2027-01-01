@@ -70,6 +70,7 @@ void reload_scripts(bool pressed,bool requested) {
     uid::configure(rt->base,rt->scripts,rt->log);
     damage_text::configure(rt->scripts.options().damageText,rt->log);
     rt->mods.configure(rt->scripts,rt->log);
+    rt->perf.configure(rt->scripts,rt->log);
     lod::configure(rt->scripts.options().lod0,rt->log);
     camera::configure(rt->base,rt->scripts,rt->log);
     squad::configure(rt->base,rt->scripts,rt->log);

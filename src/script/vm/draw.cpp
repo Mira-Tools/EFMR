@@ -26,6 +26,26 @@ bool Machine::omit_unavailable_texture() {
     return false;
 }
 
+void Machine::run_measured(Id id) {
+    const auto list=program.lists.find(target(id));
+    const auto pack=list==program.lists.end()?Pack::none:list->second.pack;
+    if (pack>=packCosts.size()) return run(id);
+    struct Charge {
+        Machine &vm;
+        u32 pack;
+        size_t draws;
+        std::chrono::steady_clock::time_point start=std::chrono::steady_clock::now();
+        ~Charge() {
+            auto &cost=vm.packCosts[pack];
+            cost.ns+=uint64_t((std::chrono::steady_clock::now()-start).count());
+            if (!vm.out || vm.out->draws.size()<=draws) return;
+            cost.draws+=vm.out->draws.size()-draws;
+            vm.out->pack=pack;
+        }
+    } charge{*this,pack,out?out->draws.size():0};
+    run(id);
+}
+
 void Machine::remember_value(Id id) {
     auto &s=program.symbols[id];
     if ((!out && !menuTransaction) || s.savedValue) return;
@@ -243,8 +263,8 @@ Output Machine::execute(const Input &draw) {
         result.nativeOnly=program.stats.nativeEntries && !triggers.empty() && std::none_of(triggers.begin(),triggers.end(),
             [&](const Trigger &t){return !t.native && t.accepts(draw.arguments(),scaled);});
         result.matched=!overrides.empty() || !draw.shaderCommands.empty();
-        for (auto hook:overrides) if (scaled || !hook.scaled) run(hook.before);
-        for (auto hook:draw.shaderCommands) if (hook.before) run(hook.before);
+        for (auto hook:overrides) if (scaled || !hook.scaled) enter(hook.before);
+        for (auto hook:draw.shaderCommands) if (hook.before) enter(hook.before);
         if (!draw.single) for (const auto &rule:program.materials) if (draw.pixelFilter==rule.filter) {
             material=&rule;
             if (!result.nativeOnly) run(rule.before);
@@ -255,7 +275,7 @@ Output Machine::execute(const Input &draw) {
             if (!t.accepts(draw.arguments(),scaled)) continue;
             result.matched=true;
             ++program.stats.matches;
-            run(t.command);
+            enter(t.command);
         }
         collectingRoutes=false;
         if (!routes.empty()) resolve_routes();
@@ -269,10 +289,10 @@ Output Machine::execute(const Input &draw) {
                 result.skip=true;
             }
         }
-        for (const auto &t:triggers) if (t.post && t.accepts(draw.arguments(),scaled)) run(t.post);
+        for (const auto &t:triggers) if (t.post && t.accepts(draw.arguments(),scaled)) enter(t.post);
         if (material && !result.nativeOnly) run(material->after);
-        for (auto hook:draw.shaderCommands) if (hook.after) run(hook.after);
-        for (auto hook:overrides) if (hook.after && (scaled || !hook.scaled)) run(hook.after);
+        for (auto hook:draw.shaderCommands) if (hook.after) enter(hook.after);
+        for (auto hook:overrides) if (hook.after && (scaled || !hook.scaled)) enter(hook.after);
         if (!materialStack.empty()) throw Fault{"unpaired material save"};
         if (draw.sharedPoseConfigs && !rollingDraws.bind(result,draw.sharedPoseConfigs)) throw KeepOriginal{};
         if ((aborted && redirects.pending()) || !redirects.finish(draw,result,frameNo)) throw KeepOriginal{};

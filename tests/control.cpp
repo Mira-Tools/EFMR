@@ -595,7 +595,7 @@ set=$flag,1
     Hotkeys h;
     camera::Settings camera;
     vm.hotkeys(h,{false,shortcut.enabled(),false,camera});
-    CHECK(h.shortcuts.size()==6 && h.shortcuts[1].index==0 && !h.shortcuts[1].binding);
+    CHECK(h.shortcuts.size()==7 && h.shortcuts[1].index==0 && !h.shortcuts[1].binding);
     // A marker covers children, including backward bindings. A sibling
     // with the same path prefix keeps its own bindings.
     fs::create_directories(mods/"Keys"/"Child");

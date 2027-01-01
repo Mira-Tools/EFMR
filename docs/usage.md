@@ -18,6 +18,10 @@
 
 这个设置也影响子文件夹和用 `[Key…]` 实现的旧菜单。原生菜单和 [Mira 控制通道](control.md#menu-only-setting)仍可使用。
 
+## 看性能
+
+在 `efmr-options.ini` 里写 `perf_key=f9`，按 F10 后再按 F9，左上角出现[性能小窗](visibility.md#performance-panel)：帧时间、最近一次卡顿、显存，以及最占处理器的三个 Mod。再按一次关闭，关闭时没有开销。
+
 ## EFMI 脚本与作者工具
 
 原有 EFMI 包可保留 INI。EFMR 支持资源复制修饰符、纹理过滤、部分旧式跨部件骨骼提取和着色器声明匹配。纯 DX11 哈希无法直接指认 Vulkan 程序。可用原生绘制记录核对目标后，在同一 ShaderOverride 中填写 `hash_vulkan`。详见[着色器兼容范围](shader-regex.md)和[资源查询](resource-queries.md)。

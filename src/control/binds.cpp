@@ -166,6 +166,7 @@ void Binds::configure(const std::filesystem::path &base,const Scripts &scripts,c
         else if (bare && b.key==o.hudKey) b.row="framework:hud_key";
         else if (bare && b.key==o.modsKey) b.row="framework:mods_key";
         else if (bare && b.key==o.outlineKey) b.row="framework:outline_key";
+        else if (bare && b.key==o.perfKey) b.row="framework:perf_key";
         else if (capture(o.captureKey)) b.row="framework:capture";
         else if (capture(o.skipKey)) b.row="framework:skip";
         else if (bare && cam.free_camera()) {

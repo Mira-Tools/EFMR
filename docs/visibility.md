@@ -43,6 +43,7 @@ skip_key=ctrl f9
 hud_key=off
 mods_key=f11
 outline_key=off
+perf_key=off
 menu=on
 glow=on
 rain=on
@@ -51,7 +52,7 @@ translucency=on
 
 ### Keyboard shortcuts
 
-From 1.1.0.260, the six shortcuts above accept the following lower-case key names.
+The shortcuts above accept the following lower-case key names.
 
 * Letters `a` through `z`, digits `0` through `9` and function keys `f1` through `f24`. Only `reload_key` can use `f10`.
 * `left`, `right`, `up`, `down`, `home`, `end`, `insert`, `delete`, `prior` (Page Up) and `next` (Page Down).
@@ -61,7 +62,7 @@ Use one key per binding, with no leading zeros or `vk_` prefix. All except `relo
 
 Use the current reload key to apply a new one. References to F10 in this guide and the existing reload log lines refer to that operation. The default F10 works with or without modifiers. Other single keys require Shift, Ctrl and Alt to be up. After loading or returning to the game, release any held shortcut before using it. Hold the skip chord to keep skipping draws.
 
-Reload always works, even if a script shares the key. For other single keys the first claimant wins in this order: script or enabled menu, HUD, mods, outline, capture, skip. `outline_key` takes part with the outline off as well (from 1.1.0.278). A Ctrl chord can share its main key with a single-key binding. If both hunting chords are identical, capture wins. The player's own [user shortcuts](control.md#user-shortcuts) come after all of these. Check the [hotkeys reply](control.md#hotkeys) for the actual conflicts. A mod's own chord can still respond alongside a Ctrl chord.
+Reload always works, even if a script shares the key. For other single keys the first claimant wins in this order: script or enabled menu, HUD, mods, outline, performance panel, capture, skip. `outline_key` takes part with the outline off as well (from 1.1.0.278). A Ctrl chord can share its main key with a single-key binding. If both hunting chords are identical, capture wins. The player's own [user shortcuts](control.md#user-shortcuts) come after all of these. Check the [hotkeys reply](control.md#hotkeys) for the actual conflicts. A mod's own chord can still respond alongside a Ctrl chord.
 
 ### HUD and mod visibility
 
@@ -92,3 +93,17 @@ From version 1.1.0.256, `outline`, `outline_key`, `outline_color` and `outline_w
 From version 1.1.0.257, `squad_rain`, `squad_wet` and `squad_snow` control material effects on the four squad members. Version 1.1.0.263 adds `squad_wet_global`, a separate wetness channel on those same materials. Each defaults to `off`. The separate `rain` switch controls Mod rain maps. See [Squad material weather](squad-wetness.md).
 
 `ink_weapon`, `ink_character` and `ink_effects` show the game's own ink versions of a weapon, of the administrators and of the female one's attack effects on this computer. All default to `off`. See [ink appearance](ink-appearance.md) (in Chinese).
+`ink_weapon` and `ink_character` show the game's own ink versions of a weapon and of the administrators on this computer. Both default to `off`. See [ink appearance](ink-appearance.md) (in Chinese).
+
+### Performance panel
+
+`perf_key` shows a small panel in the top left corner and hides it again, and so does `perf show` on the [control pipe](control.md#perf). It is `off` by default. Earlier versions reject a file containing this key. The panel has six lines and is refreshed four times a second:
+
+1. The median frame time, the frame rate and the rate of the slowest 1% over the last ten seconds.
+2. The last hitch and how long ago it was. It is amber for three seconds.
+3. Graphics memory in use and available, and the milliseconds that the runtime spends per frame on all Mods. It is amber above 95% of the memory.
+4. The three Mod folders that cost the most, in lines 4 to 6.
+
+A seventh line follows a comparison that `perf compare` started. The text is Chinese when the Windows display language is Chinese and English otherwise. The panel stays visible while `mods_key` hides the Mods, and the HUD shortcut hides it with the interface. Each start of the game begins without it. While it is off, nothing is measured for it.
+
+The times are those of the processor. A Mod that is heavy for the graphics card shows in the frame time of a comparison, not in its own line.

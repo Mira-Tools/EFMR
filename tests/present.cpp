@@ -33,9 +33,11 @@ int main(int argc,char **argv) {
     const bool layers=argc==2 && std::string_view(argv[1])=="--layers";
     const bool passes=argc==2 && std::string_view(argv[1])=="--passes";
     const bool palette=argc==2 && std::string_view(argv[1])=="--palette";
-    const bool animate=!native && !layers && !passes && !palette;
+    // The performance panel over a white window, without any menu.
+    const bool panel=argc==2 && std::string_view(argv[1])=="--panel";
+    const bool animate=!native && !layers && !passes && !palette && !panel;
     fs::path root=native?"native-present-case":layers?"layered-present-case":passes?"passes-present-case":
-        palette?"palette-present-case":"menu-case";
+        palette?"palette-present-case":panel?"panel-present-case":"menu-case";
     fs::create_directories(root/"Mods");
     if (native) {
         std::ofstream(root/"Mods/ef-vulkan.mod")<<"version=1\nrequires=base-textures,menu,menu-visuals\nentry=menu.ini\n";
@@ -51,6 +53,7 @@ filename=icon.dds
     } else if (layers) overlay_fixture::write(root/"Mods");
     else if (passes) overlay_fixture::multipass(root/"Mods");
     else if (palette) overlay_fixture::palette(root/"Mods");
+    else if (panel) std::ofstream(root/"Mods/idle.ini")<<"[Present]\n$x=$x+1\n";
     else std::ofstream(root/"Mods/menu.ini")<<R"([Constants]
 global $opacity=0.75
 [Present]
@@ -93,7 +96,7 @@ void main(V v,out float4 c:SV_Target0){
     std::ofstream(root/"Mods/icon.dds",std::ios::binary).write(reinterpret_cast<char*>(dds),sizeof(dds));
     if (layers) overlay_fixture::textures(root/"Mods",dds);
     HINSTANCE appHandle=GetModuleHandleW(nullptr);
-    HWND window=CreateWindowExW(0,L"STATIC",L"EF Vulkan presentation test",WS_POPUP,0,0,128,128,nullptr,nullptr,appHandle,nullptr);
+    HWND window=CreateWindowExW(0,L"STATIC",L"EF Vulkan presentation test",WS_POPUP,0,0,panel?480:128,panel?200:128,nullptr,nullptr,appHandle,nullptr);
     CHECK(window);
     CHECK(ef::vk::start_runtime(GetModuleHandleW(L"vulkan-1.dll"),root));
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
@@ -187,7 +190,8 @@ void main(V v,out float4 c:SV_Target0){
     VkSemaphore acquire{},ready{};
     VK(vkCreateSemaphore(device,&createSem,nullptr,&acquire)); VK(vkCreateSemaphore(device,&createSem,nullptr,&ready));
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bi.size=4;bi.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    const u32 copied=panel?si.imageExtent.width*si.imageExtent.height:1;
+    bi.size=copied*4;bi.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     VkBuffer pixel;
     VK(vkCreateBuffer(device,&bi,nullptr,&pixel));
     VkMemoryRequirements requirements;
@@ -205,7 +209,7 @@ void main(V v,out float4 c:SV_Target0){
     VK(vkAllocateMemory(device,&ma,nullptr,&allocation));
     VK(vkBindBufferMemory(device,pixel,allocation,0));
     void *mapped{};
-    VK(vkMapMemory(device,allocation,0,4,0,&mapped));
+    VK(vkMapMemory(device,allocation,0,copied*4,0,&mapped));
     std::vector<bool> shown(n);
     std::vector<bool> dimmed(n);
     u32 checked=0;
@@ -232,12 +236,17 @@ void main(V v,out float4 c:SV_Target0){
             region.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
             region.imageOffset={int(si.imageExtent.width/2),int(si.imageExtent.height/2),0};
             region.imageExtent={1,1,1};
+            if (panel) {
+                region.imageOffset={};
+                region.imageExtent={si.imageExtent.width,si.imageExtent.height,1};
+            }
             vkCmdCopyImageToBuffer(cmd,images[index],b.newLayout,pixel,1,&region);
             b.oldLayout=b.newLayout;b.srcAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
         }
         b.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;b.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
         vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&b);
         VkClearColorValue black{};
+        if (panel) for (auto &channel:black.float32) channel=1;
         vkCmdClearColorImage(cmd,images[index],b.newLayout,&black,1,&b.subresourceRange);
         b.oldLayout=b.newLayout;b.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
         b.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;b.dstAccessMask=0;
@@ -253,7 +262,7 @@ void main(V v,out float4 c:SV_Target0){
         pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&ready;
         // Extra presents replay the same frame. Once every image can
         // have a recording, advance the game once and change just x87.
-        if (animate && i==nextFrame) ef::vk::rt->clock.drew=true;
+        if (panel || (animate && i==nextFrame)) ef::vk::rt->clock.drew=true;
         const bool defer=animate && i>=nextFrame*2 && i<reloadAt && shown[index];
         if (defer) {
             waited={};
@@ -283,7 +292,22 @@ void main(V v,out float4 c:SV_Target0){
         if (shown[index]) {
             auto c=static_cast<const unsigned char *>(mapped);
             std::cout<<"Menu center pixel: "<<int(c[0])<<" "<<int(c[1])<<" "<<int(c[2])<<" "<<int(c[3])<<"\n";
-            if (native) {
+            if (panel) {
+                // White around the panel, dark inside and light text on it.
+                const int width=int(si.imageExtent.width),height=int(si.imageExtent.height);
+                int dark=0,bright=0,left=width,top=height;
+                for (int y=0;y<height;++y) for (int x=0;x<width;++x) {
+                    const auto g=c[(y*width+x)*4+1];
+                    if (g>=90 && g<=104) {++dark;left=std::min(left,x);top=std::min(top,y);}
+                }
+                for (int y=top+2;y<height*2/3;++y) for (int x=left+2;x<width/3;++x) bright+=c[(y*width+x)*4+1]>200;
+                std::ofstream image(root/"panel.ppm",std::ios::binary);
+                image<<"P6 "<<width<<' '<<height<<" 255\n";
+                const int red=format.format==VK_FORMAT_R8G8B8A8_UNORM?0:2;
+                for (int p=0;p<width*height;++p) image.put(char(c[p*4+red])).put(char(c[p*4+1])).put(char(c[p*4+2-red]));
+                std::cout<<"Panel left="<<left<<" top="<<top<<" dark="<<dark<<" bright="<<bright<<"\n";
+                CHECK(c[1]==255 && c[(width*height-1)*4+1]==255 && left==top && left>=12 && left<=40 && dark>5000 && bright>100);
+            } else if (native) {
                 const int red=format.format==VK_FORMAT_R8G8B8A8_UNORM?0:2;
                 CHECK(c[red]>=250 && c[1]<5 && c[2-red]<5);
             } else if (palette) {
@@ -299,6 +323,11 @@ void main(V v,out float4 c:SV_Target0){
                 sawDimmed=true;
             } else CHECK(c[1]>=120 && c[1]<=128 && c[0]<24 && c[2]<24);
             ++checked;
+        }
+        if (panel && !i) {
+            ef::vk::rt->perf.show(true,ef::vk::rt->log);
+            dimmed[index]=false;
+            continue;
         }
         // The first present samples real focus. The hidden test window
         // must stay in the background, so feed its synthetic input after it.
@@ -327,6 +356,15 @@ void main(V v,out float4 c:SV_Target0){
         CHECK(items[0].target.data==items[2].target.data && items[0].target.viewFormat==10);
         CHECK(items[3].textures.size()==1 && items[3].textures[0].view.data==items[0].target.data);
         CHECK(items[3].target.viewFormat==28);
+    }
+    if (panel) {
+        auto &perf=ef::vk::rt->perf;
+        CHECK(perf.active() && perf.shown() && ef::vk::window_overlay().size()==6);
+        perf.show(false,ef::vk::rt->log);
+        CHECK(ef::vk::window_overlay().empty() && ef::vk::rt->scripts.measured());
+        // Nothing keeps it awake now.
+        perf.frame(ef::vk::rt->frameTimes.last+1,1);
+        CHECK(!perf.active() && !ef::vk::rt->scripts.measured());
     }
     if (layers) {
         const auto &items=ef::vk::rt->scripts.overlay();

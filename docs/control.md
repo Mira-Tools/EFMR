@@ -54,6 +54,9 @@ Clients should ignore unknown fields, which future versions may add.
 | `pack` | Lists the Mod folders and whether they are switched on. |
 | `pack enable <generation> <packs> [disable <packs>]` | Switches Mod folders on, and others off, for this session. `pack disable` takes the same in reverse. |
 | `pack keys on <generation> <packs>`, `pack keys off …` | Lets the script keys of Mod folders respond or not. |
+| `perf` | Reports frame times, graphics memory and what each Mod folder costs. |
+| `perf show`, `perf hide` | Shows or hides the [performance panel](visibility.md#performance-panel). |
+| `perf compare`, `perf cancel` | Measures the scene with and without the Mods, or ends that early. |
 | `hotkeys` | Lists the loaded key bindings, their source files and shortcut conflicts. |
 | `files <generation> <offset>` | Lists the current script sources one page at a time. |
 | `list` | Lists script keys, native menu controls and available animation tracks. |
@@ -167,6 +170,34 @@ The pipe answers `status` itself, even before the game's first frame or while th
 
 `pack keys off` has the effect of an `efmr-menu-only.txt` in the folder, and `pack keys on` restores the keys even if that file is there. The `menu_only` setting still silences every script key.
 
+### perf
+
+`perf` returns the numbers of the [performance panel](visibility.md#performance-panel), whether it is on screen or not. The other `perf` requests reply with the same object. Older runtimes return `unknown_command`.
+
+```json
+{"protocol":1,"id":"f1","ok":true,"panel":false,"hidden":false,"seconds":9.99,
+ "frames":1190,"average":8.395,"median":8.310,"p99":12.020,"fps":119.1,"low1":83.2,
+ "hitch":{"ms":45.1,"ago":12.3},"memory":{"usage":10035.2,"budget":15257.6,"peak":10240.0},
+ "mods":{"ms":1.236,"draws":312.0},"packs":[{"path":"Mods\\Role\\Coat","ms":0.410,"draws":42.0}],
+ "compare":{"state":"done","part":null,"remaining":0.0,"reason":null,
+  "shown":{"frames":358,"average":8.400,"median":8.300,"p99":12.000,"fps":119.0,"low1":88.0},
+  "hidden":{"frames":395,"average":7.600,"median":7.500,"p99":10.900,"fps":131.6,"low1":96.1}}}
+```
+
+| Field | Meaning |
+|---|---|
+| `seconds`, `frames` | The game time that the frame numbers cover, up to ten seconds, and its game frames without generated ones. |
+| `average`, `median`, `p99` | Milliseconds per game frame. |
+| `low1` | Frame rate of the slowest 1% of the frames, as `gameLow1Fps` in the log. |
+| `hitch` | The last frame of at least 20 ms that also took twice as long as usual, and how many seconds ago it ended, or `null`. |
+| `memory` | MiB of graphics memory. `budget` is what Windows currently grants the game. |
+| `mods` | Milliseconds per frame that the runtime spends on the render thread to match draws, run scripts and replace draws, and the number of draws issued by scripts. |
+| `packs` | Up to 32 [Mod folders](#pack) by their part of it. `ms` covers their scripts and the recording of their draws, averaged over two seconds. The time the graphics card needs is in none of these numbers, only in the frame times. |
+
+The runtime measures only while the panel is on, a comparison runs or a tool asks. The first reply after a pause therefore has `"frames":0`. Ask again after a second or more, and at least every ten seconds to keep it going.
+
+`perf compare` shows all Mods for three seconds and hides them for three, each after half a second to settle, and then restores what was there before. Stand still in the scene to compare. While it runs, `state` is `running`, `part` is `shown` or `hidden` and `remaining` counts the seconds. Afterwards `state` is `done` and both halves have their numbers. It ends as `stopped`, and also restores the Mods, when the game loses the focus (`reason` `unfocused`) or on `perf cancel` (`cancelled`). When the player or another request shows or hides the Mods meanwhile (`switched`), or the scripts reload (`reload`), that state stays. Without the focus the request returns `unavailable`, because the game draws at another rate in the background. The log keeps the result in a `Performance comparison done` line.
+
 ### hotkeys
 
 Send `efmr/1 h hotkeys` to inspect the current bindings. Older runtimes return `unknown_command`. A client can still use their `list` for script keys, subject to its size limit.
@@ -186,7 +217,7 @@ Each binding has `event`, `chords` and `enabled`. The events are `toggle`, `open
 
 `active` reports the menu input state at its last update, including focus and viewport checks. `enabled` applies the binding's active, character or open condition and the global hide switch. A press can still require a fresh edge, menu focus or a hit on a particular control. A closed or inactive menu can reserve a key for the entire generation.
 
-Each shortcut gives its `id`, selected `key` (`"off"` when unbound) and `disabledBy`. The original framework ids are `framework:hud_key`, `framework:mods_key` and `framework:outline_key`. From 1.1.0.260, `framework:reload`, `framework:capture` and `framework:skip` report the [selected keyboard shortcuts](visibility.md#keyboard-shortcuts). The top-level boolean `hunting` reports whether capture is enabled, even for temporary captures. Both hunting rows remain present while disabled. Skip also requires a specific draw filter.
+Each shortcut gives its `id`, selected `key` (`"off"` when unbound) and `disabledBy`. The original framework ids are `framework:hud_key`, `framework:mods_key` and `framework:outline_key`. Newer runtimes add `framework:perf_key`. From 1.1.0.260, `framework:reload`, `framework:capture` and `framework:skip` report the [selected keyboard shortcuts](visibility.md#keyboard-shortcuts). The top-level boolean `hunting` reports whether capture is enabled, even for temporary captures. Both hunting rows remain present while disabled. Skip also requires a specific draw filter.
 
 From 1.1.0.367, ids `bind:0`, `bind:1` and so on are the [user shortcuts](#user-shortcuts) in the order of their file. `key` is then a chord such as `ctrl 1`, and the row also has the `source`, `section` and `action` of the line and `found`, which is `false` while the loaded scripts have no such target. A user shortcut works when `found` is `true` and `disabledBy` is `null`.
 

@@ -128,6 +128,7 @@ bool scripted_draw(VkCommandBuffer cmd,CommandState &s,u32 hash,const DrawArgs &
     if (in.redirect) apply_private(cmd,result);
     if (!vertices && rt->metrics.sampleStart && (result.failed || result.draws.empty())) sample_draw(s,layout,in,result);
     Timing::Measure bindTimer{rt->metrics.bindCost};
+    const auto packTimer=rt->perf.binding(result.pack);
     ++rt->metrics.scripted;
     if (result.failed) {
         if (hunt) rt->hunting.resolve(hunt,{"fallback","script"});
