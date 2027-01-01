@@ -16,6 +16,7 @@ namespace ef::dance {struct Listed;struct Status;}
 namespace ef::perf {struct Report;}
 namespace ef::layers {struct Listing;}
 namespace ef::voices {struct Status;}
+namespace ef::dash {struct Status;}
 namespace ef::login {struct Status;}
 namespace ef::control {
 class Binds;
@@ -25,7 +26,7 @@ constexpr size_t MaxReply=size_t(1)<<20;
 constexpr size_t MaxId=64;
 
 enum class Command : uint8_t { Status, Reload, Mods, List, Key, Button, Slider, Hotkeys, Files, Play, Pause, Speed, Diagnostics, Stop, Motion, Pack, Perf, Layers, Values, Set,
-    Login, Voices };
+    Login, Voices, Dash };
 enum class Error : uint8_t {
     None, Malformed, Version, TooLong, UnknownCommand, NotReady, Stale, NotFound, Unsupported,
     Inactive, Unavailable, Range, MenuDisabled, ModsHidden, Failed, ReloadFailed, TooLarge, Timeout, Closing, Required
@@ -191,6 +192,8 @@ std::string status_reply(std::string_view id,std::string_view version,const Stat
 std::string mods_reply(std::string_view id,bool hidden,bool changed);
 // The performances and what plays now. `library` belongs to the indices.
 std::string motion_reply(std::string_view id,uint32_t library,std::span<const dance::Listed> sets,const dance::Status &status);
+// Whose special dash goes on, and how often it did.
+std::string dash_reply(std::string_view id,const dash::Status &status);
 std::string reload_reply(std::string_view id,const Reload &reload);
 // The variables that the menus and keys of a pack write.
 std::string values_reply(std::string_view id,uint32_t generation,uint32_t pack,std::span<const PublicValue> values);

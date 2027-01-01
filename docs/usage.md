@@ -26,6 +26,10 @@ EFF 的舞蹈包先用[离线导入工具](author-import.md#dances-of-eff-packag
 
 `efmr-options.ini` 的 [`phone_layout`](phone-layout.md) 把界面换成游戏自带的触屏布局，操作仍按键盘鼠标处理。
 
+## 让专属冲刺一直播放
+
+[`efmr-dash.ini`](dash.md) 可以在一直按着冲刺时重复角色的专属冲刺动作，松手就停。体力、速度和操作都不变。
+
 ## 处理快捷键冲突
 
 两个 Mod 响应同一个按键时，在想停用快捷键的 Mod 文件夹里新建空文件 `efmr-menu-only.txt`，再按 F10。删除文件并按 F10 即可恢复。

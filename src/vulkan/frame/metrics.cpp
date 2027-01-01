@@ -9,6 +9,7 @@
 #include "game/voices.h"
 #include "game/dance.h"
 #include "game/login.h"
+#include "game/dash.h"
 #include "game/bone_rules.h"
 #include "game/sounds.h"
 #include "game/phone_layout.h"
@@ -230,6 +231,7 @@ void log_frame() {
         voices::report(rt->log);
         phone::report(rt->log);
         login::report(rt->log);
+        dash::report(rt->log);
         controllers::report(rt->log);
         crash_upload::report(rt->log);
         hdr_report(rt->log);

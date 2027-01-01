@@ -393,4 +393,11 @@ bool pose(Object animator,std::span<Object const> bones,std::span<motion::Transf
     });
     return ran;
 }
+bool turns(Object animator) {
+    if (!used.load(std::memory_order_relaxed)) return false;
+    auto &s=mod();
+    if (!ready(s) || !s.any) return false;
+    const auto *m=find(s,animator);
+    return m && m->rules.size() && !m->rules.idle(s.values);
+}
 }

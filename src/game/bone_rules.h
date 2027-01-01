@@ -30,5 +30,7 @@ void take_back(Object animator);
 // `bones` are the transforms the caller writes, `poses` their new poses
 // against the parent. True when a rule ran.
 bool pose(Object animator,std::span<Object const> bones,std::span<motion::Transform> poses);
+// A rule turns bones of this character now. Main thread.
+bool turns(Object animator);
 }
 }

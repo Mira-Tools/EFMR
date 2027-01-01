@@ -2,6 +2,7 @@
 #include "game/camera.h"
 #include "game/dance.h"
 #include "game/phone_layout.h"
+#include "game/dash.h"
 #include "game/login.h"
 #include "game/squad_fx.h"
 #include "game/voices.h"
@@ -213,6 +214,11 @@ bool take_control() {
         }
         case control::Command::Voices: {
             try {reply(*exchange,control::voices_reply(request.id,voices::status()));}
+            catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
+            break;
+        }
+        case control::Command::Dash: {
+            try {reply(*exchange,control::dash_reply(request.id,dash::status()));}
             catch (...) {reply(*exchange,control::error_reply(request.id,Error::Failed));}
             break;
         }

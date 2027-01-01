@@ -9,6 +9,7 @@
 #include "game/voices.h"
 #include "game/dance.h"
 #include "game/login.h"
+#include "game/dash.h"
 #include "game/bone_rules.h"
 #include "game/sounds.h"
 #include "game/phone_layout.h"
@@ -191,6 +192,7 @@ VkResult VKAPI_CALL onCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInf
         voices::configure(rt->base,rt->log);
         phone::configure(rt->base,rt->scripts,rt->log);
         login::configure(rt->base,rt->log);
+        dash::configure(rt->base,rt->log);
         configure_binds();
         nodes::configure(rt->scripts,rt->log);
         rules::configure(rt->scripts,rt->log);

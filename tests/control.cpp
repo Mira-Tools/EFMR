@@ -2,6 +2,7 @@
 #include "game/camera_settings.h"
 #include "game/dance.h"
 #include "game/login.h"
+#include "game/dash.h"
 #include "game/squad_shortcut.h"
 #include "game/voices.h"
 #include "menu/controller.h"
@@ -46,6 +47,25 @@ int protocol() {
             "\"languages\":[{\"name\":\"japanese\",\"state\":\"loaded\"}],\"heard\":[\"chr_a\"],\"packs\":[{\"file\":\"a.bevoice\",\"name\":\"\xe5\xa3\xb0\","
             "\"version\":\"1.0\",\"author\":\"\",\"enabled\":true,\"entries\":12,\"recognised\":11,\"used\":10,\"error\":null,\"problems\":[\"entry 2: no\"]}],"
             "\"translated\":3,\"supplied\":2,\"failures\":1,\"missing\":\"X\"}");
+    }
+    CHECK(parse("efmr/1 d dash").request.command==Command::Dash && command_name(Command::Dash)=="dash" && error("efmr/1 d dash on")==Error::Malformed);
+    {
+        dash::Status now;
+        now.state="active";
+        now.enabled=true;
+        now.holds=3;
+        now.seconds=21.44;
+        now.laps=9;
+        now.released={{"key released",2},{"jump",1}};
+        now.characters={{"chr_0013_aglina",dash::Support::Verified,"",true,true},{"chr_0036_jsspsi",dash::Support::No,"rides",false,false}};
+        CHECK(dash_reply("d",now)=="{\"protocol\":1,\"id\":\"d\",\"ok\":true,\"state\":\"active\",\"enabled\":true,\"holding\":null,\"holds\":3,\"seconds\":21.4,"
+            "\"laps\":9,\"refused\":0,\"released\":{\"key released\":2,\"jump\":1},\"characters\":["
+            "{\"name\":\"chr_0013_aglina\",\"support\":\"verified\",\"enabled\":true,\"present\":true,\"reason\":null},"
+            "{\"name\":\"chr_0036_jsspsi\",\"support\":\"no\",\"enabled\":false,\"present\":false,\"reason\":\"rides\"}],\"missing\":null}");
+        now={};
+        now.state="unavailable";
+        now.missing="get_moveMode";
+        CHECK(dash_reply("d",now).ends_with("\"released\":{},\"characters\":[],\"missing\":\"get_moveMode\"}"));
     }
     CHECK(parse("efmr/1 m motion").request.motion==MotionPart::Show && command_name(Command::Motion)=="motion");
     {

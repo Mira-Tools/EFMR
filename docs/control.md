@@ -60,6 +60,7 @@ Clients should ignore unknown fields, which future versions may add.
 | `layers` | Lists the canvases of the game's interface and the groups in them. |
 | `layers hide <ids>`, `layers show <ids>`, `layers show all` | Hides or shows some of them. |
 | `voices` | Reports the [voice languages and packages](voices.md). |
+| `dash` | Tells whose [special dash](dash.md) goes on, and how often it did. |
 | `hotkeys` | Lists the loaded key bindings, their source files and shortcut conflicts. |
 | `files <generation> <offset>` | Lists the current script sources one page at a time. |
 | `list` | Lists script keys, native menu controls and available animation tracks. |
@@ -144,6 +145,18 @@ When the scripts provide [animation tracks](animation.md), `list` includes an `a
 | `motionsOf`, `motions` | The motions of one character, usually the one of the settings. |
 
 The lists come from the running game and stay known until it ends. Away from the title screen nothing is loaded for them, so the first request for a character returns the motions of somebody else or none. It also has them looked up: ask again after a second, until `motionsOf` names the character. `motions` stays empty for a character without any.
+
+### dash
+
+`dash` reports the [sustained special dash](dash.md). Older runtimes return `unknown_command`.
+
+```json
+{"protocol":1,"id":"d1","ok":true,"state":"active","enabled":true,"holding":null,"holds":3,"seconds":21.4,"laps":9,"refused":0,"released":{"key released":2,"jump":1},"characters":[{"name":"chr_0013_aglina","support":"verified","enabled":true,"present":true,"reason":null}],"missing":null}
+```
+
+`state` is `off`, `waiting for Unity`, `starting`, `active` or `unavailable`, in which case `missing` names what this version of the game lacks. `enabled` is the switch of the settings file, `holding` the character whose motion goes on right now. `holds`, `seconds` and `laps` count since the game started, and so does `released`, by [reason](dash.md#停下的条件). `refused` counts dashes that could not go on.
+
+`characters` lists the squad and everybody who was seen with a special dash. `support` is `verified`, `untested`, `unseen`, `no`, `looping` or `none`, see [which characters](dash.md#哪些角色可以用), and `reason` tells why not. Only `verified` ones are `enabled` without a line in `efmr-dash.ini`, and an `untested` one can be switched on there. `present` is `false` for somebody who has left the squad.
 
 ### status
 

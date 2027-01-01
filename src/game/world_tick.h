@@ -10,9 +10,11 @@ namespace ef::world {
 // the skeleton come before Nodes, which adds to the pose it finds. Rules
 // follow Dance, which works them out for the dancers itself. Cloth follows
 // Dance too, whose start and end switch its numbers, and has to be done
-// before the game moves cloth, right after this tick. Sounds come last:
-// they are heard from where the camera and the bones ended up.
-enum Slot : unsigned {Dance,Rules,Cloth,Camera,Squad,Ink,Nodes,Materials,State,Layers,Phone,Effects,Voices,Sounds,Login,SlotCount};
+// before the game moves cloth, right after this tick. Dash gives way to
+// Dance, and the rules take its pose for the game's own. Sounds come last:
+// they are heard from where the camera and the bones ended up. Login is for
+// the title screen, where none of the others has work.
+enum Slot : unsigned {Dance,Dash,Rules,Cloth,Camera,Squad,Ink,Nodes,Materials,State,Layers,Phone,Effects,Voices,Sounds,Login,SlotCount};
 using Listener=void (*)(void *manager,float dt);
 using Original=void (*)(void *,float,const void *);
 using Update=void (*)(void *,const void *);

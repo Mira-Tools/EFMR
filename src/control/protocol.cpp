@@ -1,6 +1,7 @@
 #include "protocol.h"
 #include "perf.h"
 #include "game/dance.h"
+#include "game/dash.h"
 #include "game/login.h"
 #include "game/voices.h"
 #include "menu/controller.h"
@@ -19,9 +20,9 @@ constexpr std::array<std::string_view,20> errorNames{
     "", "malformed", "version", "too_long", "unknown_command", "not_ready", "stale", "not_found", "unsupported",
     "inactive", "unavailable", "range", "menu_disabled", "mods_hidden", "failed", "reload_failed", "too_large",
     "timeout", "closing", "required"};
-constexpr std::array<std::string_view,22> commandNames{
+constexpr std::array<std::string_view,23> commandNames{
     "status","reload","mods","list","key","button","slider","hotkeys","files","play","pause","speed","diagnostics","stop","motion","pack","perf","layers","values","set",
-    "login","voices"};
+    "login","voices","dash"};
 
 bool valid_id(std::string_view id) {
     if (id.empty() || id.size()>MaxId) return false;
@@ -257,6 +258,9 @@ Parsed parse(std::string_view message) {
         valid=args.empty();
     } else if (name=="voices") {
         r.command=Command::Voices;
+        valid=args.empty();
+    } else if (name=="dash") {
+        r.command=Command::Dash;
         valid=args.empty();
     } else if (name=="files") {
         r.command=Command::Files;
@@ -497,6 +501,27 @@ std::string login_reply(std::string_view id,const login::Status &s) {
     for (const auto &m:s.motions) w.text(m);
     auto out=w.close(']').close('}').take();
     return out.size()<=MaxReply?out:error_reply(id,Error::TooLarge);
+}
+
+std::string dash_reply(std::string_view id,const dash::Status &s) {
+    auto w=head(id,true);
+    w.field("state",std::string_view(s.state)).field("enabled",s.enabled).key("holding");
+    if (s.holding.empty()) w.null();
+    else w.text(s.holding);
+    w.field("holds",s.holds).key("seconds").number(s.seconds,1).field("laps",s.laps).field("refused",s.refused).key("released").open('{');
+    for (const auto &[reason,times]:s.released) w.field(reason,times);
+    w.close('}').key("characters").open('[');
+    for (const auto &c:s.characters) {
+        w.open('{').field("name",std::string_view(c.name)).field("support",dash::support_name(c.support)).field("enabled",c.on)
+         .field("present",c.present).key("reason");
+        if (c.reason.empty()) w.null();
+        else w.text(c.reason);
+        w.close('}');
+    }
+    w.close(']').key("missing");
+    if (s.missing.empty()) w.null();
+    else w.text(s.missing);
+    return w.close('}').take();
 }
 
 std::string reload_reply(std::string_view id,const Reload &r) {

@@ -11,6 +11,7 @@
 #include "game/voices.h"
 #include "game/dance.h"
 #include "game/login.h"
+#include "game/dash.h"
 #include "game/bone_rules.h"
 #include "game/sounds.h"
 #include "game/phone_layout.h"
@@ -91,6 +92,7 @@ static void present_scripts() {
         voices::on_frame();
         phone::on_frame();
         login::on_frame();
+        dash::on_frame();
     }
     const auto now=std::chrono::steady_clock::now();
     ef::Frame f;
