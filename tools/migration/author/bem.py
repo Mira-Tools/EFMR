@@ -1,5 +1,7 @@
 """Project BEM resource and option identities onto verified Vulkan draws."""
 
+import re
+
 from .bem_source import Source, bone_aliases, deformation, vertex_data
 from .common import check, fmt, identity, lookup, number, sha, switch, uint
 from .mesh import indexed, sparse_target, streams, texture_dds
@@ -22,6 +24,15 @@ def join(operator, values):
 
 def all_of(values):
     return join("&&", values)
+
+
+BASE = {"native-materials", "palette-u8", "indices-u32"}
+KNOWN = BASE | {"fixed-appearances", "composable-options", "keep-material-textures", "texture-slots",
+                "resource-bone-aliases", "body-parameters", "mesh-position-deltas", "multi-resource-targets",
+                "static-meshes", "dynamic-drivers-v1", "material-overrides-v1", "material-render-state-v1",
+                "root-offset-v1"}
+# A mesh built for one of these looks broken without it, so the package cannot be converted in part.
+SHAPING = re.compile("skelet|bone|skin|weight|mesh|geometr|vert|ind(ex|ic)|palette|morph|shape|deform|pose|bind")
 
 
 class BemPackage(Source):
@@ -64,7 +75,10 @@ class BemPackage(Source):
     def inspect(self):
         result = {k: len(self.manifest.get(k, [])) for k in ("meshes", "textures", "appearances", "option_groups",
                                                                "component_rules", "mesh_deformations", "drivers")}
-        return {**result, "minor": self.minor, "capabilities": self.manifest.get("required_capabilities", [])}
+        result.update(minor=self.minor, capabilities=self.manifest.get("required_capabilities", []))
+        if "game_baseline" in self.manifest:
+            result["game_baseline"] = self.manifest["game_baseline"]
+        return result
 
     def condition(self, condition, depth=0, change=None):
         """Return a runtime expression and its value for the declared defaults.
@@ -112,15 +126,34 @@ class BemPackage(Source):
         return [join("&&", [self.condition(rule, 0, (name, i))[0] for rule in rules])
                 for i in range(len(self.options[name]["choices"]))] if rules else []
 
+    def capabilities(self, script):
+        """Refuse what the meshes depend on. Name the rest that this importer leaves out."""
+        required = set(self.manifest["required_capabilities"])
+        check(BASE <= required, "missing BEM base capabilities")
+        check("texture-astc" not in required, "the package holds ASTC pictures for phones, which desktop graphics "
+              "cards cannot read; convert the original desktop package")
+        unknown = sorted(required - KNOWN)
+        shaping = [name for name in unknown if SHAPING.search(name)]
+        check(not shaping, f"unsupported BEM capabilities: {shaping}")
+        if unknown:
+            script.report["unsupported_capabilities"] = unknown
+            script.issue(f"the package asks for {', '.join(unknown)}, which the result lacks")
+
+    def baseline(self, script):
+        """The game the package was made against. Compared only with the game the catalog describes."""
+        game = self.manifest.get("game_baseline")
+        if not isinstance(game, dict):
+            return
+        script.report["game_baseline"] = game
+        known = script.mapping.get("catalog", {}).get("game")
+        fields = "windows-x64", "hotfix"
+        if known and any(str(game.get(k)) != str(known.get(k)) for k in fields):
+            made, seen = (".".join(str(x.get(k)) for k in fields) for x in (game, known))
+            script.issue(f"made for game {made}, the catalog describes {seen}")
+
     def prepare(self, script):
         m = self.manifest
-        required = set(m["required_capabilities"])
-        known = {"native-materials", "palette-u8", "indices-u32", "fixed-appearances", "composable-options",
-                 "keep-material-textures", "texture-slots", "resource-bone-aliases", "body-parameters",
-                 "mesh-position-deltas", "multi-resource-targets", "static-meshes", "dynamic-drivers-v1",
-                 "material-overrides-v1", "material-render-state-v1", "root-offset-v1"}
-        check({"native-materials", "palette-u8", "indices-u32"} <= required, "missing BEM base capabilities")
-        check(not required - known, f"unsupported BEM capabilities: {sorted(required - known)}")
+        self.capabilities(script)
         if m.get("root_offset"):
             script.issue("root offset needs a verified game-space transform")
         # Files beside the model. Named only, never opened.
@@ -128,6 +161,7 @@ class BemPackage(Source):
         script.report["extras"] = sorted(extras)
         if "ui" in extras:
             script.issue("embedded Web UI not executed")
+        self.baseline(script)
         groups = m.get("option_groups", [])
         if "appearances" in m:
             check(not groups and "component_rules" not in m, "mixed BEM option formats")
@@ -198,10 +232,18 @@ class BemPackage(Source):
     def drivers(self, script):
         for controller in self.manifest.get("drivers", []):
             name = identity(controller["id"])
+            if sound := controller.get("sound"):
+                script.report.setdefault("sounds", []).append({"driver": name, **sound})
+                script.issue(f"the sound of driver {name} is not converted")
+            if not controller.get("bindings"):
+                if not sound:
+                    script.issue(f"driver {name} drives nothing")
+                continue
             mode = controller.get("playback", "loop")
-            wave = controller["waveform"]
-            check(mode in ("loop", "once") and wave in ("pingpong", "sine", "sawtooth", "step", "jitter"),
-                  "unknown BEM driver waveform or playback")
+            wave = controller.get("waveform", "pingpong")
+            if mode not in ("loop", "once") or wave not in ("pingpong", "sine", "sawtooth", "step", "jitter"):
+                script.issue(f"driver {name} has an unknown waveform or playback and is left out")
+                continue
             enabled, weight = script.name("$active"), script.name("$wave")
             script.features.update(("animation", "animation-drivers"))
             script.section(script.name("NativeAnimationDriver"), [
@@ -209,8 +251,6 @@ class BemPackage(Source):
                 f"base_frequency={fmt(number(controller['base_frequency'],0,10))}",
                 f"speed_multiplier={fmt(number(controller.get('speed_multiplier',1),0,10))}",
                 f"default_playing={int(switch(controller.get('default_playing', False)))}"])
-            if "sound" in controller:
-                script.issue(f"{name} has a separate sound binding")
             for item in controller["bindings"]:
                 if item.get("type") == "material_float":
                     owner = self.component(item["component"])

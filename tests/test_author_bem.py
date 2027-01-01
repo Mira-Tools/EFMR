@@ -271,6 +271,33 @@ class BemContainers(AuthorFixture):
             expected = next((i % 8 for i in range(current + 1, current + 8) if legal[i % 8]), current)
             self.assertEqual(values[belt], expected, chosen)
 
+    def test_capabilities_and_baseline(self):
+        m, data = bem()
+        m["required_capabilities"] += ["future-sparkles-v3"]
+        m["game_baseline"] = {"windows-x64": "1.6.3", "android-arm64": "1.6.4", "hotfix": 0}
+        m["drivers"] += [{"id": "hum", "waveform": "sine", "base_frequency": 1,
+                          "sound": {"payload": 4, "format": "ogg", "gain": 0.5}},
+                         {"id": "empty", "waveform": "sine", "base_frequency": 1, "bindings": []},
+                         {**m["drivers"][0], "id": "odd", "waveform": "spiral"}]
+        self.bem.write_bytes(bem_file(m, data))
+        plan = self.mapping(self.bem)
+        self.assertEqual(plan["inventory"]["game_baseline"]["windows-x64"], "1.6.3")
+        plan["catalog"] = {"game": {"windows-x64": "1.7.2", "hotfix": "1"}}
+        report = self.convert(self.bem, plan)
+        self.assertEqual(report["unsupported_capabilities"], ["future-sparkles-v3"])
+        self.assertEqual(report["sounds"], [{"driver": "hum", "payload": 4, "format": "ogg", "gain": 0.5}])
+        self.assertEqual(report["game_baseline"], m["game_baseline"])
+        text = "\n".join(report["issues"])
+        for part in ("future-sparkles-v3", "sound of driver hum", "driver empty drives nothing", "driver odd has an unknown",
+                     "made for game 1.6.3.0, the catalog describes 1.7.2.1"):
+            self.assertIn(part, text)
+        self.assertEqual((self.dst / "author.efvk").read_text(encoding="utf-8").count("[NativeAnimationDriver"), 1)
+        for name, message in (("mesh-wrap-v2", "unsupported BEM capabilities.*mesh-wrap"), ("texture-astc", "desktop package")):
+            m["required_capabilities"][-1] = name
+            self.bem.write_bytes(bem_file(m, data))
+            with self.assertRaisesRegex(ValueError, message):
+                self.convert(self.bem, self.mapping(self.bem), self.path / "Refused")
+
 
 if __name__ == "__main__":
     unittest.main()

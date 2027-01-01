@@ -179,6 +179,8 @@ def select(package, plan, catalog_path, skeleton_path, reference, rolling_cb=Non
     candidates = plan.pop("bindings")
     plan["catalog"] = {"character": catalog["character_id"], "revision": catalog["revision"],
                        "skeleton": skeleton["revision"] if skeleton else None, "selectors": len(observed)}
+    if "game" in catalog:
+        plan["catalog"]["game"] = catalog["game"]
     plan["bindings"], plan["review"] = {}, {}
     by_id = catalog["components"]
     for name, candidate in candidates.items():

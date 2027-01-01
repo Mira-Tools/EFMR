@@ -4,6 +4,8 @@ The offline importer builds an independent EFMR native package. It reads EFF For
 
 Run the commands at the EFMR repository root. Source checkouts use `python -B -m tools.migration`. The installed command is `efvk-migrate` after installing `tools/migration[author]` with pip. Conversion uses NumPy. A native menu also uses Pillow, and Zstandard payloads need Python 3.14 or later. Use a separate output directory that does not exist.
 
+A BEM ZIP may wrap its files in one folder, name payloads `0.bin` or keep them beside the manifest. A ZIP that holds several `.bem` files is a collection. Inspecting it lists one mapping per file under `packages`, with an `error` in place of a damaged one. Remove the packages you do not want. With a catalog, packages of other characters keep their template and get a `catalog_error`. The conversion writes one folder per package ID and publishes nothing when one of them fails.
+
 ## Identify the game draws
 
 An EFF target identifies a Unity asset and a BEM target identifies a component. Neither uniquely specifies the Vulkan draw. Get an inventory first. The examples use PowerShell 7.
@@ -49,6 +51,22 @@ python -B -m tools.migration .\Coat\mod.ini --author inspect --catalog .\catalog
 
 The importer accepts an exact mesh and single triangle submesh, the catalog's verified original index evidence, and a matching local IB hash and count. It checks the character identity, version snapshot and layout. EFF also requires identical world and UI bone paths and compatible inverse bind poses, including those of the source snapshots. A target with absent or conflicting evidence stays in `review`. Count-only candidates appear there for investigation. Disabled script subtrees and old bridge-specific files do not supply evidence. A successful check still depends on the catalog and reference being valid for the installed game.
 
+## Materials of one BEM component
+
+The game draws each material of a mesh separately. In most meshes all materials cover the whole index buffer. Leave `slots` empty for them. Some meshes have one index range per material. List those in the order of the materials, so that their counts add up to `original_index_count`.
+
+```json
+"count": 2778,
+"slots": [
+  {"hash": "1234abcd", "count": 2052, "first": 0},
+  {"hash": "5678abcd", "count": 726, "first": 2052}
+]
+```
+
+Each replacement piece then uses the game's material of its own slot, and pictures for a kept mesh reach the right one. Take the hashes from a capture. An inspection with a catalog lists the ranges under `slots` in `review` with the local selectors that match them. Materials over a shared range cannot be told apart: pieces are drawn with every shader of the range, and different pictures for a kept mesh are reported and left out. Pieces with the material of another component keep the shader of the first slot.
+
+`bone_aliases` in `sources` shows the other names a package knows for its bones. The `bones` of a binding may use any of them.
+
 ## Cross-component EFF poses
 
 For a confirmed rolling pose layout add `--rolling-cb 2` to the catalog inspection to use VS constant buffer 2 and the matrix stream at VS t0. Set the slot to the actual captured configuration. Omit it for ordinary in-component binding.
@@ -75,6 +93,10 @@ Output includes `ef-vulkan.mod`, `author.efvk`, deduplicated resources under `da
 | EFF Format 3 | INI assembly, EFFMESH v6 editable geometry, DDS, skinned and static parts, visible conditions, shape weights, parameter defaults, derived values, simple press/cycle/hold keys, numeric actions, parameter-change rules and scalar sampled channels | Requires an editable snapshot. Event processing uses changes at frame boundaries in source order. Uncompressed scalar EFF_ANIMATION_SAMPLES/1 clips use native playback. Physics, game animation graphs, bone tracks, arbitrary Unity material properties, normal deltas and lower LOD substitutions need separate adaptation. |
 | BEM v1 | Fixed appearances, option groups and constraints, component keep/hide/replace, conditional draws, texture slots, static resource targets, body parameters, sparse shape frames, looping and one-shot waveforms, morph and mapped scalar material drivers | Atypical material donors retain the current shader. Unsupported target declarations fail conversion. Custom skeleton replacement, animation retargeting, Web UI, executable code, keywords, prop offsets and audio are outside the importer. |
 
+A BEM package that asks for a capability the importer does not know is converted without it and the report names it under `unsupported_capabilities`. The conversion fails when the name concerns meshes, bones or skinning, and for ASTC pictures, which desktop graphics cards cannot read. `sounds` lists the sounds of drivers, `extras` a cover or Web UI beside the model, and `game_baseline` the game version the package was made for. An issue points out a catalog of another game version.
+
+The native menu follows `selection_constraints` and `available_when`. A group with up to six choices under such rules has one button per choice, and the choices that would leave the package's combinations are greyed out. Longer lists keep a single button that skips them.
+
 Supported BEM texture payloads are RGBA32, BC1, BC3, BC4, BC5, BC7 and R8 with data length checked across every mip. The installer and external BEM runtime remain available for features that require the original engine integration.
 
-Run `python -B tests/test_author_import.py` for generated fixtures. Set the environment variable `EFMR_AUDIT` to the local audit executable to also check the generated native entries and replacement plans through EFMR.
+Run `python -B tests/test_author_import.py` and `python -B tests/test_author_bem.py` for generated fixtures. Set the environment variable `EFMR_AUDIT` to the local audit executable to also check the generated native entries and replacement plans through EFMR.
