@@ -41,6 +41,10 @@ std::span<const unsigned char> mapped_bytes(Bound b,VkDeviceSize bytes=VK_WHOLE_
 u32 region_crc(Region &region,VkDeviceSize offset,std::span<const unsigned char> bytes);
 struct CommandState;
 ef::View game_view(Bound b,VkDeviceSize length,u32 stride,int id,const CommandState *recording=nullptr);
+// Coherent memory that the processor fills directly. On the graphics card
+// itself where the driver maps all of it: a skinned draw reads its mesh and
+// its palette again in every pass, and each read would cross the bus.
+VkDeviceMemory allocate_host(const VkMemoryRequirements &needs,bool card=true);
 void release(Upload &u);
 bool upload(std::span<const unsigned char> source,Upload &out);
 } // namespace ef::vk

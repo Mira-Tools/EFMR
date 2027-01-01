@@ -302,6 +302,8 @@ The renderer shares immutable file-backed buffers only after a full byte compari
 
 ### Meshes and palettes on the graphics card
 
+Where the driver maps all of the card's memory (resizable BAR), Mod meshes and the data uploaded with each recording live there. A skinned draw otherwise reads its vertices and bones across the bus again in every depth, shadow and colour pass. Without a mapped card, or while less than a sixteenth of the memory budget would stay free, they are placed in system memory as before. Constants always stay there. The memory line reports what was placed on the card since the start as `placedOnCard`.
+
 Each version of a merged skeleton's palette names its blocks of 1 KiB. A new upload writes only the blocks whose name differs from what the same place already holds. `reusedBlockKB=` counts the bytes left in place, and `mirrorKB=` is the system memory used to compare the other kinds of streamed data.
 
 ### Images on the graphics card

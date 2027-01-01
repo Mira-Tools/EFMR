@@ -77,6 +77,7 @@ struct Metrics {
     uint64_t privateDraws{},privateHits{},privateMisses{};
     Timing privateWait;
     uint64_t hashBytes{},streamBytes{},constantBytes{},storageBytes{},lastCoreNs{},lastVertexNs{},reusedZeros{};
+    uint64_t cardBytes{}; // placed by allocate_host() since the start
     uint64_t reusedBlocks{};
     std::atomic_uint sampleStart{};
     u32 reports{};

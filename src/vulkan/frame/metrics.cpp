@@ -345,7 +345,7 @@ void log_frame() {
            <<" sharedFiles="<<compute.fileShares<<" evictedFiles="<<compute.evictedFiles
            <<" released="<<compute.evictedBytes/MiB
            <<" reusedImages="<<compute.reusedImages<<" changedImages="<<compute.changedImages
-           <<" sharedUsage="<<rt->budget.shared/MiB
+           <<" sharedUsage="<<rt->budget.shared/MiB<<" placedOnCard="<<rt->metrics.cardBytes/MiB
            <<" composed="<<compute.composedBytes/MiB<<" composedImages="<<compute.composedImages
            <<" parked="<<compute.parkedBytes/MiB<<" parkedImages="<<compute.parkedImages
            <<" parks="<<compute.parks<<" restores="<<compute.restores

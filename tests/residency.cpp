@@ -665,4 +665,7 @@ int main() {
     CHECK(budget.due(12) && !budget.due(1011) && budget.due(1012));
     budget.sample();
     CHECK(budget.usage==7100*MiB && budget.limit==7300*MiB && budget.peak==budget.usage && budget.shared==900*MiB);
+    CHECK(!budget.spare(1));
+    budget.usage=6800*MiB;
+    CHECK(budget.spare(32*MiB) && !budget.spare(64*MiB) && vk::MemoryBudget{}.spare(MiB));
 }

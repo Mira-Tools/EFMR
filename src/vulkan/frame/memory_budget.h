@@ -13,6 +13,9 @@ struct MemoryBudget {
     // Windows moved off a full graphics card.
     uint64_t shared{};
     void start(VkPhysicalDevice,const VkPhysicalDeviceMemoryProperties &,uint32_t version);
+    // Room for data that can also stay in system memory. The last part of
+    // the budget is left to the game.
+    bool spare(uint64_t bytes) const {return !limit || usage+bytes<=limit-limit/16;}
     bool due(uint64_t ms);
     void sample();
 };

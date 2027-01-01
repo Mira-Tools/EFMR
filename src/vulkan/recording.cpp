@@ -86,15 +86,10 @@ Bound stream(VkCommandBuffer cmd,std::span<const unsigned char> data,size_t mini
     if (api.CreateBuffer(d,&info,nullptr,&p.buffer)!=VK_SUCCESS) return {};
     VkMemoryRequirements r;
     api.GetBufferMemoryRequirements(d,p.buffer,&r);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize=r.size;
-    constexpr auto flags=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    for (u32 i=0;i<rt->memory.memoryTypeCount;++i) {
-        if (!(r.memoryTypeBits & (1u<<i)) || (rt->memory.memoryTypes[i].propertyFlags&flags)!=flags) continue;
-        ai.memoryTypeIndex=i;
-        if (api.AllocateMemory(d,&ai,nullptr,&p.memory)!=VK_SUCCESS) continue;
-        if (api.BindBufferMemory(d,p.buffer,p.memory,0)!=VK_SUCCESS ||
-            api.MapMemory(d,p.memory,0,p.capacity,0,reinterpret_cast<void **>(&p.ptr))!=VK_SUCCESS) break;
+    // A window is 64 KiB for a few constants. It is not worth the memory.
+    p.memory=allocate_host(r,!window);
+    if (p.memory && api.BindBufferMemory(d,p.buffer,p.memory,0)==VK_SUCCESS &&
+        api.MapMemory(d,p.memory,0,p.capacity,0,reinterpret_cast<void **>(&p.ptr))==VK_SUCCESS) {
         pages.push_back(std::move(p));
         if (first) *first=pages.size()-1;
         return put(pages.back());

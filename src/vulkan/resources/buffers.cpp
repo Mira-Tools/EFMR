@@ -82,6 +82,29 @@ void release(Upload &u) {
     u = {};
 }
 
+VkDeviceMemory allocate_host(const VkMemoryRequirements &needs,bool card) {
+    constexpr auto host=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    card=card && rt->budget.spare(needs.size);
+    const auto &types=rt->memory;
+    for (unsigned pass=!card;pass<2;++pass) for (u32 i=0;i<types.memoryTypeCount;++i) {
+        const auto [flags,heap]=types.memoryTypes[i];
+        if (!(needs.memoryTypeBits&(1u<<i)) || (flags&host)!=host) continue;
+        // Without a resizable BAR the window is small and the driver needs it.
+        if (!pass && (!(flags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) || types.memoryHeaps[heap].size<(1ull<<30))) continue;
+        VkMemoryAllocateInfo info{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        info.allocationSize=needs.size;info.memoryTypeIndex=i;
+        VkDeviceMemory memory{};
+        if (api.AllocateMemory(rt->device,&info,nullptr,&memory)!=VK_SUCCESS) continue;
+        // The next sample is up to a second away.
+        if (!pass) {
+            rt->budget.usage+=needs.size;
+            rt->metrics.cardBytes+=needs.size;
+        }
+        return memory;
+    }
+    return {};
+}
+
 bool upload(std::span<const unsigned char> source, Upload &out) {
     if (source.empty() || source.size()>256ull*1024*1024) return false;
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -92,24 +115,17 @@ bool upload(std::span<const unsigned char> source, Upload &out) {
     if (api.CreateBuffer(d, &info, nullptr, &out.buffer) != VK_SUCCESS) return false;
     VkMemoryRequirements requirements;
     api.GetBufferMemoryRequirements(d, out.buffer, &requirements);
-    VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    alloc.allocationSize = requirements.size;
-    constexpr auto properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    for (u32 i = 0; i < rt->memory.memoryTypeCount; ++i) {
-        if (!(requirements.memoryTypeBits & (1u << i)) ||
-            (rt->memory.memoryTypes[i].propertyFlags & properties) != properties) continue;
-        alloc.memoryTypeIndex = i;
-        if (api.AllocateMemory(d, &alloc, nullptr, &out.memory) != VK_SUCCESS) continue;
-        if (api.BindBufferMemory(d, out.buffer, out.memory, 0) != VK_SUCCESS) break;
-        void *dst{};
-        if (api.MapMemory(d, out.memory, 0, info.size, 0, &dst) != VK_SUCCESS) break;
-        memcpy(dst,source.data(),source.size());
-        api.UnmapMemory(d, out.memory);
-        out.bytes = info.size;
-        return true;
+    void *dst{};
+    out.memory=allocate_host(requirements);
+    if (!out.memory || api.BindBufferMemory(d, out.buffer, out.memory, 0) != VK_SUCCESS ||
+        api.MapMemory(d, out.memory, 0, info.size, 0, &dst) != VK_SUCCESS) {
+        release(out);
+        return false;
     }
-    release(out);
-    return false;
+    memcpy(dst,source.data(),source.size());
+    api.UnmapMemory(d, out.memory);
+    out.bytes = info.size;
+    return true;
 }
 VkResult VKAPI_CALL onCreateBuffer(VkDevice d, const VkBufferCreateInfo *i, const VkAllocationCallbacks *a, VkBuffer *b) {
     auto r = api.CreateBuffer(d, i, a, b);
