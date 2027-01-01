@@ -126,4 +126,4 @@ class EffPackage:
             report.append({"part": part, "sha256": description["sha256"], "vertices": description["vertices"],
                            "indices": description["indices"], "shapes": len(assignments)})
         check(sha("".join(hashes).encode()) == binding["geometry_sha256"], "EFF author geometry changed")
-        return body, report
+        return [(binding, body)], report

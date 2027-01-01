@@ -44,6 +44,21 @@ def draw_key(route):
     return digest.lower(), count, first
 
 
+def draw_ranges(binding):
+    """The draws of one target and the material slots each of them covers.
+
+    The game draws every material of a mesh on its own. Most meshes have a single index range for all
+    of them, others one per slot, which `slots` then lists in material order."""
+    slots = binding.get("slots")
+    if not slots:
+        return [(binding, None)]
+    ranges = {}
+    for index, slot in enumerate(slots):
+        ranges.setdefault(draw_key(slot), (slot, []))[1].append(index)
+    return [({**binding, **{k: slot[k] for k in ("hash", "count", "first")}}, covered)
+            for slot, covered in ranges.values()]
+
+
 def pose_gate(slot):
     return (f"if instance_count==1 && first_instance==0 && vs-cb{slot}->Size==65536 "
             f"&& vs-t0->Stride==16 && vs->cb_size({slot})==4091")
@@ -58,9 +73,10 @@ class Rigs:
         self.routes = {}
         slots = set()
         for name, route in script.mapping["bindings"].items():
-            key = draw_key(route)
-            check(key not in self.routes, f"duplicate draw binding {name}")
-            self.routes[key] = route
+            for part, _ in draw_ranges(route):
+                key = draw_key(part)
+                check(key not in self.routes, f"duplicate draw binding {name}")
+                self.routes[key] = route
             if "rolling" not in route:
                 continue
             check(package.kind == "EFF3", "rolling palettes require EFF author paths")

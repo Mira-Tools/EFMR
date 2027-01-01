@@ -1,8 +1,9 @@
 """Project BEM resource and option identities onto verified Vulkan draws."""
 
 from .bem_source import Source, bone_aliases, deformation, vertex_data
-from .common import check, fmt, identity, lookup, number, switch, uint
+from .common import check, fmt, identity, lookup, number, sha, switch, uint
 from .mesh import indexed, sparse_target, streams, texture_dds
+from .rolling import draw_ranges
 
 
 def all_of(values):
@@ -240,69 +241,114 @@ class BemPackage(Source):
                 inputs[name] = choices
         return inputs
 
+    def keep(self, script, binding, component, candidate, draws):
+        """New pictures on the game's own mesh."""
+        target = self.component(component)
+        changes = {}
+        for change in candidate.get("material_overrides", []):
+            slot = uint(change["material_slot"], len(target["materials"]) - 1)
+            check(slot not in changes and change["material_name"] == target["materials"][slot],
+                  "BEM keep material identity differs")
+            changes[slot] = change["textures"]
+        if not changes:
+            return
+        for body, covered in draws:
+            wanted = [changes.get(slot) for slot in covered]
+            if not any(wanted):
+                continue
+            # The draws of several materials over one range look alike here.
+            if any(textures != wanted[0] for textures in wanted):
+                names = ", ".join(target["materials"][slot] for slot in covered)
+                script.issue(f"{target['mesh_name']}: kept pictures of materials that share one index range ({names})")
+                continue
+            body.append("material=clear")
+            properties = self.material_values(script, component, covered[0], {})
+            if script.material(binding, self.textures(script, wanted[0]), body, properties)[0]:
+                body += ["handling=skip", "draw=from_caller"]
+
+    def replace(self, script, binding, component, candidate, default, draws):
+        target = self.component(component)
+        index = candidate["mesh"]
+        mesh = lookup(self.manifest["meshes"], index)
+        buffers = vertex_data(self, mesh, target, binding)
+        vertices, width = mesh["vertex_count"], mesh["index_size"]
+        weights = self.shape_inputs(script, index, buffers[0], vertices)
+        commands = streams(script, binding, buffers, vertices, weights)
+        selected = [self.condition(d.get("when", True)) for d in mesh["draws"]]
+        check(selected and (not default or any(initial for _, initial in selected)), "BEM default mesh has no draws")
+        for body, _ in draws:
+            body += ["if " + "||".join(f"({expr})" for expr, _ in selected), "handling=skip", *commands]
+        legacy = self.payload(mesh["indices"]) if "indices" in mesh else None
+        start = 0
+        seen = [{} for _ in draws]
+        for draw, (rule, _) in zip(mesh["draws"], selected):
+            material = self.component(draw["material_component"])
+            slot = draw["material_slot"]
+            check(material.get("resource") == target.get("resource")
+                  and lookup(material["materials"], slot) == draw["material_name"], "BEM donor material identity differs")
+            # Each material of the game keeps its own shader. Pieces of a foreign one have to share the first.
+            own = material is target
+            at = next((i for i, (_, covered) in enumerate(draws) if own and slot in covered), 0)
+            body = draws[at][0]
+            if not own:
+                script.issue("game shader kept for draws with the material of another component")
+            count = uint(draw["count"], 16777216, 3)
+            if legacy is None:
+                data = self.payload(draw["indices"])
+            else:
+                check(draw["start"] == start, "non-contiguous BEM v1.0 indices")
+                data = legacy[start * width:(start + count) * width]
+                start += count
+            # A piece repeated for the other materials of a shared range is drawn by each of their draws already.
+            piece = rule, sha(data), repr(draw.get("textures", [])), repr(draw.get("material_overrides", {}))
+            slots = seen[at].setdefault(piece, set())
+            repeated = bool(slots)
+            slots.update([slot] if own else draws[at][1])
+            if repeated:
+                continue
+            properties = self.material_values(script, draw["material_component"], slot, draw.get("material_overrides", {}))
+            body += [f"if {rule}", "material=clear"]
+            _, alpha = script.material(binding, self.textures(script, draw.get("textures", [])), body, properties)
+            indexed(script, data, width, count, vertices, body, alpha)
+            body.append("endif")
+        if legacy is not None:
+            check(start == mesh["index_count"] and len(legacy) == start * width, "invalid BEM v1.0 indices")
+        for (body, covered), pieces in zip(draws, seen):
+            body.append("endif")
+            if any(slots != set(covered) for slots in pieces.values()):
+                script.issue("materials that share one index range are drawn with every shader of the range")
+        return {"mesh": index, "vertices": vertices, "draws": len(mesh["draws"])}
+
     def emit(self, script, name, binding):
         component = int(name)
         target = self.component(component)
+        every = list(range(len(target["materials"])))
+        ranges = draw_ranges(binding)
         check(binding["resource"] == self.targets[name]["resource"] and
-              binding["count"] == target["original_index_count"], "BEM resource or index count differs")
+              sum(route["count"] for route, _ in ranges) == target["original_index_count"]
+              and sorted(slot for _, covered in ranges for slot in covered or every) == every,
+              "BEM resource, index count or material slots differ")
         candidates = self.rules[component]
         tests = [self.condition(c.get("when", True)) for c in candidates]
         check(sum(v for _, v in tests) == 1, "ambiguous BEM default component")
-        body = ["if " + self.valid + " && (" + "+".join(f"({expr})" for expr, _ in tests) + " == 1)"]
+        only = "if " + self.valid + " && (" + "+".join(f"({expr})" for expr, _ in tests) + " == 1)"
+        draws = [([only], covered or every) for _, covered in ranges]
         report = []
         for candidate, (when, default) in zip(candidates, tests):
             op = candidate["operation"]
             report.append({"operation": op})
-            body.append(f"if {when}")
+            for body, _ in draws:
+                body.append(f"if {when}")
             if op == "keep":
-                for change in candidate.get("material_overrides", []):
-                    check(len(target["materials"]) == 1 and change["material_slot"] == 0
-                          and change["material_name"] == target["materials"][0], "ambiguous keep material slot")
-                    body += ["material=clear"]
-                    properties = self.material_values(script, component, 0, {})
-                    if script.material(binding, self.textures(script, change["textures"]), body, properties)[0]:
-                        body += ["handling=skip", "draw=from_caller"]
+                self.keep(script, binding, component, candidate, draws)
             elif op == "hide":
-                body.append("handling=skip")
+                for body, _ in draws:
+                    body.append("handling=skip")
             else:
                 check(op == "replace", "unknown BEM component operation")
-                index = candidate["mesh"]
-                mesh = lookup(self.manifest["meshes"], index)
-                buffers = vertex_data(self, mesh, target, binding)
-                vertices, width = mesh["vertex_count"], mesh["index_size"]
-                weights = self.shape_inputs(script, index, buffers[0], vertices)
-                commands = streams(script, binding, buffers, vertices, weights)
-                draws = mesh["draws"]
-                selected = [self.condition(d.get("when", True)) for d in draws]
-                check(draws and (not default or any(initial for _, initial in selected)),
-                      "BEM default mesh has no draws")
-                body += ["if " + "||".join(f"({expr})" for expr, _ in selected), "handling=skip", *commands]
-                legacy = self.payload(mesh["indices"]) if "indices" in mesh else None
-                start = 0
-                for draw, (rule, _) in zip(draws, selected):
-                    material = self.component(draw["material_component"])
-                    check(material.get("resource") == target.get("resource")
-                          and lookup(material["materials"], draw["material_slot"]) == draw["material_name"],
-                          "BEM donor material identity differs")
-                    if material != target or draw["material_slot"]:
-                        script.issue("game shader kept for draws with a different material donor or slot")
-                    properties = self.material_values(script, draw["material_component"], draw["material_slot"],
-                                                      draw.get("material_overrides", {}))
-                    count = uint(draw["count"], 16777216, 3)
-                    body += [f"if {rule}", "material=clear"]
-                    _, alpha = script.material(binding, self.textures(script, draw.get("textures", [])), body, properties)
-                    if legacy is None:
-                        data = self.payload(draw["indices"])
-                    else:
-                        check(draw["start"] == start, "non-contiguous BEM v1.0 indices")
-                        data = legacy[start * width:(start + count) * width]
-                        start += count
-                    indexed(script, data, width, count, vertices, body, alpha)
-                    body.append("endif")
-                if legacy is not None:
-                    check(start == mesh["index_count"] and len(legacy) == start * width, "invalid BEM v1.0 indices")
+                report[-1].update(self.replace(script, binding, component, candidate, default, draws))
+            for body, _ in draws:
                 body.append("endif")
-                report[-1].update(mesh=index, vertices=vertices, draws=len(draws))
+        for body, _ in draws:
             body.append("endif")
-        body.append("endif")
-        return body, report
+        return [(route, body) for (route, _), (body, _) in zip(ranges, draws)], report

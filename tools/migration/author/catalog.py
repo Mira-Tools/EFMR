@@ -109,6 +109,25 @@ def geometry_proof(catalog, cid, entry, observed, reasons, donor=False):
     return digest
 
 
+def material_ranges(entry, observed):
+    """The index range behind each material slot. Their hashes have to come from a capture, as the
+    catalog only identifies whole buffers. Local selectors of the same range are listed as a hint."""
+    sub = entry.get("submeshes", [])
+    if len(sub) < 2 or any(x.get("topology") != "Triangles" for x in sub):
+        return []
+    width = sub[1]["first_byte"] // sub[0]["index_count"]
+    at = 0
+    for x in sub:
+        if width not in (2, 4) or x["first_byte"] != at * width:
+            return []
+        at += x["index_count"]
+    # Unity draws the materials beyond the last submesh over that one again.
+    return [{"material": material, "count": x["index_count"], "first": x["first_byte"] // width,
+             "candidates": sorted(h for h, n, first in observed
+                                  if (n, first) == (x["index_count"], x["first_byte"] // width))}
+            for material, x in zip(entry["materials"], sub + [sub[-1]] * len(entry["materials"]))]
+
+
 def spaces(skeleton, catalog, cid, entry):
     import numpy as np
     bones, matrices = skeleton_space(skeleton, catalog["world_resource"], cid, entry)
@@ -176,6 +195,8 @@ def select(package, plan, catalog_path, skeleton_path, reference, rolling_cb=Non
             reasons.append("original index count differs")
         status.update(component=cid, count=count, strides=entry["strides"],
                       candidates=sorted(h for h, n, first in observed if n == count and not first))
+        if package.kind == "BEM1" and (slots := material_ranges(entry, observed)):
+            status["slots"] = slots
         if package.kind == "BEM1" and candidate["resource"] not in (catalog["world_resource"], catalog["ui_resource"]):
             reasons.append("different BEM resource")
         if any(x["slot"] == candidate["name"] and x["changed"] for x in catalog.get("layer_mappings", [])):

@@ -46,6 +46,8 @@ def plan(package):
         for field in ("resource", "path", "geometry_sha256"):
             if field in target:
                 item[field] = target[field]
+        if len(target.get("materials", ())) > 1:
+            item["slots"] = []
         bindings[name] = item
     return {"version": 1, "format": package.kind, "package": package.package,
             "source_sha256": package.digest, "bindings": bindings, "sources": package.targets,
@@ -66,9 +68,9 @@ def build(package, mapping, root):
               f"target identity differs: {name}")
         check(isinstance(binding["strides"], list) and all(uint(n, 256) >= 0 for n in binding["strides"]),
               "invalid target strides")
-        body, parts = package.emit(script, name, binding)
-        section = script.selector(binding, rigs.commands(binding, body))
-        script.targets[name] = {"section": section, "mapping": binding, "parts": parts}
+        draws, parts = package.emit(script, name, binding)
+        sections = [script.selector(route, rigs.commands(route, body)) for route, body in draws]
+        script.targets[name] = {"section": sections[0], "sections": sections, "mapping": binding, "parts": parts}
     omitted = sorted(package.targets.keys() - mapping["bindings"].keys())
     if omitted:
         script.report["unmapped_targets"] = omitted

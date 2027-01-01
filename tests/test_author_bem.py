@@ -129,6 +129,68 @@ class BemContainers(AuthorFixture):
         with self.assertRaisesRegex(ValueError, "invalid BEM bone alias"):
             self.mapping(self.bem)
 
+    def material_slots(self):
+        """One component whose two materials keep their mesh or share the replacement."""
+        m, data = bem()
+        m["required_capabilities"].append("keep-material-textures")
+        m["target"]["components"][0].update(original_index_count=9, materials=["fab", "trim"])
+        m["textures"].append({**m["textures"][0], "original_name": "trim_d"})
+        m["component_rules"][0]["candidates"][1] = {
+            "when": {"eq": ["look", "off"]}, "operation": "keep", "material_overrides": [
+                {"material_slot": 0, "material_name": "fab", "textures": [0]},
+                {"material_slot": 1, "material_name": "trim", "textures": [1]}]}
+        draw = m["meshes"][0]["draws"][0]
+        m["meshes"][0]["draws"].append({**draw, "material_slot": 1, "material_name": "trim", "textures": [1]})
+        self.bem.write_bytes(bem_file(m, data))
+        plan = self.mapping(self.bem)
+        self.assertEqual(plan["bindings"]["0"]["slots"], [])
+        plan["bindings"]["0"].update(count=9, textures={"paint": "diffuse", "trim_d": "diffuse"})
+        return m, data, plan
+
+    def sections(self):
+        text = (self.dst / "author.efvk").read_text(encoding="utf-8")
+        return {part.partition("]")[0]: part for part in text.split("\n[")}
+
+    def test_each_material_slot_has_its_own_draw(self):
+        m, data, plan = self.material_slots()
+        slots = [{"hash": "abcd1234", "count": 6, "first": 0}, {"hash": "abcd5678", "count": 3, "first": 6}]
+        plan["bindings"]["0"]["slots"] = slots
+        report = self.convert(self.bem, plan)
+        self.assertEqual(report["issues"], [])
+        self.assertEqual(report["bindings"]["0"]["sections"], ["TextureOverrideTarget1", "TextureOverrideTarget2"])
+        first, second = (self.sections()[name] for name in report["bindings"]["0"]["sections"])
+        self.assertIn("match_index_count=6\nmatch_first_index=0", first)
+        self.assertIn("hash=abcd5678\nmatch_index_count=3\nmatch_first_index=6", second)
+        for part in (first, second):
+            self.assertEqual(part.count("drawindexedinstanced=3"), 1)
+            self.assertEqual(part.count("draw=from_caller"), 1)
+            self.assertEqual(part.count("material.diffuse=ref"), 2)
+        self.assertEqual(report["capabilities"].count("sparse-shape-keys"), 1)
+        for broken in ([slots[0]], [slots[0], {**slots[1], "count": 6}]):
+            plan["bindings"]["0"]["slots"] = broken
+            with self.assertRaisesRegex(ValueError, "material slots differ"):
+                self.convert(self.bem, plan, self.path / "Broken")
+
+    def test_materials_over_one_range(self):
+        m, data, plan = self.material_slots()
+        report = self.convert(self.bem, plan)
+        text = self.sections()[report["bindings"]["0"]["section"]]
+        # Which of the two materials a draw has cannot be told, so their pictures stay.
+        self.assertNotIn("draw=from_caller", text)
+        self.assertEqual(text.count("drawindexedinstanced=3"), 2)
+        self.assertEqual(len(report["issues"]), 2)
+        self.assertTrue(any("fab, trim" in issue for issue in report["issues"]))
+        # The same piece with the same pictures for both is exact: every draw of the range shows it once.
+        m["component_rules"][0]["candidates"][1]["material_overrides"][1]["textures"] = [0]
+        m["meshes"][0]["draws"][1]["textures"] = m["meshes"][0]["draws"][0]["textures"]
+        self.bem.write_bytes(bem_file(m, data))
+        plan["source_sha256"] = author.run(self.bem)["source_sha256"]
+        report = self.convert(self.bem, plan, self.path / "Same" / "Mods" / "A")
+        text = (self.path / "Same" / "Mods" / "A" / "author.efvk").read_text(encoding="utf-8")
+        self.assertEqual(text.count("drawindexedinstanced=3"), 1)
+        self.assertEqual(text.count("draw=from_caller"), 1)
+        self.assertEqual(report["issues"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
