@@ -119,7 +119,16 @@ struct EditKey {
     bool wide{},rain{},noFade{};
     uint8_t moved{}; // bits of DrawEdits::moved that this pass reads
     std::array<int8_t,3> textures{-1,-1,-1}; // pixel slots of the moved base textures
+    bool dissolve{},edge{};
     auto operator<=>(const EditKey &) const=default;
+};
+struct EditVariant {
+    // Null for a combination that the pipeline cannot carry. Recordings
+    // hold on to those with ShaderRegex edits, which a reload drops.
+    std::shared_ptr<CustomPipeline> pipeline;
+    std::shared_ptr<WarmVariant> warm; // on its way, ahead of the first use
+    u32 retry{};                       // frame of the next attempt to queue it
+    bool settled{};
 };
 struct GraphicsPipeline {
     RestorePipeline restore;
@@ -166,9 +175,7 @@ struct GraphicsPipeline {
     Variant rain{FragmentMode::Rain},shadow{FragmentMode::TranslucentShadow};
     std::map<std::tuple<FragmentMode,bool,bool>,VkPipeline> noFade;
     Variant plain{FragmentMode::NoFade};
-    // Null for a combination that this pipeline cannot carry. Recordings
-    // hold on to those with ShaderRegex edits, which a reload drops.
-    std::map<EditKey,std::shared_ptr<CustomPipeline>> edits;
+    std::map<EditKey,EditVariant> edits;
     VkPipeline postfx{};
     ef::Postfx postfxEffect{};
     // HDR scene twins on the runtime's pass: as the game, and without radial blur.

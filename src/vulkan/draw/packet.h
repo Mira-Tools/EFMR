@@ -20,6 +20,10 @@ struct BatchDraw {
     std::array<VkDeviceSize,16> stride{};
     VkPipeline pipeline{};
     bool wide{},noFade{},keptMesh{},nonIndexed{};
+    bool dissolved{};
+    // The material variant in use, which later edits would join.
+    FragmentMode mode=FragmentMode::NoFade;
+    bool rain{};
     bool history{}; // vb3 is the script's vb0 from the previous frame
     const char *step="index";
     // On failure only, consumed under the same graphics pipeline lock.

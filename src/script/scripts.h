@@ -89,8 +89,15 @@ struct DrawEdits {
     // Scale and offset of UV0, then of the coordinates of single textures:
     // diffuse, lightmap, normal, glow and cutout.
     static constexpr unsigned moves=6;
+    // Behind them the plane of a dissolve, as direction and distance in the
+    // mesh at rest, and the light along it, as colour and width.
+    enum Row : unsigned { Plane=moves,Edge };
     std::array<std::array<float,4>,8> rows{}; // the uniform block
     uint8_t moved{}; // which of the first six differ from the identity
+    bool dissolve{},edge{};
+    // Drawn only while another outfit replaces it. A pass that cannot cut
+    // it at the plane leaves it out.
+    bool leaving{};
     bool operator==(const DrawEdits &) const=default;
 };
 enum class TargetRoute { Inherit, BackBuffer, Resource, Unsupported };
@@ -125,6 +132,9 @@ struct Packet {
     std::shared_ptr<std::array<float,1024>> params;
     std::shared_ptr<const Glow> glow;
     std::shared_ptr<const DrawEdits> edits;
+    // What the edits become once a transition starts, so that its programs
+    // can be built before.
+    std::shared_ptr<const DrawEdits> upcoming;
     std::shared_ptr<const GraphicsPass> graphics;
     View cutout,rainSample;
     bool namedMaterial{},noFade{},auxiliaryGlow{};
@@ -152,7 +162,7 @@ struct MaterialFeatures {
     bool followScale{},animation{},animationDrivers{};
     bool engineNodes{},engineMaterials{},boneRules{};
     bool sound{},prop{},motionClock{};
-    bool uvTransform{};
+    bool uvTransform{},dissolve{};
 };
 struct Statistics {
     size_t files{}, sections{}, actions{}, overrides{}, selectors{}, callbacks{}, shaders{}, keys{}, invalid{};
@@ -317,6 +327,13 @@ public:
     // the last call. Frame thread only.
     std::span<const ScriptSound> sounds() const;
     std::vector<SoundEvent> take_sounds();
+    // The [NativeTransition...] sections and how many of them sweep now.
+    struct TransitionCount {
+        size_t declared{},running{};
+        uint64_t started{};
+        bool operator==(const TransitionCount &) const=default;
+    };
+    TransitionCount transitions() const;
     const std::vector<OverlayItem> &overlay() const;
     bool gamepad_menu() const;
     const std::vector<ShaderRule> &shader_rules() const;

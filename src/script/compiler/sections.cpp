@@ -319,6 +319,10 @@ void Compiler::load_file(const File &f) {
         }
         if (native && s.name.starts_with("nativeprop")) {load_prop(s);continue;}
         if (native && s.name.starts_with("nativemotionclock")) {load_motion_clock(s);continue;}
+        if (native && s.name.starts_with("nativetransition")) {
+            if (mod || modsFolder.empty()) load_transition(f,s);
+            continue;
+        }
         if (native && s.name.starts_with("nativesound")) {
             if (mod || modsFolder.empty()) load_sound(f,s);
             continue;

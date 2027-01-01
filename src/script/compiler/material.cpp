@@ -27,6 +27,7 @@ Instruction Compiler::material_command(SV key,string value) {
         return {Op::MoveCoordinates,Id(index),1,Id(program.args.size()-1)};
     }
     key.remove_prefix(materialPrefix.size());
+    if (key=="dissolve") return dissolve_command(value);
     if (key=="no_fade") {
         if (value.empty()) throw Fault{"missing fade control"};
         program.stats.features.cameraFade=true;

@@ -10,6 +10,7 @@
 #include "menu/controller.h"
 #include "packs.h"
 #include "palette.h"
+#include "transition.h"
 #include <climits>
 #include <map>
 
@@ -36,7 +37,7 @@ enum class Op : unsigned char {
     DrawIndirect, RenderIndirect, DispatchIndirect, Palette, NativeTranslucent, FollowAnchor, Follow,
     BranchInstances, FilterAssign, FilterSlots, ExtractConstants,
     CheckPixels, SetLiteral, ClearBinding, BindGeometry, Sound, Missing, StoreElement,
-    MoveCoordinates, Test, TestAll, TestAny, SetScalar
+    MoveCoordinates, Dissolve, Transition, Test, TestAll, TestAny, SetScalar
 };
 struct Instruction {
     Op op{};
@@ -372,6 +373,9 @@ struct Program {
         for (const auto &driver:animationDrivers) {
             visit(driver.phase);visit(driver.value);visit(driver.finished);visit(driver.playing);
         }
+        for (const auto &rule:transitions) {
+            visit(rule.active);visit(rule.progress);
+        }
         for (const auto &curve:animationCurves) {
             visit(curve.target);
             for (const auto &point:curve.points) visit(point.weight);
@@ -384,6 +388,9 @@ struct Program {
     std::vector<ScriptSound> sounds;
     std::unordered_map<Id,u32> soundIds;
     std::vector<Id> soundCommands;
+    std::vector<TransitionRule> transitions;
+    std::unordered_map<Id,u32> transitionIds;
+    std::vector<Id> transitionCommands;
     std::unordered_map<Id,PaletteBindings> palettes;
     std::vector<Id> menuCommands;
     std::vector<MaterialRule> materials;

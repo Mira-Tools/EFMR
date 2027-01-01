@@ -320,6 +320,19 @@ struct Machine {
     template<bool Tolerant> void run_commands(List &list,unsigned depth,size_t pc,size_t *at);
     void set_material(const Instruction &instruction);
     void move_coordinates(const Instruction &instruction);
+    void dissolve(const Instruction &instruction);
+    static bool dissolve_rows(DrawEdits &edits,float front,bool behind,std::array<float,3> from,std::array<float,3> to,
+                              float edge,std::array<float,3> light);
+    struct TransitionState {
+        Sweep sweep;
+        // The current parts and those that leave, for one frame.
+        std::shared_ptr<const DrawEdits> layers[2];
+    };
+    std::vector<TransitionState> sweeps;
+    // Of the transition whose parts are being drawn, or that could start.
+    std::shared_ptr<const DrawEdits> layer,upcoming;
+    void update_transitions();
+    void run_transition(const Instruction &instruction,unsigned depth);
     void bind(const Transfer &transfer);
     void assign(const Transfer &transfer,View value,std::optional<int> element={});
     struct Range { Id name{}; int first{}; u32 count{}; bool pool{}; };

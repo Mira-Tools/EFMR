@@ -53,16 +53,22 @@ namespace {
 // `input` is given where the draw's edits may join the effect.
 bool bind_effect(VkCommandBuffer cmd,GraphicsPipeline &layout,GraphicsPipeline::Variant &effect,const ef::Packet &packet,
                  BatchDraw &draw,bool rain,u32 customMask=0,CutoutError *failure=nullptr,const ef::Input *input=nullptr) {
-    auto fail=[&](CutoutError why) {if (failure) *failure=why;return false;};
+    auto fail=[&](CutoutError why) {
+        if (failure) *failure=why;
+        draw.dissolved=false;
+        return false;
+    };
     const bool custom=customMask!=0;
     const bool shadow=effect.mode==FragmentMode::TranslucentShadow;
     const bool plain=effect.mode==FragmentMode::NoFade;
     std::optional<EditKey> edited;
     std::shared_ptr<CustomPipeline> editor;
-    if (input && packet.edits && (plain || effect.enabled[rain]))
-        if ((edited=edit_key(layout,*input,packet,effect.mode,draw.wide,rain)) &&
-            // The compositor only replays the variants it knows.
-            !(packet.opacity && packet.opacity->lit)) editor=edit_pipeline(layout,*edited);
+    // A blend by constants builds on the variants it knows, too.
+    if (input && packet.edits && !packet.blendConstants && (plain || effect.enabled[rain]))
+        if ((edited=edit_key(layout,*input,*packet.edits,effect.mode,draw.wide,rain,packet.noFade)) &&
+            // The compositor only replays the variants it knows. Fabric
+            // turns opaque for the moment that it dissolves.
+            (edited->dissolve || !(packet.opacity && packet.opacity->lit))) editor=edit_pipeline(layout,*edited);
     if (plain && !editor) {
         if (edited) ++rt->metrics.unavailableEdits;
         return false;
@@ -71,6 +77,9 @@ bool bind_effect(VkCommandBuffer cmd,GraphicsPipeline &layout,GraphicsPipeline::
     const auto pipeline=editor?editor->pipeline:custom?draw.pipeline:visible?visible:effect_pipeline(layout,effect,draw.wide,rain);
     if (!pipeline) return fail(CutoutError::Pipeline);
     draw.noFade=visible!=nullptr || (editor && edited->noFade);
+    draw.dissolved=editor && edited->dissolve;
+    draw.mode=effect.mode;
+    draw.rain=rain;
     const auto edits=editor?packet.edits:nullptr;
     if (edits) ++rt->metrics.edits;
     else if (edited) ++rt->metrics.unavailableEdits;
@@ -243,9 +252,9 @@ static void prepare_effects(VkCommandBuffer cmd,GraphicsPipeline &layout,const e
 }
 
 void prepare_fx(VkCommandBuffer cmd,GraphicsPipeline &layout,const ef::Input &input,const ef::Packet &packet,BatchDraw &draw) {
-    if (packet.params || packet.glow || packet.cutout.data || packet.rainSample.data ||
+    if (((!packet.graphics || packet.blendConstants) && packet.params) || packet.glow || packet.cutout.data || packet.rainSample.data ||
         (input.translucentShadow && packet.opacity)) prepare_effects(cmd,layout,input,packet,draw);
     // Edits of a draw without an effect, or of a pass that cannot show it.
-    if (packet.edits && !draw.pipeline) bind_effect(cmd,layout,layout.plain,packet,draw,false,0,nullptr,&input);
+    if (packet.edits && !draw.pipeline && !packet.blendConstants) bind_effect(cmd,layout,layout.plain,packet,draw,false,0,nullptr,&input);
 }
 } // namespace ef::vk

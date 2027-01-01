@@ -92,7 +92,7 @@ struct Metrics {
     uint64_t cutouts{},unavailableCutouts{},discardMaps{};
     CutoutMisses cutoutMisses;
     uint64_t noFade{};
-    uint64_t edits{},unavailableEdits{};
+    uint64_t edits{},unavailableEdits{},dissolved{},unavailableDissolves{};
     u32 screenFade{},screenOpacity{},screenCoverage{};
     uint64_t ttlRequests{},ttlLit{},ttlLayers{},ttlDepthCopies{};
     uint64_t ttlInputs{},ttlBudgetFits{},ttlBudgetLimited{};

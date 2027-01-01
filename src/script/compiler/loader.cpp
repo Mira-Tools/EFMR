@@ -142,6 +142,7 @@ string Compiler::check_native(const fs::path &base,const std::vector<fs::path> &
             if (candidate.stats.features.motionClock && !features.motionClock) return "missing motion-clock capability";
             if (candidate.stats.features.sound && !features.sound) return "missing native-sound capability";
             if (candidate.stats.features.uvTransform && !features.uvTransform) return "missing uv-transform capability";
+            if (candidate.stats.features.dissolve && !features.dissolve) return "missing dissolve capability";
             if (candidate.stats.invalid) return "unsupported commands in "+utf(path.filename());
         } catch (const Fault &e) { return utf(path.filename())+": "+e.what; }
     }
@@ -149,6 +150,7 @@ string Compiler::check_native(const fs::path &base,const std::vector<fs::path> &
     check.link_phases();
     try {check.check_menu_commands();} catch (const Fault &e) {return e.what;}
     try {check.check_sounds();} catch (const Fault &e) {return e.what;}
+    try {check.check_transitions();} catch (const Fault &e) {return e.what;}
     for (const auto &shape:candidate.shapes) {
         if (!candidate.declarations.contains(shape.base)) return "missing shape base";
         for (const auto &key:shape.keys) {

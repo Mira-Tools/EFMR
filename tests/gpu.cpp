@@ -570,7 +570,7 @@ ${end} = OpLabel\n
     constexpr u32 refQuery=topQuery+ViewportFixture::queries,vertexQuery=refQuery+2,poseQuery=vertexQuery+6;
     constexpr u32 depthQuery=poseQuery+4,maskQuery=depthQuery+5,visibleQuery=maskQuery+3;
     constexpr u32 meshUVQuery=visibleQuery+2,mixedQuery=meshUVQuery+4,typedQuery=mixedQuery+1;
-    constexpr u32 shadowQuery=typedQuery+5,totalQueries=shadowQuery+4;
+    constexpr u32 shadowQuery=typedQuery+5,editQuery=shadowQuery+4,totalQueries=editQuery+2;
     qpi.queryType=VK_QUERY_TYPE_OCCLUSION;qpi.queryCount=totalQueries;
     VkQueryPool qp;
     VK(vkCreateQueryPool(d,&qpi,nullptr,&qp));
@@ -743,6 +743,13 @@ ${end} = OpLabel\n
         CmdDrawIndexed(cmd,3,1,30,0,41+i);
         vkCmdEndQuery(cmd,qp,maskQuery+i);
     }
+    // The same mask, read at a place that keeps and at one that drops all.
+    for (u32 i=0;i<2;++i) {
+        vkCmdBeginQuery(cmd,qp,editQuery+i,0);
+        CmdDrawIndexed(cmd,3,1,9,0,5+i);
+        vkCmdEndQuery(cmd,qp,editQuery+i);
+    }
+    CHECK(metrics.edits==2 && !metrics.unavailableEdits);
     // Restore the base colour and alpha behind the emission cutout.
     for (u32 i=0;i<4;++i) {
         vkCmdBeginQuery(cmd,qp,queries+1+i,0);
@@ -800,6 +807,7 @@ ${end} = OpLabel\n
     CHECK(samples[21]==samples[0] && samples[22]==(retain?samples[0]:samples[13]));
     CHECK(samples[23]==samples[0] && samples[24]==samples[0]);
     CHECK(samples[queries]*2==samples[0]);
+    CHECK(samples[editQuery]==samples[0] && !samples[editQuery+1]);
     CHECK(samples[queries+1]*2==samples[0] && samples[queries+2]==samples[0]);
     CHECK(samples[queries+3]*4==samples[0] && samples[queries+4]==samples[0]);
     CHECK(!samples[fadeQuery] && samples[fadeQuery+1]==samples[0]);

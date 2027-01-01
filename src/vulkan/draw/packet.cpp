@@ -3,6 +3,7 @@
 #include "vulkan/ttl/replay.h"
 #include "packet.h"
 #include "variants.h"
+#include "edit_variants.h"
 #include "constant_blend.h"
 #include "custom_state.h"
 #include <algorithm>
@@ -228,6 +229,18 @@ static bool prepare_material(VkCommandBuffer cmd,const CommandState &s,GraphicsP
         draw.noFade=draw.pipeline!=nullptr;
     }
     // An effect variant already carries the right vertex format.
+    if (packet.edits && packet.edits->dissolve) {
+        if (draw.dissolved) ++rt->metrics.dissolved;
+        else {
+            // Whole in this pass, cut in the others: the new part may show
+            // early, the old one must not stay.
+            ++rt->metrics.unavailableDissolves;
+            if (packet.edits->leaving) draw.draw.count=0;
+        }
+    } else if (packet.upcoming && !packet.graphics) {
+        if (const auto key=edit_key(layout,in,*packet.upcoming,draw.pipeline?draw.mode:FragmentMode::NoFade,
+                                    draw.wide,draw.pipeline && draw.rain,packet.noFade)) warm_edit(layout,*key);
+    }
     draw.step="wide";
     if (draw.wide && !draw.pipeline && !(draw.pipeline=wide_pipeline(layout))) return false;
     if (packet.blendConstants && in.outputs) {

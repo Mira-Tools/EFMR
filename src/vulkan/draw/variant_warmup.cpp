@@ -2,6 +2,7 @@
 #include "variant_warmup.h"
 #include "pipeline_recipe.h"
 #include "depth_cutout.h"
+#include "edit_variants.h"
 #include "variant_build.h"
 #include "variant_profile.h"
 #include "vulkan/runtime_state.h"
@@ -29,6 +30,7 @@ struct WarmVariant {
     std::unique_ptr<const Interface> reflection;
     std::shared_ptr<const std::vector<ShaderRule>> rules;
     bool depth{},forward{};
+    std::unique_ptr<const EditSource> edit;
     unsigned priority{};
 
     ~WarmVariant() { if (pipeline) api.DestroyPipeline(device,pipeline,nullptr); }
@@ -37,7 +39,7 @@ struct WarmVariant {
     // the VM, or a shader's mutable replica/variant map across a reload.
     void compile() {
         auto info=recipe->snapshot.info;
-        info.layout=request.effect()?layout->extended:layout->layout;
+        info.layout=edit || request.effect()?layout->extended:layout->layout;
         WideVertexInput input;
         if (request.wide) input.apply(info,stride);
         struct Modules {
@@ -48,7 +50,13 @@ struct WarmVariant {
             }
         } local{device};
         DepthProgram program;
-        if (depth) {
+        EditProgram edited;
+        if (edit) {
+            std::string error;
+            edited=edit_program(*edit,error);
+            if (edited.pixel.empty()) return;
+            info.stageCount=2;
+        } else if (depth) {
             program=depth_program(*recipe,*reflection,layout->extras,forward);
             if (program.fragment.empty()) return;
             info.stageCount=2;
@@ -63,9 +71,11 @@ struct WarmVariant {
             }
             // Only destroy modules created by this worker, including on a failed patch.
             stage.module=nullptr;
+            const bool pixel=stage.stage==VK_SHADER_STAGE_FRAGMENT_BIT;
             std::span<const u32> words;
             Patched patch;
-            if ((request.effect() || request.noFade) && stage.stage==VK_SHADER_STAGE_FRAGMENT_BIT) {
+            if (edit && (pixel || !edited.vertex.empty())) words=pixel?edited.pixel:edited.vertex;
+            else if (!edit && (request.effect() || request.noFade) && pixel) {
                 std::string error;
                 std::optional<u32> fade;
                 if (depth) patch=material_fragment(program.fragment,layout->extras,request.mode,error);
@@ -135,6 +145,7 @@ struct VariantWarmer {
             }
             job->reflection.reset();
             job->rules.reset();
+            job->edit.reset();
             job->state.store(WarmVariant::Complete);
             job->state.notify_one();
         }
@@ -174,7 +185,27 @@ struct VariantWarmer {
     }
 
     WarmAdmission schedule(const GraphicsPipeline &g,VariantRequest request,unsigned priority,std::shared_ptr<WarmVariant> &out) {
+        auto job=std::make_shared<WarmVariant>();
+        job->recipe=g.recipe;
+        job->layout=g.layout;
+        job->stride=g.stride[2];
+        job->request=request;
         std::lock_guard lock(mutex);
+        return enqueue(std::move(job),&g,priority,out);
+    }
+    WarmAdmission schedule(EditSource source,unsigned priority,std::shared_ptr<WarmVariant> &out) {
+        auto job=std::make_shared<WarmVariant>();
+        job->recipe=source.recipe;
+        job->layout=source.layout;
+        job->stride=source.stride;
+        job->request={source.key.mode,source.key.wide,source.key.rain,source.key.noFade};
+        job->edit=std::make_unique<const EditSource>(std::move(source));
+        std::lock_guard lock(mutex);
+        return enqueue(std::move(job),nullptr,priority,out);
+    }
+    // Under the mutex. `g` is given for the game's own variants.
+    WarmAdmission enqueue(std::shared_ptr<WarmVariant> job,const GraphicsPipeline *g,unsigned priority,
+                          std::shared_ptr<WarmVariant> &out) {
         std::shared_ptr<WarmVariant> dropped;
         size_t replace=capacity;
         if (queue.size()>=queueLimit)
@@ -196,23 +227,21 @@ struct VariantWarmer {
                 replace=size_t(slot-unclaimed.begin());
             }
         }
-        auto job=std::make_shared<WarmVariant>();
-        job->recipe=g.recipe;
-        job->layout=g.layout;
         job->device=rt->device;
         job->cache=rt->graphicsCache.handle;
-        job->stride=g.stride[2];
-        job->request=request;
-        if (request.mode==FragmentMode::Script) {
+        const auto &request=job->request;
+        if (!g) {
+            // Its source already holds all that the program needs.
+        } else if (request.mode==FragmentMode::Script) {
             const auto &rules=rt->scripts.shader_rules();
             if (!capturedRules || *capturedRules!=rules)
                 capturedRules=std::make_shared<const std::vector<ShaderRule>>(rules);
             job->rules=capturedRules;
-            job->reflection=std::make_unique<const Interface>(g.ps);
-        } else if (request.depth(g)) {
+            job->reflection=std::make_unique<const Interface>(g->ps);
+        } else if (request.depth(*g)) {
             job->depth=true;
-            job->forward=!g.vs.outputFormat[0];
-            job->reflection=std::make_unique<const Interface>(g.vs);
+            job->forward=!g->vs.outputFormat[0];
+            job->reflection=std::make_unique<const Interface>(g->vs);
         }
         job->priority=priority;
         job->queuedFrame=rt->frame;
@@ -251,6 +280,22 @@ WarmAdmission schedule_warm(const GraphicsPipeline &g,VariantRequest request,uns
     auto &warmer=rt->variantWarmer;
     if (!warmer) warmer=std::make_shared<VariantWarmer>();
     return warmer->schedule(g,request,priority,out);
+}
+
+std::shared_ptr<WarmVariant> warm_program(EditSource source) {
+    auto &warmer=rt->variantWarmer;
+    if (!warmer) warmer=std::make_shared<VariantWarmer>();
+    std::shared_ptr<WarmVariant> out;
+    // Ahead of plain guesses, behind what earlier sessions really used.
+    warmer->schedule(std::move(source),2,out);
+    return out;
+}
+WarmState warm_state(const std::shared_ptr<WarmVariant> &pending) {
+    switch (pending->state.load()) {
+    case WarmVariant::Queued:case WarmVariant::Building:return WarmState::Pending;
+    case WarmVariant::Complete:return pending->pipeline?WarmState::Ready:WarmState::Failed;
+    default:return WarmState::Lost;
+    }
 }
 
 VkPipeline claim_warm(std::shared_ptr<WarmVariant> &pending,WarmClaim &claim,const GraphicsPipeline *owner) {

@@ -165,10 +165,10 @@ struct Test : Device {
         VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         li.setLayoutCount=2;li.pSetLayouts=setLayouts;
         VK(vkCreatePipelineLayout(d,&li,nullptr,&layout));
-        const VkDescriptorPoolSize sizes[]{{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,64},{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,256},
+        const VkDescriptorPoolSize sizes[]{{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,96},{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,256},
                                            {VK_DESCRIPTOR_TYPE_SAMPLER,8}};
         VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        dp.maxSets=72;dp.poolSizeCount=U(std::size(sizes));dp.pPoolSizes=sizes;
+        dp.maxSets=100;dp.poolSizeCount=U(std::size(sizes));dp.pPoolSizes=sizes;
         VK(vkCreateDescriptorPool(d,&dp,nullptr,&sets));
         VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         VK(vkCreateSampler(d,&si,nullptr,&sampler)); // nearest, repeating
@@ -404,6 +404,57 @@ void coordinates(Test &test,const Words &vertex,const Words &pixel,const ef::Int
         CHECK(same(r.at(1,x,y)[0],uv[0]*.5f));
     }
 }
+
+// Two layers on the two sides of one front, in a colour pass and in a pass
+// of depth alone. Every pixel belongs to exactly one of them.
+void dissolves(Test &test,const Words &vertex,const Words &pixel) {
+    std::string error;
+    ef::FragmentEdits cut;
+    cut.dissolve=true;cut.location=11;
+    const auto moved=ef::expose_position(vertex,0,cut.location,error);
+    CHECK(!moved.empty());
+    const auto color=edited(pixel,cut),depth=edited(ef::empty_fragment(),cut);
+    cut.edge=true;
+    const auto lit=edited(pixel,cut);
+    // The rectangle spans -1 to 1, and its depth runs across it.
+    const float n[]{.36f,.48f,.8f},width=.3f;
+    const auto along=[&](U x,U y) {
+        const auto uv=uv_at(x,y);
+        const float px=uv[0]*2-1,py=uv[1]*2-1;
+        // Depth is -1, 0, 0 and 1 at the corners, in two flat triangles.
+        return px*n[0]+py*n[1]+(uv[0]+uv[1]-1)*n[2];
+    };
+    for (const float front:{-3.f,-.4f,0.f,.55f,3.f}) {
+        ef::DrawEdits ahead,behind;
+        ahead.rows[ef::DrawEdits::Plane]={n[0],n[1],n[2],front};
+        behind.rows[ef::DrawEdits::Plane]={-n[0],-n[1],-n[2],-front};
+        ahead.rows[ef::DrawEdits::Edge]=behind.rows[ef::DrawEdits::Edge]={4,2,1,width};
+        const Draw far{&moved,&color,{0,0,0,1},ahead},close{&moved,&color,{0,0,0,1},behind};
+        const auto one=test.render({far}),other=test.render({close}),both=test.render({far,close});
+        const auto shadow=test.render({{&moved,&depth,{0,0,0,1},ahead}});
+        const auto glow=test.render({{&moved,&lit,{0,0,0,1},ahead}});
+        U kept=0;
+        for (U y=0;y<size;++y) for (U x=0;x<size;++x) {
+            const auto i=y*size+x;
+            const float d=along(x,y)-front;
+            const bool a=one.at(1,x,y)[3]==1,b=other.at(1,x,y)[3]==1;
+            if (std::abs(d)>1e-4f) CHECK(a==(d>0) && b==(d<0));
+            // No hole along the front, and no pixel that both of them draw
+            // unless the front runs through its very centre.
+            CHECK(a || b);
+            CHECK(both.at(1,x,y)[3]==float(a)+float(b) && (!(a && b) || std::abs(d)<1e-4f));
+            // Depth goes with the colour, in a pass without a program too.
+            CHECK((one.depth[i]<1)==a && one.depth[i]==shadow.depth[i] && both.depth[i]<1);
+            kept+=a;
+            if (!a) {CHECK(glow.at(0,x,y)==Pixel({0,0,0,0}) && glow.at(1,x,y)==Pixel({0,0,0,0}));continue;}
+            const float k=std::max(0.f,1-d/width),light=k*k;
+            for (int c=0;c<3;++c)
+                CHECK(std::abs(glow.at(0,x,y)[c]-one.at(0,x,y)[c]-light*ahead.rows[ef::DrawEdits::Edge][c])<2e-3f);
+            CHECK(glow.at(0,x,y)[3]==one.at(0,x,y)[3] && glow.at(1,x,y)==one.at(1,x,y));
+        }
+        CHECK(front<-2?kept==size*size:front>2?kept==0:kept>0 && kept<size*size);
+    }
+}
 }
 
 int main() {
@@ -415,6 +466,7 @@ int main() {
         test.open(diagnostics);
         test.create(io);
         coordinates(test,vertex,pixel,io);
+        dissolves(test,vertex,pixel);
     } catch (const std::exception &e) {
         std::cerr<<"Failed: "<<e.what()<<'\n';
         return 1;

@@ -20,7 +20,7 @@ struct GlowFixture {
         dds[37]=0xff000000;dds[38]=0xfe000000;
         std::ofstream("gpu-case/Mods/coverage.dds",std::ios::binary).write(reinterpret_cast<char *>(dds),sizeof(dds));
         std::ofstream("gpu-case/Mods/ef-vulkan.mod")
-            <<"version=1\nrequires=base-textures, glow, cutout, camera-fade, translucent-draws\nentry=emission.ini\n";
+            <<"version=1\nrequires=base-textures, glow, cutout, camera-fade, translucent-draws, uv-transform\nentry=emission.ini\n";
         std::ofstream("gpu-case/Mods/emission.efvk")<<"[TextureOverrideEmit]\nhash="
             <<std::hex<<std::setfill('0')<<std::setw(8)<<hash<<R"(
 match_first_index=9
@@ -65,9 +65,12 @@ ib=ResourceTriangle
 drawindexed=3,0,0
 material=clear
 endif
-if first_instance == 4
+if first_instance == 4 || first_instance == 5 || first_instance == 6
 handling=skip
 material.cutout=ResourceCoverage
+if first_instance > 4
+material.cutout.uv=0,0,0.25+0.5*(first_instance == 6),0
+endif
 material=effects
 ib=ResourceTriangle
 drawindexed=3,0,0

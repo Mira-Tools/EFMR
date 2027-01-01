@@ -113,7 +113,18 @@ void Machine::finish_draw(bool failed) {
 void Machine::capture(Packet &packet) {
     capture_material(packet);
     // A custom shader reads what its author gives it.
-    if (native && native->edits && !packet.graphics) packet.edits=native->edits;
+    const auto own=native && !packet.graphics?native->edits:nullptr;
+    if (own) packet.edits=own;
+    const auto &sweep=layer?layer:upcoming;
+    if (!sweep) return;
+    auto edits=sweep;
+    if (own && own->moved) {
+        auto both=std::make_shared<DrawEdits>(*sweep);
+        std::copy_n(own->rows.begin(),DrawEdits::moves,both->rows.begin());
+        both->moved=own->moved;
+        edits=std::move(both);
+    }
+    (layer?packet.edits:packet.upcoming)=std::move(edits);
 }
 
 void Machine::capture_material(Packet &packet) {

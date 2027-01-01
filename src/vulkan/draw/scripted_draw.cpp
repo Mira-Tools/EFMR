@@ -229,8 +229,11 @@ bool scripted_draw(VkCommandBuffer cmd,CommandState &s,u32 hash,const DrawArgs &
     if (in.discardSlot>=0)
         for (const auto &packet:result.draws)
             if (packet.namedMaterial && packet.slots.get(ef::DrawSlots::PixelViews,in.discardSlot).data) ++rt->metrics.discardMaps;
+    // A part that dissolves is opaque meanwhile. Queued, its program would
+    // turn every other layer of the recording opaque with it.
     auto layer=[&](size_t i) {
-        return !batch[i].nonIndexed && result.draws[i].opacity && !in.translucentShadow;
+        return !batch[i].nonIndexed && result.draws[i].opacity && !in.translucentShadow &&
+            !batch[i].dissolved && batch[i].draw.count;
     };
     for (size_t i=0;i<batch.size();) {
         if (layer(i)) {

@@ -14,6 +14,9 @@ struct WideVertexInput {
 struct PipelineOverrides {
     VkShaderModule vs{},ps{};
     u32 extra{};
+    // Edits of a draw rather than a custom shader. Their `ps` also joins a
+    // pipeline that had no such stage.
+    bool edit{};
     ~PipelineOverrides();
 };
 VkShaderModule variant_module(std::span<const u32> words);

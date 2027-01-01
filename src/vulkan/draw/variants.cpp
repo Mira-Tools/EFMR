@@ -103,7 +103,7 @@ VkPipeline build_variant(GraphicsPipeline &layout,const VkGraphicsPipelineCreate
     auto depth=(effect==&layout.masked || effect==&layout.shadow) && layout.recipe?
         layout.recipe->depthFragment.get():nullptr;
     if (depth && layout.recipe->depthVertex && custom && custom->vs) return nullptr;
-    if (depth && stages.size()==1) {
+    if ((depth || (custom && custom->edit && custom->ps)) && stages.size()==1) {
         auto &fragment=stages.emplace_back();
         fragment.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         fragment.stage=VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -143,11 +143,11 @@ VkPipeline build_variant(GraphicsPipeline &layout,const VkGraphicsPipelineCreate
     m.variantCost.ns+=ns;
     m.longestVariantNs=std::max(m.longestVariantNs,ns);
     if (custom || !layout.recipe)
-        report_other_variant(layout,wide,rain,noFade,custom?"custom":"immediate",ns,
+        report_other_variant(layout,wide,rain,noFade,custom?custom->edit?"edit":"custom":"immediate",ns,
                              selected && selected==rt->graphicsCache.handle);
     if (result!=VK_SUCCESS || !out) {++m.failedVariants;return nullptr;}
     rt->graphicsCache.recorded(selected);
-    if (custom) ++m.customBuilt;
+    if (custom && !custom->edit) ++m.customBuilt;
     else ++m.builtVariants;
     return out;
 }
@@ -198,7 +198,9 @@ void plan_variants(const VkGraphicsPipelineCreateInfo &info,VkPipelineCache cach
     const bool depthMask=scripts.features.cutout && layout.perVertex[2] && !layout.ps.outputs &&
         !layout.ps.inputFormat[0] && (layout.vs.outputFormat[0]==VK_FORMAT_R32G32_SFLOAT ||
             (!layout.vs.outputFormat[0] && layout.vs.inputFormat[1]==VK_FORMAT_R32G32_SFLOAT));
-    const bool edits=scripts.features.uvTransform && layout.pixelSource && (layout.ps.uv0 || !layout.ps.sampled.empty());
+    // A recipe keeps both programs in memory. Leave out what cannot matter.
+    const bool edits=(scripts.features.dissolve && layout.perVertex[2]) ||
+        (scripts.features.uvTransform && layout.pixelSource && (layout.ps.uv0 || !layout.ps.sampled.empty()));
     if (!candidates && !((scripts.graphicsPasses || scripts.normalRules || canFade || depthMask || legacyFade || edits ||
                          layout.translucentLit || layout.translucentShadow) &&
                          layout.perVertex[0])) return;

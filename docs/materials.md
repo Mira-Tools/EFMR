@@ -170,6 +170,78 @@ Restart the game when a package first uses this. The interval log counts moved d
 
 Checked offline on compiled programs and pixel by pixel on the graphics card. Not yet seen in the game.
 
+## Dissolving outfits
+
+Declare `dissolve` to let an outfit change sweep through the mesh: the old parts vanish along a front, the new ones appear behind it. For the time of the sweep both are drawn, each cut at the same plane, in every pass of the mesh. The game's materials are not touched. Without a section nothing changes.
+
+```ini
+version = 1
+requires = base-textures, dissolve
+entry = body.ini
+```
+
+```ini
+[NativeTransitionOutfit]
+watch = $outfit, $jacket
+duration = 0.6
+from = 0, 0, 1.7
+to = 0, 0, 0
+edge = 0.04
+light = 6, 3, 1
+enabled = $fancy
+active = $changing
+progress = $front
+
+[TextureOverrideBody]
+hash = 11223344
+match_index_count = 1200
+handling = skip
+vb0 = ResourcePositions
+ib = ResourceIndices
+transition = NativeTransitionOutfit, CommandListParts
+
+[CommandListParts]
+if $outfit == 1
+    drawindexed = 900, 0, 0
+else
+    drawindexed = 600, 900, 0
+endif
+if $jacket
+    drawindexed = 300, 1500, 0
+endif
+```
+
+`transition` runs the command list. While one of the watched variables changes it runs it twice, first with the values of before for the leaving parts, then with the current ones. Everything that depends on a watched variable has to be decided inside of that list, draws and textures alike. Anything outside of it is drawn once and whole.
+
+| Setting | Meaning |
+| --- | --- |
+| `watch` | 1 to 32 variables of this file. Any change starts the sweep |
+| `from`, `to` | two points of the mesh at rest. The front starts as a plane through the first and ends at the second |
+| `duration` | seconds, limited to 0.05–2 |
+| `edge`, `light` | width of a glowing line along the front and its colour, in the units of the emission. Optional |
+| `enabled` | zero takes changes over at once |
+| `active`, `progress` | outputs for other effects: 1 during a sweep, and its position from 0 to 1 |
+
+- The points are coordinates of the vertex buffer in `vb0`, before the pose. The sweep follows the body, and an arm that is raised in the game still belongs to the height at which it was modelled. Take the two points from the model file: many meshes of the game point up along Z.
+- All values are expressions. They are evaluated once per frame, after keys and menus.
+- Another change during a sweep goes to the new side at once, while the old parts keep leaving. A change back turns the front around. There are never more than two layers, and nothing is left one duration after the last change. Loading, F10 and switching a package off start without a sweep.
+- Only skinned meshes dissolve. A rigid part changes at once.
+- Nested lists may name other transitions. Inside a running one they only draw their current values.
+
+A single draw can be cut by hand, for example by an [animation driver](animation.md#duration-and-frequency-drivers). The values are the progress, both points and optionally the width and colour of the edge. At 0 the part is whole, at 1 it is gone.
+
+```ini
+material.dissolve = $gone, 0, 0, 1.7, 0, 0, 0, 0.04, 6, 3, 1
+drawindexed = 900, 0, 0
+material.dissolve = null
+```
+
+Each pass needs a program of its own that discards. The runtime builds them in the background as soon as the mesh is drawn for the first time, so that the first change does not stall. A pass whose program cannot be edited shows the new parts whole and leaves the old ones out. Draws with a custom shader are treated the same way. A translucent part is opaque while it dissolves. The light only shows in the game's lit two-target pass.
+
+Restart the game when a package first uses this. The interval log counts `dissolved` and `undissolved` draws under `draw edits`, and `transitions` lists sections, running and started sweeps.
+
+Checked offline: the scripts, the programs of five kinds of pass, and each pixel of two layers on the graphics card. Not yet seen in the game.
+
 ## Reading and restoring materials
 
 Declare `material-state` from 0.1.0.86 for callbacks that read staged fields or temporarily replace another material. Texture reads return the pending view by reference. Numeric reads use the pending value or its default. Applying a group resets its pending fields.

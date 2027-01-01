@@ -233,6 +233,10 @@ void Compiler::compile(Id id,const Section &section,const fs::path &dir,bool aft
                 if (section.name=="present" || section.name=="constants" || section.name=="key")
                     throw Fault{"material outside a draw"};
                 code.push_back(material_command(key,std::move(value)));
+            } else if (native && key=="transition") {
+                if (section.name=="present" || section.name=="constants" || section.name.starts_with("key"))
+                    throw Fault{"transition outside a draw"};
+                code.push_back(transition_command(value));
             } else if (native && (key=="sound.play" || key=="sound.stop")) {
                 code.push_back(sound_command(key=="sound.stop",value));
             } else if (key=="run") {
