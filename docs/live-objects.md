@@ -132,3 +132,38 @@ active = $outfit == 2
 
 - `Engine materials <网格> slots=<槽数> sections=<段数>`　接管了一个渲染器。
 - `Engine materials active …`　依次是段数、启用数、专用副本数（`copies`）和正在改的属性数（`held`）。`writes` 和 `effectWrites` 是写入次数，`refreshed` 是重新收集过的模型数。
+
+## 游戏特效
+
+声明 `engine-effects` 后，可以在骨骼上挂游戏自带的粒子、光环等特效。只按名字向游戏要，由游戏加载、播放和回收，不能挂包里自己的特效。
+
+```ini
+[NativeEffectHalo]
+effect = P_common_scanning_02_start
+model = chr_0000_example_postmodel
+bone = Bip001_Head
+offset = 0, 0, 0.1
+active = $halo
+repeat = on
+```
+
+| 键 | 含义 |
+|---|---|
+| `effect` | 特效 prefab 的名字，不带目录和 `.prefab`，大小写照游戏数据里的写 |
+| `model` | 挂在哪个角色身上，写 prefab 名，不带 `(Clone)`，不分大小写。小队成员和菜单角色都会找。省略时是当前操控的角色，换人后跟着换 |
+| `bone` | 骨骼名，空格、下划线、大小写不影响。省略时是模型的根 |
+| `offset` | 位移，单位米，在骨骼自己的空间。只在特效开始时读一次 |
+| `rotate` | 是否跟着骨骼转，默认 `on` |
+| `active` | 必填。变为非零时开始，变为零时结束，特效自带的淡出照常播放 |
+| `repeat` | 特效自己放完后，只要 `active` 还不为零就再来一次。默认 `off`，一次 `active` 只放一遍 |
+
+- 一段最多同时有一个特效，一个入口最多 32 段。
+- 骨骼消失、角色离开小队或菜单关闭时结束特效，角色回来后重新开始。换场景时游戏会清掉所有特效，之后按需要重新开始。隐藏全部 Mod、F10 和切掉整个包时都会结束，F10 后仍要播的重新开始。
+- 特效的大小和速度跟游戏世界一致，不随骨骼缩放。
+
+### 日志
+
+- `Effects <状态> sections= active= playing= started= ended= failures=`　依次是段数、要播的、正在播的、开始过和由运行库结束的次数。`menus=0` 表示没有接上菜单角色。
+- `Effects … the game cannot load <名字>`　游戏里没有这个特效。这一段要等 `active` 归零后才会再试。
+
+方法签名、返回结构和空参数取自 2027-01-01 本机安装的游戏，状态机用假对象离线测过。**没有在游戏里验证。**

@@ -13,6 +13,7 @@
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
 #include "game/engine_material.h"
+#include "game/effects.h"
 #include "game/ink_look.h"
 #include "game/script_state.h"
 #include "game/crash_upload.h"
@@ -219,6 +220,7 @@ void log_frame() {
         nodes::report(rt->log);
         rules::report(rt->log);
         materials::report(rt->log);
+        effects::report(rt->log);
         ink::report(rt->log);
         state::report(rt->log);
         sounds::report(rt->log);

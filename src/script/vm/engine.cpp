@@ -88,5 +88,25 @@ void Machine::update_engine() {
         changed=true;
     }
     if (changed) ++state.materialRevision;
+
+    changed=false;
+    for (size_t i=0;i<state.effects.size();++i) {
+        const auto &in=program.effectInputs[i];
+        EngineEffectValue next;
+        next.active=guarded([&] {
+            if (eval(in.active)==0) return false;
+            if (in.offset[0]) for (size_t k=0;k<3;++k) {
+                next.offset[k]=eval(in.offset[k]);
+                if (!std::isfinite(next.offset[k])) return false;
+                next.offset[k]=std::clamp(next.offset[k],-10.f,10.f);
+            }
+            return true;
+        });
+        if (!next.active) next={};
+        if (next==state.effectValues[i]) continue;
+        state.effectValues[i]=next;
+        changed=true;
+    }
+    if (changed) ++state.effectRevision;
 }
 } // namespace ef::script

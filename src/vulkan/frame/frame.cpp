@@ -15,6 +15,7 @@
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
 #include "game/engine_material.h"
+#include "game/effects.h"
 #include "game/ink_look.h"
 #include "game/script_state.h"
 #include "game/controllers.h"
@@ -80,6 +81,7 @@ static void present_scripts() {
         nodes::on_frame();
         rules::on_frame();
         materials::on_frame();
+        effects::on_frame();
         ink::on_frame();
         state::on_frame();
         sounds::on_frame();
@@ -154,6 +156,7 @@ static void present_scripts() {
         nodes::publish(rt->scripts,hidden);
         rules::publish(rt->scripts,hidden);
         materials::publish(rt->scripts,hidden);
+        effects::publish(rt->scripts,hidden);
         sounds::publish(rt->scripts,hidden);
     }
     if (!f.actions.empty()) finish_control();

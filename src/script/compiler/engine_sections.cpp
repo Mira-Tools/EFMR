@@ -199,4 +199,46 @@ void Compiler::load_engine_material(const File &file,const Section &section) {
     program.engine.materialValues.push_back({false,std::vector<std::array<float,4>>(inputs.values.size())});
     program.materialInputs.push_back(std::move(inputs));
 }
+
+void Compiler::load_engine_effect(const File &file,const Section &section) {
+    EngineEffect rule{file.path,section.name};
+    EffectInputs inputs;
+    std::unordered_set<string> keys;
+    const auto flag=[](const string &text) {
+        const auto value=lower(text);
+        if (value!="on" && value!="off") throw Fault{"expected on or off for an effect"};
+        return value=="on";
+    };
+    for (size_t i=0;i<section.lines.size();++i) {
+        sourceLine=section.numbers[i];
+        const auto [key,value]=pair_of(section.lines[i]);
+        if (value.empty() || !keys.insert(key).second) throw Fault{"missing or duplicate effect setting"};
+        if (key=="effect") {
+            // The name of a prefab of the game. Paths and files of a package
+            // never reach the game's loader.
+            if (value.size()>128 || !std::all_of(value.begin(),value.end(),[](char c) {
+                    return c=='_' || c=='-' || (c>='0' && c<='9') || (c>='a' && c<='z') || (c>='A' && c<='Z');
+                })) throw Fault{"invalid effect name"};
+            rule.effect=value;
+        } else if (key=="model" || key=="bone") {
+            if (!object_name(value)) throw Fault{"invalid effect "+key};
+            (key=="model"?rule.model:rule.bone)=value;
+        } else if (key=="offset") {
+            const auto parts=split(lower(value));
+            if (parts.size()!=3) throw Fault{"wrong number of effect components"};
+            for (size_t k=0;k<3;++k) if (!(inputs.offset[k]=expression(parts[k]))) throw Fault{"empty effect component"};
+        } else if (key=="active") inputs.active=expression(lower(value));
+        else if (key=="rotate") rule.rotation=flag(value);
+        else if (key=="repeat") rule.repeat=flag(value);
+        else throw Fault{"unknown effect setting"};
+    }
+    // An effect that always plays is a mistake more often than a wish.
+    if (rule.effect.empty() || !inputs.active) throw Fault{"effect requires a name and active"};
+    if (std::count_if(program.engine.effects.begin(),program.engine.effects.end(),
+            [&](const auto &other) {return other.source==rule.source;})>=32) throw Fault{"too many effects"};
+    program.stats.features.engineEffects=true;
+    program.engine.effects.push_back(std::move(rule));
+    program.engine.effectValues.emplace_back();
+    program.effectInputs.push_back(inputs);
+}
 } // namespace ef::script

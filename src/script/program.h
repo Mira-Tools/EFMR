@@ -280,6 +280,12 @@ struct MaterialInputs {
     Id active{};
 };
 
+// Expressions of a [NativeEffect...] section. Zero for an omitted setting.
+struct EffectInputs {
+    std::array<Id,3> offset{};
+    Id active{};
+};
+
 // Compiled command lists, lookups and the symbols they reference. The
 // compiler's per-file scope and parser are released before the first draw.
 struct Program {
@@ -385,6 +391,7 @@ struct Program {
     std::vector<NodeInputs> nodeInputs;
     std::vector<BoneRuleInputs> boneRuleInputs;
     std::vector<MaterialInputs> materialInputs;
+    std::vector<EffectInputs> effectInputs;
     std::vector<ScriptSound> sounds;
     std::unordered_map<Id,u32> soundIds;
     std::vector<Id> soundCommands;

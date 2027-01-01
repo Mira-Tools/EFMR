@@ -68,6 +68,22 @@ struct EngineMaterialValue {
     std::vector<std::array<float,4>> values;
     bool operator==(const EngineMaterialValue &) const=default;
 };
+// [NativeEffect...]: one of the game's own effects on a bone.
+struct EngineEffect {
+    std::string source,section;
+    std::string effect;     // name of its prefab, as the game's data has it
+    // The prefab of the character, without "(Clone)". Empty for the one in
+    // control. The bone goes by its plain name, empty for the root.
+    std::string model,bone;
+    bool rotation=true;     // turns with the bone
+    bool repeat{};          // starts again when it ran to its end
+    bool operator==(const EngineEffect &) const=default;
+};
+struct EngineEffectValue {
+    bool active{};
+    std::array<float,3> offset{}; // metres, in the space of the bone
+    bool operator==(const EngineEffectValue &) const=default;
+};
 struct EngineState {
     std::vector<EngineNode> nodes;
     std::vector<EngineNodeValue> nodeValues;
@@ -78,5 +94,8 @@ struct EngineState {
     std::vector<EngineMaterial> materials;
     std::vector<EngineMaterialValue> materialValues;
     uint64_t materialRevision{};
+    std::vector<EngineEffect> effects;
+    std::vector<EngineEffectValue> effectValues;
+    uint64_t effectRevision{};
 };
 }

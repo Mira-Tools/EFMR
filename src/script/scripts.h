@@ -160,7 +160,7 @@ struct MaterialFeatures {
     bool sparseShape{},bindCorrection{},skeletonRetarget{},poseDependencies{},posePass{},menuPalette{},translucentDraws{},proportionControls{};
     bool identityComponents{},menuState{},wideIdentity{},quantizedShape{},identityQuery{},identityConfirmed{},weightedBones{};
     bool followScale{},animation{},animationDrivers{};
-    bool engineNodes{},engineMaterials{},boneRules{};
+    bool engineNodes{},engineMaterials{},boneRules{},engineEffects{};
     bool sound{},prop{},motionClock{};
     bool uvTransform{},dissolve{};
 };

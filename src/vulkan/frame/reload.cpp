@@ -14,6 +14,7 @@
 #include "game/squad_fx.h"
 #include "game/model_nodes.h"
 #include "game/engine_material.h"
+#include "game/effects.h"
 #include "game/ink_look.h"
 #include "game/script_state.h"
 #include "game/crash_upload.h"
@@ -90,6 +91,7 @@ void reload_scripts(bool pressed,bool requested) {
     nodes::configure(rt->scripts,rt->log);
     rules::configure(rt->scripts,rt->log);
     materials::configure(rt->scripts,rt->log);
+    effects::configure(rt->scripts,rt->log);
     ink::configure(rt->scripts.options(),rt->log);
     state::configure(rt->scripts,rt->log);
     crash_upload::configure(rt->scripts.options().blockLogUpload,rt->log);

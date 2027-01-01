@@ -14,7 +14,7 @@ enum Event : unsigned {
 };
 enum Phase : unsigned {Before,After,PhaseCount};
 // The order of the listeners within one phase.
-enum Module : unsigned {Lod,Ink,Nodes,BoneRules,Materials,ModuleCount};
+enum Module : unsigned {Lod,Ink,Nodes,BoneRules,Materials,Effects,ModuleCount};
 // Runs on the thread that calls the game's method. It must not throw.
 using Listener=void (*)(il2cpp::Object self);
 

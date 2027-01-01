@@ -212,6 +212,7 @@ add_library(efruntime STATIC
   src/game/ground.cpp src/game/ground.h src/game/stand_ins.cpp src/game/stand_ins.h src/game/asset.h
   src/game/cloth.cpp src/game/cloth.h src/game/cloth_tune.cpp src/game/cloth_tune.h
   src/game/sounds.cpp src/game/sounds.h src/game/voices.cpp src/game/voices.h
+  src/game/effects.cpp src/game/effects.h
   src/game/close_view.h src/game/close_view_runtime.cpp src/game/close_view_runtime.h
   src/game/squad_fx.cpp src/game/squad_fx.h
   src/game/world_tick.cpp
@@ -429,7 +430,7 @@ add_executable(uid_unity_tests tests/uid_unity.cpp)
 target_link_libraries(uid_unity_tests PRIVATE efruntime)
 add_test(NAME uid_unity COMMAND uid_unity_tests)
 # These compile the module itself, to run it against fake objects.
-foreach(test IN ITEMS model_nodes ink_look script_state layers engine_material_copies stand_ins dance_cast)
+foreach(test IN ITEMS model_nodes ink_look script_state layers engine_material_copies engine_effects stand_ins dance_cast)
   add_executable(${test}_tests tests/${test}.cpp tests/fake_engine.h)
   target_link_libraries(${test}_tests PRIVATE efruntime minhook user32)
   add_test(NAME ${test} COMMAND ${test}_tests)
