@@ -72,7 +72,7 @@ add_library(efrules STATIC
   src/efmi/image_file.cpp src/efmi/image_file.h src/efmi/binary_file.h
   src/efmi/formats.cpp src/efmi/formats.h
   src/efmi/texture_difference.cpp src/efmi/texture_difference.h
-  src/efmi/resources.h
+  src/efmi/resources.h src/efmi/recycled.h
   src/efmi/rules.cpp src/efmi/rules.h src/efmi/crossib.h
   src/efmi/shader_rule.h
   src/efmi/small_kernels.cpp src/efmi/small_kernels.h

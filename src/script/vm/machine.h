@@ -148,6 +148,7 @@ struct Machine {
     void follow(Id id);
     void assign_binding(Id id,View &dst,View value);
     size_t budget{};
+    u32 expectedPackets=8;
     const Input *input{};
     Output *out{};
     Slots slots;

@@ -166,7 +166,7 @@ std::span<unsigned char> View::write() const {
 View View::record() const {
     if (!data || data->mapped || original>=0) return *this;
     if (!data->recorded) {
-        auto saved=std::make_shared<Data>(*data);
+        auto saved=Data::make(*data);
         saved->converted.clear();
         data->recorded=std::move(saved);
     }
@@ -210,7 +210,7 @@ View View::repack(u32 stride) const {
     if (source.empty()) return {};
     const auto count=source.size()/data->stride;
     if (count>256ull*1024*1024/stride) return {};
-    auto result=std::make_shared<Data>();
+    auto result=Data::make();
     result->revision=data->revision;result->stride=stride;result->sourceStride=data->stride;
     result->bytes=std::make_shared<Bytes>(count*stride);
     for (size_t i=0;i<count;++i)
@@ -225,7 +225,7 @@ View View::copy() const {
     // No script can write to it. One upload serves every copy.
     if (data && data->ownPixels) return {data,0,0,-1,viewFormat};
     if (data && data->image) {
-        auto clone=std::make_shared<Data>(*data);
+        auto clone=Data::make(*data);
         clone->recorded.reset();
         clone->identity=0;
         View result{std::move(clone)};
@@ -248,7 +248,7 @@ View View::copy() const {
     return result;
 }
 View View::copy(std::shared_ptr<Bytes> bytes) const {
-    View result{std::make_shared<Data>()};
+    View result{Data::make()};
     result.data->bytes=std::move(bytes);
     result.data->format = data->format;
     result.data->structured = data->structured;

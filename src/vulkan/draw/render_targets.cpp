@@ -175,7 +175,7 @@ VkImageView attachment_view(const CommandState &s,const PassTargets &targets,u32
 ef::View target_view(const CommandState &s,const PassTargets &targets,u32 slot) {
     const auto &ref=targets.slots[slot];
     if (ref.attachment==VK_ATTACHMENT_UNUSED) return {};
-    auto image=std::make_shared<ef::Data>();
+    auto image=ef::Data::make();
     // An attachment is live GPU output, never a blank Mod allocation.
     image->gamePixels=[](ef::ImagePixels *){return false;};
     auto extent=s.dynamicTargets.known?s.dynamicExtent:s.framebuffer?s.framebuffer->extent:VkExtent2D{};

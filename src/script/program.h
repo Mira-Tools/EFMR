@@ -186,6 +186,8 @@ struct Trigger {
     // The reason that every run of this section fails, if one is known.
     Id broken{};
     u32 file{};
+    // Packets of the last draw that ran this rule first, as a size hint.
+    u32 packets=8;
 };
 struct BufferRule {
     Id command{},post{};

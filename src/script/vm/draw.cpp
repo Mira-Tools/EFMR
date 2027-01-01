@@ -196,7 +196,7 @@ static bool prepare_wardrobe(Machine &vm,WardrobeStart &start) {
 Output Machine::execute(const Input &draw) {
     Output result;
     const auto it=program.triggers.find(draw.hash);
-    std::span<const Trigger> triggers;
+    std::span<Trigger> triggers;
     if (draw.hash && it!=program.triggers.end()) triggers=it->second;
     const auto overrides=draw.overrides?std::span<const ShaderCommands>(draw.overrides->commands):
                                         std::span<const ShaderCommands>{};
@@ -217,7 +217,9 @@ Output Machine::execute(const Input &draw) {
         if (draw.number) serial=draw.number; else ++serial;
     }
     excluded.clear();
+    expectedPackets=triggers.empty()?8:triggers.front().packets;
     while (!execute(draw,triggers,overrides,result)) result={};
+    if (!triggers.empty() && !result.draws.empty()) triggers.front().packets=u32(result.draws.size());
     return result;
 }
 

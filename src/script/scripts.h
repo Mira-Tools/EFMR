@@ -125,7 +125,7 @@ struct Packet {
     bool smoothNormal{};
 };
 struct Output {
-    std::vector<Packet> draws;
+    std::vector<Packet,Recycled<Packet>> draws;
     bool matched{}, skip{}, failed{};
     std::string reason;
     bool missingTexture{};

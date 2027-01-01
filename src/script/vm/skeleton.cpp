@@ -166,7 +166,7 @@ View &Machine::skeleton_config() {
     const auto rows=pose.historyRow-pose.currentRow;
     const auto size=rollingPose?InstanceWindow::size:(size_t(rows)+4)*16;
     if (size>65536) throw Fault{"skeleton exceeds constant buffer"};
-    auto data=std::make_shared<Data>();
+    auto data=Data::make();
     data->stride=16;
     data->bytes=std::make_shared<Bytes>(size);
     if (!rollingPose) {

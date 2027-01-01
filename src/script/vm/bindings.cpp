@@ -175,7 +175,7 @@ void Machine::assign(const Transfer &transfer,View value,std::optional<int> elem
         if (limit!=program.copyLimits.end() && !acquire(limit->second)) return;
     }
     if (transfer.description && value.data) {
-        auto d=std::make_shared<Data>();
+        auto d=Data::make();
         auto &src=*value.data;
         src.dimensions();
         d->width=src.width;d->height=src.height;d->image=src.image;

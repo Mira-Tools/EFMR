@@ -38,7 +38,7 @@ static void extract_constants(Machine &vm,const Instruction &op) {
     }
     // asuint preserves every bit. DX11 reads zero only beyond a complete
     // shorter declaration, never to compensate for missing mapped bytes.
-    View output{std::make_shared<Data>()};
+    View output{Data::make()};
     output.data->stride=rowBytes;
     output.data->structured=true;
     output.data->bytes=std::make_shared<Bytes>(rows*rowBytes);
@@ -82,7 +82,7 @@ void Machine::dispatch_shader(const List &list,const Instruction &i) {
         // reads past the declared length need not return zero.
         auto source=cs.inputs[113].read();
         if (source.empty()) return;
-        auto data=std::make_shared<Data>();
+        auto data=Data::make();
         data->stride=1;data->format="r8_uint";
         data->bytes=std::make_shared<Bytes>(source.begin(),source.end());
         data->bytes->push_back(0);

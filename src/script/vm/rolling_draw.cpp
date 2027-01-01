@@ -21,7 +21,7 @@ bool whole(const View &v) {
            (!v.length || v.length==v.data->bytes->size());
 }
 View buffer(size_t size) {
-    auto data=std::make_shared<Data>();
+    auto data=Data::make();
     data->stride=row;
     data->bytes=std::make_shared<Bytes>(size);
     return {std::move(data)};

@@ -11,6 +11,7 @@
 #include "vulkan/resources/index_uploads.h"
 #include <cstring>
 #include <iostream>
+#include <thread>
 #define CHECK(x) do { if (!(x)) { std::cerr << "Check failed at " << __LINE__ << ": " #x "\n"; return 1; } } while (0)
 
 static ef::View allocate(size_t bytes) {
@@ -234,6 +235,22 @@ int main() {
         source.resize(64);
         CHECK(upload(256)==4097 && history.memory()==4096);
         CHECK(upload(256)==0 && saved==64);
+    }
+    {
+        // A freed block serves the next request of its size class on the
+        // same thread, whichever thread created it.
+        ef::Recycled<std::array<unsigned char,100>> pool;
+        auto *first=pool.allocate(1),*second=pool.allocate(1);
+        CHECK(first!=second);
+        pool.deallocate(first,1);
+        CHECK(ef::Recycled<char>{}.allocate(128)==reinterpret_cast<char *>(first));
+        pool.deallocate(first,1);
+        std::thread([&]{pool.deallocate(second,1);}).join();
+        CHECK(pool.allocate(1)==first);
+        pool.deallocate(first,1);
+        std::vector<int,ef::Recycled<int>> list;
+        for (int i=0;i<100000;++i) list.push_back(i);
+        for (int i=0;i<100000;++i) CHECK(list[i]==i);
     }
     {
         // Named blocks need neither a mirror nor a comparison. A name says

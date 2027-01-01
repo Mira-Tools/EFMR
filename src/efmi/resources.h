@@ -1,4 +1,5 @@
 #pragma once
+#include "recycled.h"
 #include "rules.h"
 #include <array>
 #include <bit>
@@ -115,6 +116,10 @@ struct Data {
     bool load();
     void dimensions();
     void before_write();
+    // For descriptions that a draw creates and soon drops again.
+    template<class... Args> static std::shared_ptr<Data> make(Args &&...args) {
+        return std::allocate_shared<Data>(Recycled<Data>{},std::forward<Args>(args)...);
+    }
 };
 struct View {
     std::shared_ptr<Data> data;
@@ -199,7 +204,7 @@ struct DrawSlots {
     struct Binding { Stage stage; u32 slot; View view; };
     View ib;
     std::array<View,16> vb{};
-    std::vector<Binding> bindings;
+    std::vector<Binding,Recycled<Binding>> bindings;
     bool wideBlend{};
     DrawSlots(const Slots &slots);
     void bind(Stage stage,u32 slot,const View &value);

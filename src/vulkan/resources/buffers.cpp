@@ -26,7 +26,7 @@ ef::View game_view(Bound b,VkDeviceSize length,u32 stride,int id,const CommandSt
     auto buf=rt->buffers.find(b.buffer);
     if (buf==rt->buffers.end() || b.offset>=buf->second.size) return {};
     length=std::min(length,buf->second.size-b.offset);
-    auto data=std::make_shared<ef::Data>();
+    auto data=ef::Data::make();
     data->stride=stride;
     const auto serial=buf->second.serial;
     data->bufferSerial=serial;data->bindingOffset=b.offset;data->bindingLength=length;
