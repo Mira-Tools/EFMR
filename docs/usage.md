@@ -16,7 +16,7 @@ EFF 的舞蹈包先用[离线导入工具](author-import.md#dances-of-eff-packag
 
 ## 换某个角色的配音语言
 
-[`efmr-voices.ini`](voices.md) 可以让某几个说话人用另一种已经下载的配音语言，其余人不变。剧情和长语音的时长、口型一起换。
+[`efmr-voices.ini`](voices.md) 可以让某几个说话人用另一种已经下载的配音语言，其余人不变。战斗短语音一起换，剧情和长语音的时长、口型也跟着换。还可以用 `.bevoice` 语音包替换单条语音。
 
 ## 换开屏角色
 

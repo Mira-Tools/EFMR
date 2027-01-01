@@ -15,7 +15,10 @@ inline constexpr std::array<std::string_view,LanguageCount> languageNames{"chine
 using Choice=std::pair<std::string,Language>; // the game's name of a speaker
 struct Settings {
     bool present{},enabled=true,valid=true;
+    bool shortLines=true;  // lines that the sound engine plays by events
     std::vector<Choice> speakers;
+    // Packages of recordings by the name of their file, the best first.
+    std::vector<std::pair<std::string,bool>> packs;
     // Also without a speaker: the log then tells the names of those who talk.
     bool active() const {return present && enabled;}
     bool operator==(const Settings &) const=default;

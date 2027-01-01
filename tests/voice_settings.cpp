@@ -19,6 +19,14 @@ int main() {
     CHECK(parse_settings(many).speakers.size()==256 && !parse_settings(many+"t=en\n").valid);
     CHECK(!parse_settings("[voices]\n"+std::string(70,'a')+"=en\n").valid && !parse_settings(std::string(20000,'\n')).valid);
 
+    const auto both=parse_settings("[voices]\nenabled = on\nshort_lines = off ; battle\na=ja ; note = x\n\n[Packs]\nB = c.bevoice = on ; best\n\xe5\xa3\xb0.BEVOICE=off\n");
+    CHECK(both.valid && !both.shortLines && good.shortLines && both.speakers==(std::vector<Choice>{{"a",Japanese}}));
+    CHECK(both.packs==(std::vector<std::pair<std::string,bool>>{{"B = c.bevoice",true},{"\xe5\xa3\xb0.BEVOICE",false}}) && good.packs.empty());
+    CHECK(parse_settings("[packs]\na.bevoice=on\n").active() && !parse_settings("[packs]\na.bevoice=on\n[voices]\nenabled=off\n").active());
+    for (const char *bad:{"[packs]\na.zip=on\n","[packs]\n.bevoice=on\n","[packs]\n../a.bevoice=on\n","[packs]\nC:a.bevoice=on\n","[packs]\na\\b.bevoice=on\n",
+                          "[packs]\na.bevoice\n","[packs]\na.bevoice=yes\n","[packs]\na.bevoice=on\nA.bevoice=on\n","[packs]\n[packs]\n",
+                          "[voices]\nshort_lines=1\n","[voices]\nshort_lines=on\nshort_lines=on\n"}) CHECK(!parse_settings(bad).valid);
+
     const auto root=fs::absolute("voice-case");
     fs::remove_all(root); // created by this test only
     fs::create_directories(root);
