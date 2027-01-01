@@ -72,7 +72,7 @@ Motion set My dance: model.pmx left out: model without 左足首
 
 ### Performances converted from EFF
 
-Dance packages for EFF do not hold `.vmd` motions but poses that were fitted to the builds of the game beforehand. The importer turns them into folders with `.efmotion` files, see [author-import.md](author-import.md#dances-of-eff-packages). Copy those folders into `Motions`. They play like every other set, with the same keys, camera, music, expressions and members of the squad.
+Dance packages for EFF do not hold `.vmd` motions but poses that were fitted to the builds of the game beforehand. The importer turns them into folders with `.efmotion` files, see [author-import.md](author-import.md#dances-of-eff-packages). Copy those folders into `Motions`. They play like every other set, with the same keys, camera, music, expressions and members of the squad. [Contacts](#hands-that-touch), [stand-ins](#who-dances), [places](#placing-the-dancers) and the [mouse](#pulling-with-the-mouse) work with them as well.
 
 - A file holds the dance for one or more builds. The runtime measures the legs of the character from hip to ankle and takes the one that covers this length, by default below 0.752 m, from there on, and from 0.830 m.
 - The poses go straight to the bones of the same name. No skeleton is solved and nothing is retargeted, so `model` and `.pmx` files have no effect. Limbs keep the length they have on the character, and steps grow with its legs.

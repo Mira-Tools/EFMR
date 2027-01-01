@@ -1,3 +1,4 @@
+#include "baked_file.h"
 #include "motion/chain.h"
 #include "motion/expression.h"
 #include "motion/performance.h"
@@ -36,39 +37,7 @@ constexpr std::string_view view=
     "6b146b146b146b146b146b146b146b146b146b146b025a0000000000a0c10000803f0000204100000040cdcccc3dcdcc4c3e0000000000000c420505"
     "0505050505050505050505050505050505050505050501";
 
-struct File {
-    std::vector<std::byte> bytes;
-    template<class T> File &put(T v) {
-        const auto p=reinterpret_cast<const std::byte *>(&v);
-        bytes.insert(bytes.end(),p,p+sizeof v);
-        return *this;
-    }
-    File &name(std::string_view s) {
-        put(uint8_t(s.size()));
-        for (char c:s) put(c);
-        return *this;
-    }
-    File &turn(Quat q) {
-        float v[]={q.x,q.y,q.z,q.w};
-        size_t largest=0;
-        for (size_t i=1;i<4;++i) if (std::abs(v[i])>std::abs(v[largest])) largest=i;
-        const float sign=v[largest]<0?-1.f:1.f;
-        std::array<uint16_t,3> raw{};
-        for (size_t i=0,k=0;i<4;++i) if (i!=largest) raw[k++]=uint16_t(std::lround((v[i]*sign/.70710678f+1)/2*32767));
-        raw[0]|=uint16_t(largest>>1<<15);
-        raw[1]|=uint16_t((largest&1)<<15);
-        return put(raw);
-    }
-    File &head(uint32_t bodies,uint32_t views) {
-        for (char c:std::string_view("EFMOTION")) put(c);
-        return put(1u).put(bodies).put(views);
-    }
-    File &body(float from,float leg,double length,uint32_t flags,uint32_t samples,uint32_t bones,uint32_t faces) {
-        return put(from).put(leg).put(length).put(flags).put(samples).put(bones).put(faces);
-    }
-    // A bone that keeps one pose.
-    File &still(std::string_view n,Vec3 p,Quat q={0,0,0,1}) {return name(n).put(uint8_t(0)).turn(q).put(p);}
-};
+using File=BakedFile;
 bool refused(std::vector<std::byte> bytes) {
     try {parse_baked(std::move(bytes));}
     catch (const std::runtime_error &) {return true;}

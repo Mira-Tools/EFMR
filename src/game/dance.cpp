@@ -61,6 +61,9 @@ struct Bone {
     Transform game;
     bool valid{};
 };
+// A bone that the motion leaves to the game and that a hand on its anchor or
+// the mouse turns all the same.
+struct Loose {int bone{};Object object{};Transform game,written;};
 struct Dancer {
     actor::Rig rig;
     face::Rig face;
@@ -92,6 +95,9 @@ struct Dancer {
     motion::Arms arms;
     motion::Twists twists;
     std::vector<int> watched;
+    std::vector<Transform> asked; // the game's poses of the watched bones in this frame
+    std::vector<Loose> loose;
+    bool carried{};               // the figure of this frame has been written down
     std::unique_ptr<motion::Puppet> puppet; // once the mouse took hold of it
     bool dances() const {return map || baked;}
     std::span<const camera::Vec3> positions() const {return map?map->positions():baked->positions();}
@@ -271,6 +277,7 @@ void leave(Module &s,Dancer &d) {
                 const auto now=s.actors.local(t);
                 if (same(now,d.written[i])) s.actors.place(t,d.bones[i].game);
             }
+            for (const auto &l:d.loose) if (s.game.alive(l.object) && same(s.actors.local(l.object),l.written)) s.actors.place(l.object,l.game);
             s.actors.grow(s.game,d.rig,false);
             if (!d.face.empty()) s.faces.restore(s.game,d.face);
         }
@@ -686,6 +693,10 @@ bool watch(Dancer &d,int bone) {
     d.watched.push_back(bone);
     return true;
 }
+Loose *loose(Dancer &d,int bone) {
+    const auto it=std::find_if(d.loose.begin(),d.loose.end(),[&](const Loose &l) {return l.bone==bone;});
+    return it==d.loose.end()?nullptr:&*it;
+}
 // The pose of the whole body as it will be written.
 void stand(Module &s,Dancer &d) {
     const auto parent=[&](int bone) {return d.rig.bind[size_t(bone)].parent;};
@@ -693,12 +704,42 @@ void stand(Module &s,Dancer &d) {
         d.figure=motion::Figure(d.rig.bind);
         // A converted performance can leave out bones between those it moves.
         // The game goes on with them.
-        for (size_t i=0;i<d.slots.size();++i) if (d.slots[i]>=0) for (int p=parent(int(i));p>0;p=parent(p)) watch(d,p);
+        for (size_t i=1;i<d.slots.size();++i) {
+            if (motion::body_part(motion::plain(d.rig.bind[i].name))) watch(d,int(i));
+            if (d.slots[i]>=0) for (int p=parent(int(i));p>0;p=parent(p)) watch(d,p);
+        }
+    }
+    while (d.asked.size()<d.watched.size()) {
+        const int bone=d.watched[d.asked.size()];
+        auto now=s.actors.local(d.rig.bones[size_t(bone)]);
+        // What nobody animates still holds the last turn of this module.
+        if (auto *l=loose(d,bone)) {
+            if (!same(now,l->written)) l->game=now;
+            now=l->game;
+        }
+        d.asked.push_back(now);
     }
     d.figure.begin();
     for (size_t i=0;i<d.slots.size();++i) if (d.slots[i]>=0) d.figure.local[i]=d.written[size_t(d.slots[i])];
-    for (const int i:d.watched) if (d.slots[size_t(i)]<0) d.figure.local[size_t(i)]=s.actors.local(d.rig.bones[size_t(i)]);
+    for (size_t k=0;k<d.watched.size();++k) if (const int bone=d.watched[k];d.slots[size_t(bone)]<0) {
+        const auto *l=d.carried?loose(d,bone):nullptr;
+        d.figure.local[size_t(bone)]=l?l->written:d.asked[k];
+    }
     d.figure.settle();
+}
+// Takes over what was done to the figure since.
+void carry(Dancer &d) {
+    for (size_t i=0;i<d.slots.size();++i) if (d.slots[i]>=0) d.written[size_t(d.slots[i])]=d.figure.local[i];
+    for (size_t k=0;k<d.watched.size();++k) if (const int bone=d.watched[k];d.slots[size_t(bone)]<0) {
+        const auto &now=d.figure.local[size_t(bone)];
+        auto *l=loose(d,bone);
+        if (!l) {
+            if (same(now,d.asked[k])) continue;
+            l=&d.loose.emplace_back(Loose{bone,d.rig.bones[size_t(bone)],d.asked[k]});
+        }
+        l->written=now;
+    }
+    d.carried=true;
 }
 // Hands on their anchors. All bodies are posed before the first hand moves,
 // so the order of the dancers does not matter.
@@ -742,8 +783,7 @@ void hold(Module &s) {
         d.figure.settle();
         d.twists.follow(d.figure);
         d.figure.settle();
-        for (size_t i=0;i<d.slots.size();++i)
-            if (d.slots[i]>=0) d.written[size_t(d.slots[i])].rotation=d.figure.local[i].rotation;
+        carry(d);
     }
     s.contacts.fetch_add(1,std::memory_order_relaxed);
     s.outOfReach.store(missing,std::memory_order_relaxed);
@@ -757,7 +797,7 @@ void give_way(Module &s,Dancer &d,float seconds) {
     d.puppet->apply(d.figure,presence(s));
     d.figure.settle();
     d.twists.follow(d.figure);
-    for (size_t i=0;i<d.slots.size();++i) if (d.slots[i]>=0) d.written[size_t(d.slots[i])]=d.figure.local[i];
+    carry(d);
 }
 
 // Everything that depends on the time, once per frame, whichever hook comes
@@ -829,12 +869,19 @@ void advance(Module &s) {
         const auto body=d.placed.size();
         // Nobody animates a stand-in. It has no other pose to fade to.
         mix(s,d,0,d.standIn<0?w:1);
+        d.asked.clear();
+        d.carried=false;
         d.ruled=rules::pose(d.rig.animator,std::span(d.objects).first(body),std::span(d.written).first(body));
     }
     if (!s.grips.empty()) hold(s);
     for (auto &d:s.dancers) if (d.puppet && d.puppet->moving()) {
         give_way(s,d,still?0:step);
         d.ruled=true;
+    }
+    // A bone that was turned once follows the game again from here.
+    for (auto &d:s.dancers) if (!d.loose.empty() && !d.carried) {
+        stand(s,d);
+        carry(d);
     }
     for (auto &d:s.dancers) if (d.skirt) {
         // Rules or the mouse may have moved the hips or the legs.
@@ -849,6 +896,7 @@ void advance(Module &s) {
 void write(Module &s,const Dancer &d) {
     if (!d.dances()) return;
     for (size_t i=0;i<d.objects.size();++i) s.actors.place(d.objects[i],d.written[i]);
+    for (const auto &l:d.loose) s.actors.place(l.object,l.written);
     s.writes.fetch_add(1,std::memory_order_relaxed);
 }
 // A managed exception must not unwind into the game's caller. One failure

@@ -1,5 +1,6 @@
 // Runs the dance module itself against a few fake characters: who comes, where
 // they stand, what their hands hold, and that nothing of them stays behind.
+#include "baked_file.h"
 #include "fake_engine.h"
 #include "game/bone_rules.cpp"
 #include "game/dance.cpp"
@@ -49,21 +50,22 @@ Node *node(void *o) {return static_cast<Node *>(static_cast<fake::Object *>(o));
 void *object(Node *n) {return static_cast<fake::Object *>(n);}
 Entity *entity(void *o) {return static_cast<Entity *>(static_cast<fake::Object *>(o));}
 
-Node *character(std::u16string name) {
+// `tall` stretches the whole body.
+Node *character(std::u16string name,float tall=1) {
     auto *top=new Node;
     top->name=std::move(name);
-    auto *base=top->add(u"Bip001",{0,.9f,0}),*pelvis=base->add(u"Bip001_Pelvis",{0,.9f,0});
-    auto *spine=pelvis->add(u"Bip001_Spine",{0,1,0}),*chest=spine->add(u"Bip001_Spine1",{0,1.15f,0});
-    chest->add(u"Bip001_Neck",{0,1.35f,0})->add(u"Bip001_Head",{0,1.42f,0});
+    auto *base=top->add(u"Bip001",Vec3{0,.9f,0}*tall),*pelvis=base->add(u"Bip001_Pelvis",Vec3{0,.9f,0}*tall);
+    auto *spine=pelvis->add(u"Bip001_Spine",Vec3{0,1,0}*tall),*chest=spine->add(u"Bip001_Spine1",Vec3{0,1.15f,0}*tall);
+    chest->add(u"Bip001_Neck",Vec3{0,1.35f,0}*tall)->add(u"Bip001_Head",Vec3{0,1.42f,0}*tall);
     for (const bool left:{true,false}) {
         const float s=left?-1.f:1.f;
         const std::u16string g=left?u"Bip001_L_":u"Bip001_R_";
-        auto *collar=chest->add(g+u"Clavicle",{.03f*s,1.33f,0});
+        auto *collar=chest->add(g+u"Clavicle",Vec3{.03f*s,1.33f,0}*tall);
         // Not a bone of the body: the game's animator leaves it alone.
-        collar->add(g+u"Pad",{.1f*s,1.36f,0});
-        auto *fore=collar->add(g+u"UpperArm",{.13f*s,1.32f,0})->add(g+u"Forearm",{.36f*s,1.32f,-.01f});
-        fore->add(g+u"Hand",{.58f*s,1.32f,0});
-        pelvis->add(g+u"Thigh",{.09f*s,.86f,0})->add(g+u"Calf",{.09f*s,.42f,.01f})->add(g+u"Foot",{.09f*s,.08f,-.02f});
+        collar->add(g+u"Pad",Vec3{.1f*s,1.36f,0}*tall);
+        auto *fore=collar->add(g+u"UpperArm",Vec3{.13f*s,1.32f,0}*tall)->add(g+u"Forearm",Vec3{.36f*s,1.32f,-.01f}*tall);
+        fore->add(g+u"Hand",Vec3{.58f*s,1.32f,0}*tall);
+        pelvis->add(g+u"Thigh",Vec3{.09f*s,.86f,0}*tall)->add(g+u"Calf",Vec3{.09f*s,.42f,.01f}*tall)->add(g+u"Foot",Vec3{.09f*s,.08f,-.02f}*tall);
     }
     return top;
 }
@@ -80,6 +82,7 @@ std::vector<Entity *> squad;
 std::vector<Node *> copies;
 std::map<int,bool> files;
 bool loaded=true,loading{},throwing{};
+Node *prefab;
 int statics[4],game[4];
 Array none;
 std::u16string text;
@@ -149,7 +152,6 @@ void connect_fake(Module &s) {
     c.done.fn=[](asset::Handle *,const void *) {return loaded;};
     c.failed.fn=[](asset::Handle *,const void *) {return false;};
     c.get.fn=[](asset::Handle *,const void *)->Object {
-        static auto *prefab=character(u"chr_guest_postmodel");
         return object(prefab);
     };
     c.dispose.fn=[](asset::Handle *h,const void *) {files[h->assetProxy]=false;};
@@ -195,6 +197,27 @@ std::shared_ptr<motion::Performance> performance(size_t parts=1) {
         auto &last=show->dancers.back();
         last.solver=std::make_unique<const motion::Solver>(show->skeleton,*last.motion);
     }
+    return show;
+}
+
+// A converted dance for two builds, which lowers the hips by another amount
+// for each. It moves the hips and the upper arms and nothing in between.
+std::shared_ptr<motion::Performance> converted() {
+    BakedFile file;
+    file.head(2,0);
+    for (const bool tall:{false,true}) {
+        file.body(tall?.9f:0,tall?.977f:.7815f,100,0,2,3,0);
+        file.name("Bip001_Pelvis").put(uint8_t(2)).turn({0,0,0,1});
+        for (int i=0;i<2;++i) file.put(Vec3{0,tall?-.2f:-.05f,0});
+        file.still("Bip001_L_UpperArm",{},camera::euler(0,0,30)).still("Bip001_R_UpperArm",{},camera::euler(0,0,-30));
+    }
+    auto show=std::make_shared<motion::Performance>();
+    show->skeleton=motion::standard_skeleton();
+    show->length=100;
+    show->set.name="Converted";
+    motion::Performance::Dancer d;
+    d.baked=std::make_unique<const motion::Baked>(motion::parse_baked(std::move(file.bytes)));
+    show->dancers.push_back(std::move(d));
     return show;
 }
 
@@ -282,6 +305,65 @@ int rules_checks(Module &s,Node *first,Node *second,const std::function<void(int
 // The cursor of a camera that looks along -X at the leader, who faces it.
 Node *view;
 Vec3 cursor;
+
+// The same stage, contacts and stand-ins for a dance without a motion to fit.
+int conversions(Module &s,Node *first,const std::function<void(int)> &tick,const std::function<void(std::shared_ptr<const motion::Performance>)> &order) {
+    const auto at=[](Node *n,std::u16string_view bone) {return n->find(bone)->world().position;};
+    const auto length=[](Vec3 v) {return std::sqrt(camera::dot(v,v));};
+    // The game leans the spine, which the file leaves to it.
+    auto *spine=first->find(u"Bip001_Spine");
+    spine->local.rotation=camera::euler(12,5,0);
+    const auto pelvis=at(first,u"Bip001_Pelvis"),hand=at(first,u"Bip001_R_Hand");
+    auto show=converted();
+    show->set.characters[1]="chr_guest";
+    motion::Contact c;
+    c.dancer=2;
+    c.left=true;
+    c.other=1;
+    c.bone="Bip001_R_Hand";
+    show->set.contacts={c};
+    loaded=true;
+    prefab=character(u"chr_guest_postmodel",1.25f);
+    place(2,{-.5f,0,.1f,0});
+    s.notes.clear();
+    order(show);
+    tick(12);
+    CHECK(s.show && s.dancers.size()==2 && s.dancers[0].baked && !s.dancers[0].map && s.dancers[1].baked && s.dancers[1].standIn>=0);
+    // Each has the build for its own legs.
+    auto *guest=copies.back();
+    CHECK(length(at(first,u"Bip001_Pelvis")-pelvis-Vec3{0,-.05f,0})<1e-3f && std::abs(at(guest,u"Bip001_Pelvis").y-(5+.9f*1.25f-.2f))<1e-3f);
+    const auto said=[&](std::string_view text) {return std::any_of(s.notes.begin(),s.notes.end(),[&](const auto &n) {return n.find(text)!=n.npos;});};
+    CHECK(said("converted body=1/2") && said("converted body=2/2"));
+    // The hands meet, although the way to one of them leads over a bone that
+    // the game moves.
+    CHECK(s.grips.size()==1 && s.outOfReach<1e-3f && length(at(guest,u"Bip001_L_Hand")-at(first,u"Bip001_R_Hand"))<2e-3f);
+    CHECK(length(at(first,u"Bip001_R_Hand")-hand)>.1f && camera::same_rotation(spine->local.rotation,camera::euler(12,5,0)));
+    // The stage counts once: two metres ahead, one to the right, on the step.
+    place(0,{1,0,2,90});
+    tick(6);
+    const auto there=at(first,u"Bip001_Pelvis");
+    CHECK(length(there-Vec3{12,5.5f+.85f,19})<1e-3f && first->local.position.x==10);
+    const auto beside=at(guest,u"Bip001_Pelvis")-there;
+    CHECK(std::abs(std::hypot(beside.x,beside.z)-std::hypot(.7f,.1f))<1e-3f && length(at(guest,u"Bip001_L_Hand")-at(first,u"Bip001_R_Hand"))<2e-3f);
+    place(0,{});
+    place(2,{});
+    tick(6);
+    // The mouse takes a hand of it as well.
+    const auto before=at(first,u"Bip001_R_Hand");
+    cursor=before;
+    drag(s,true,true);
+    CHECK(s.grab.number==1 && s.grab.part==motion::Puppet::RightHand);
+    cursor=before+Vec3{0,.1f,.05f};
+    for (int i=0;i<10;++i) {drag(s,true,false);tick(1);}
+    CHECK(length(at(first,u"Bip001_R_Hand")-before-Vec3{0,.1f,.05f})<.01f);
+    drag(s,false,false);
+    stop();
+    tick(8);
+    CHECK(!s.show && length(at(first,u"Bip001_Pelvis")-pelvis)<1e-4f && length(at(first,u"Bip001_R_Hand")-hand)<1e-4f);
+    CHECK(s.troupe.empty() && fake::handles().empty() && guest->destroyed);
+    return 0;
+}
+
 int drags(Module &s,Node *first,const std::function<void(int)> &tick,const std::function<void(std::shared_ptr<const motion::Performance>)> &order) {
     view=new Node;
     view->local={{20,0,0},camera::euler(0,-90,0)};
@@ -324,6 +406,7 @@ int drags(Module &s,Node *first,const std::function<void(int)> &tick,const std::
 int run() {
     auto &s=mod();
     connect_fake(s);
+    prefab=character(u"chr_guest_postmodel");
     auto *first=character(u"chr_lead_postmodel(Clone)"),*second=character(u"chr_mate_postmodel(Clone)");
     first->local={{10,5,20},camera::euler(0,90,0)};
     second->local={{14,5,20},camera::euler(0,10,0)};
@@ -467,6 +550,9 @@ int run() {
     if (const int line=rules_checks(s,first,second,[&](int n) {tick(n);},order)) return line;
     first->animate(*rest);
     if (const int line=drags(s,first,[&](int n) {tick(n);},order)) return line;
+    first->animate(*rest);
+    if (const int line=conversions(s,first,[&](int n) {tick(n);},order)) return line;
+    first->animate(*rest);
     // One performance after another.
     loaded=true;
     order(pair);
