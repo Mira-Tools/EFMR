@@ -6,6 +6,10 @@ import re
 from .common import check, json_data, uint
 
 
+class OtherCharacter(ValueError):
+    pass
+
+
 def read_json(path):
     check(path.stat().st_size <= 32 << 20, "oversized character metadata")
     return json_data(path.read_bytes())
@@ -138,8 +142,8 @@ def select(package, plan, catalog_path, skeleton_path, reference, rolling_cb=Non
           "expected verified Windows BEM catalog")
     if package.kind == "BEM1":
         target = package.manifest["target"]
-        check(target.get("character_id", target.get("id")) == catalog["character_id"],
-              "BEM package and character catalog differ")
+        if target.get("character_id", target.get("id")) != catalog["character_id"]:
+            raise OtherCharacter("BEM package and character catalog differ")
     skeleton = read_json(skeleton_path) if skeleton_path else None
     if skeleton is not None:
         check(skeleton["kind"] == "bem-character-skeleton" and skeleton["schema"] == 1 and

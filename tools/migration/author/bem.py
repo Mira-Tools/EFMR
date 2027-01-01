@@ -79,7 +79,10 @@ class BemPackage(Source):
         check(not required - known, f"unsupported BEM capabilities: {sorted(required - known)}")
         if m.get("root_offset"):
             script.issue("root offset needs a verified game-space transform")
-        if m.get("ui") is not None:
+        # Files beside the model. Named only, never opened.
+        extras = self.extras | {name for name in ("preview", "ui") if m.get(name) is not None}
+        script.report["extras"] = sorted(extras)
+        if "ui" in extras:
             script.issue("embedded Web UI not executed")
         groups = m.get("option_groups", [])
         if "appearances" in m:

@@ -2,16 +2,80 @@
 
 import hashlib
 import re
+import shutil
 import struct
 import zipfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .common import check, json_data, uint
+
+
+def zip_root(names):
+    """Where the manifest lies: the root, or the only folder a tool wrapped around the package."""
+    if "manifest.json" in names:
+        return ""
+    folders = {name.partition("/")[0] for name in names}
+    folder = next(iter(folders)) + "/" if len(folders) == 1 else None
+    return folder if folder and folder + "manifest.json" in names else None
+
+
+def zip_files(archive):
+    """Names of the regular files. Folder entries and the notes of an archiver are not part of a package."""
+    entries = archive.infolist()
+    check(len(entries) <= 32768, "excessive ZIP entry count")
+    seen, files = set(), {}
+    for entry in entries:
+        name = entry.filename
+        check(name.casefold() not in seen, "duplicate ZIP member")
+        seen.add(name.casefold())
+        if entry.is_dir() or name.startswith("__MACOSX/") or name.rpartition("/")[2] == ".DS_Store":
+            continue
+        check(not entry.flag_bits & 1 and entry.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED),
+              "unsupported ZIP encoding")
+        files[name] = entry
+    return files
+
+
+class Collection:
+    """Several packages in one ZIP. Each is read from a private copy, one at a time."""
+    kind = "BEM-COLLECTION"
+
+    def __init__(self, path, members):
+        self.path = path
+        self.members = members
+        with path.open("rb") as stream:
+            self.digest = hashlib.file_digest(stream, "sha256").hexdigest()
+
+    @classmethod
+    def open(cls, path):
+        if not zipfile.is_zipfile(path):
+            return None
+        with zipfile.ZipFile(path) as archive:
+            files = zip_files(archive)
+        members = sorted(name for name in files if name.lower().endswith(".bem"))
+        # A manifest wins, even beside packages.
+        if zip_root(files) is not None or not members:
+            return None
+        check(len(members) <= 64 and all(4 <= files[name].file_size <= 2 << 30 for name in members),
+              "BEM collection out of range")
+        return cls(path, members)
+
+    def package(self, member, load):
+        """Apply `load` to a copy whose name owes nothing to the archive."""
+        check(member in self.members, f"{member} is not in this collection")
+        with TemporaryDirectory(prefix="efmr_bem_") as folder:
+            copy = Path(folder) / "package.bem"
+            with zipfile.ZipFile(self.path) as archive, archive.open(member) as source, copy.open("wb") as target:
+                shutil.copyfileobj(source, target, 1 << 20)
+            return load(copy)
 
 
 class Source:
     def __init__(self, path):
         self.path = path
         self.zip_entries = {}
+        self.extras = set()
         self.chunks = []
         size = path.stat().st_size
         check(4 <= size <= 2 << 30, "BEM size out of range")
@@ -41,26 +105,27 @@ class Source:
 
     def _read_zip(self):
         with zipfile.ZipFile(self.path) as archive:
-            seen = set()
-            check(len(archive.infolist()) <= 32768, "excessive ZIP entry count")
-            for entry in archive.infolist():
-                name = entry.filename
-                check(name.casefold() not in seen, "duplicate ZIP member")
-                seen.add(name.casefold())
-                check(not entry.flag_bits & 1 and entry.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED),
-                      "unsupported ZIP encoding")
-                payload = re.fullmatch(r"payloads/([0-9]{4,5})\.bin", name)
+            files = zip_files(archive)
+            root = zip_root(files)
+            check(root is not None, "missing manifest.json in the BEM ZIP")
+            for name, entry in files.items():
+                # Hand-made archives may leave out the folder or the leading zeros.
+                payload = re.fullmatch(r"(?:payloads/)?([0-9]{1,5})\.bin", name[len(root):])
                 if payload:
                     index = int(payload[1])
                     check(index not in self.zip_entries and index < 16384 and 0 < entry.file_size <= 512 << 20,
                           "invalid ZIP payload")
                     self.zip_entries[index] = name
-            check(0 < archive.getinfo("manifest.json").file_size <= 4 << 20, "invalid BEM ZIP manifest")
-            return json_data(archive.read("manifest.json"))
+                elif name[len(root):] == "preview.png" or name[len(root):].startswith("ui/"):
+                    self.extras.add(name[len(root):].partition("/")[0].partition(".")[0])
+            manifest = files[root + "manifest.json"]
+            check(0 < manifest.file_size <= 4 << 20, "invalid BEM ZIP manifest")
+            return json_data(archive.read(manifest))
 
     def payload(self, index):
         if self.minor is None:
-            name = self.zip_entries[uint(index, 16383)]
+            name = self.zip_entries.get(uint(index, 16383))
+            check(name, f"the BEM ZIP is missing payload {index}")
             with zipfile.ZipFile(self.path) as archive:
                 return archive.read(name)
         codec, offset, length, expected = self.chunks[uint(index, len(self.chunks) - 1)]

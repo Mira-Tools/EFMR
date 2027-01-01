@@ -191,7 +191,7 @@ parts=PartCoat
 """
 
 
-class AuthorImport(unittest.TestCase):
+class AuthorFixture(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -224,6 +224,8 @@ class AuthorImport(unittest.TestCase):
             self.assertIn("1 custom IB plans", run.stdout)
         return result
 
+
+class AuthorImport(AuthorFixture):
     def eff_source(self):
         self.ini.write_text(EFF, encoding="utf-8")
         (self.input / "coat.effres").write_bytes(eff_mesh())
