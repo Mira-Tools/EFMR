@@ -35,6 +35,28 @@ audio_offset=0
 
 `motion2` to `motion4` belong to further dancers. `audio_offset` is in seconds: the music's time is the motion's time plus this offset, so a negative value starts the music later. `volume` from 0 to 2 multiplies the volume of the settings for this music, and `loop=on` repeats the performance. Only files in the same folder are read. Folders whose name starts with `DISABLED` are left out. F10 reads the folders again.
 
+### Who dances
+
+The character in control is always the first dancer. `character2` to `character8` in `set.ini` name the others, by the name that the game's files use for the character.
+
+```ini
+[set]
+motion=lead.vmd
+motion2=partner.vmd
+character2=chr_0003_example
+character3=chr_0004_example
+```
+
+- Dancer 2 plays `motion2`, and so on. Numbers beyond the motions start over with the first motion and stand in a row beside the leader, so a solo can have a whole group.
+- A named character who is in the squad dances in person. Anyone else is brought in as a stand-in: a copy of the game's model, for the time of the dance. Parts that nobody is named for go to the squad as before.
+- At most four stand-ins come. The performance starts when their models are loaded, or after half a minute without those that are not.
+- `cast=chr_0003_example,chr_0004_example` in `efmr-motion.ini` names dancers 2 and up for all performances that name none themselves. `stand_ins=off` leaves out everyone who is not in the squad.
+- To find a name, start any performance with that character in the squad and look at `cast` in the reply of [`motion`](control.md#motion). The ending `_postmodel` can be left out.
+
+Stand-ins exist on your screen only. They are no characters to the game: nothing is sent, they cannot be hit or block the way, and the account does not know about them. Mods for the character apply to them as well. They have no weapon and no facial expressions. When the dance ends they vanish at once. Changing the scene, F10 and a switch of Mod folders end a performance that has stand-ins, and every copy is destroyed.
+
+The same character can stand beside itself. Mods with a [merged skeleton](skeleton.md#spatial-identity) tell the two apart by where their models stand, so EFMR keeps the models at least 1.75 m apart, even if they dance closer. If you move one with the keys below, keep it that far from its double, or a Mod may show the game's own model while they are close.
+
 ### The model a motion was made for
 
 A motion file holds no skeleton. Without one EFMR takes the usual proportions, which fit most motions but can lean the chest by a few degrees. If the folder holds the `.pmx` model the motion was made for, its skeleton is used instead: rest positions, parents, inherited rotations and movements, layers and IK chains. A single `.pmx` in the folder is found without a `set.ini`. Among several, `model` names the one to use, and an empty `model=` uses none.
@@ -166,7 +188,7 @@ place2=-0.400,0.000,0.000,0.0
 - With `place_ground=on` a dancer who was moved stands on the ground at the new spot, or on whatever is there up to 1.5 m higher. The height of `place` is added to that. Where no ground is found, the old height stays.
 - The camera of the performance follows the stage, not a single dancer.
 - A second after the last change the places are written to `efmr-motion.ini`, which is created if needed. The rest of the file keeps its text. They hold for every performance until they are reset.
-- Only the picture moves. The game still has your character where it stood, so it is back there when the dance ends, and a dancer is never further than 5 m from it.
+- Only the picture moves. The game still has your character where it stood, so it is back there when the dance ends, and a dancer of the squad is never further than 5 m from it. Stand-ins can go anywhere within the reach.
 
 Tools use [`motion place`](control.md#motion).
 
@@ -239,6 +261,8 @@ phase=$progress
 `active` is 1 while a performance plays or is paused, `time` its seconds and `phase` its progress from 0 to 1. All three are 0 otherwise. `set` limits the clock to one folder. Each output needs a nonpersistent variable of its own. The values are those of the last pose, before `[Present]` runs. See [props that change hands](skeleton.md#props-that-change-hands).
 
 ## Diagnostics
+
+With stand-ins the `Motion` line also has `standIns`, the copies there are now, and since the start `loaded`, `copied`, `destroyed` and `released`. After a performance `standIns` is 0 and `loaded` equals `released`. `Motion … left out: …` tells why somebody did not come, and `stand-ins unavailable: missing` what this version of the game lacks.
 
 `Motion places saved` or `places not saved` is written for each save, and `ground unavailable: missing` names what this version of the game lacks for `place_ground`.
 

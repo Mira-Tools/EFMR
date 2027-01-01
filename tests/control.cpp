@@ -51,7 +51,7 @@ int protocol() {
         now.places[0]={.5f,0,-1,90};
         CHECK(motion_reply("m",3,sets,now)=="{\"protocol\":1,\"id\":\"m\",\"ok\":true,\"library\":3,\"phase\":\"playing\",\"current\":0,"
             "\"time\":1.50,\"length\":20.00,\"loop\":true,\"problem\":null,\"sets\":[{\"index\":0,\"id\":\"a\\\"b\",\"name\":\"\xe8\x88\x9e\","
-            "\"dancers\":2,\"camera\":true,\"music\":false}],\"cast\":[{\"dancer\":1,\"name\":\"chr_a\"}],"
+            "\"dancers\":2,\"camera\":true,\"music\":false}],\"cast\":[{\"dancer\":1,\"name\":\"chr_a\",\"standIn\":false}],"
             "\"places\":[{\"dancer\":0,\"x\":0.500,\"y\":0.000,\"z\":-1.000,\"turn\":90.0}]}");
         now={};
         now.problem="no";

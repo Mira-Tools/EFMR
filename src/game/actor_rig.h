@@ -28,6 +28,7 @@ struct Rig {
 };
 
 class Engine {
+    friend struct Fake; // tests/dance_cast.cpp
     engine::Call<Object()> player,mainCharacter;
     engine::Call<bool(Object)> squadLoading,released,moving,inAir,climbing,active;
     engine::Call<int32_t(Object)> slotCount,childCount;

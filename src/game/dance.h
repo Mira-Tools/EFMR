@@ -24,7 +24,7 @@ const Settings &published_settings();
 
 struct Listed {std::string id,name;uint32_t dancers{};bool camera{},music{};};
 // Who dances, by number, and the prefab.
-struct Placed {int number{};std::string name;};
+struct Placed {int number{};std::string name;bool standIn{};};
 struct Status {
     enum Phase : uint8_t {Idle,Loading,Playing,Paused} phase{};
     int32_t current=-1; // index into the library

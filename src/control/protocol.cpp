@@ -423,7 +423,7 @@ std::string motion_reply(std::string_view id,uint32_t library,std::span<const da
          .field("dancers",set.dancers).field("camera",set.camera).field("music",set.music).close('}');
     }
     w.close(']').key("cast").open('[');
-    for (const auto &d:s.cast) w.open('{').field("dancer",d.number).field("name",std::string_view(d.name)).close('}');
+    for (const auto &d:s.cast) w.open('{').field("dancer",d.number).field("name",std::string_view(d.name)).field("standIn",d.standIn).close('}');
     // The stage is dancer 0. Only what somebody moved is listed.
     w.close(']').key("places").open('[');
     for (size_t i=0;i<s.places.size();++i) {

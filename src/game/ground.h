@@ -7,6 +7,7 @@
 namespace ef::ground {
 using motion::Vec3;
 class Reader {
+    friend struct Fake; // tests/dance_cast.cpp
     // UnityEngine.RaycastHit of this engine, as the export of the game has it.
     struct Hit {Vec3 point{},normal{};uint32_t face{};float distance{},uv[2]{};int32_t collider{},index{},ecs[2]{};void *actor{};};
     static_assert(sizeof(Hit)==64);

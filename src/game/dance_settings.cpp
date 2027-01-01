@@ -103,6 +103,18 @@ Settings parse_settings(std::string_view text) {
         else if (key=="skirt_follow") ok=number(value,0,2,s.skirtShape.follow);
         else if (key=="skirt_smoothing") ok=number(value,0,.95f,s.skirtShape.smoothing);
         else if (key=="skirt_radius") ok=number(value,0,2,s.skirtShape.radius);
+        else if (key=="stand_ins") ok=flag(value,s.standIns);
+        else if (key=="cast") {
+            size_t who=1;
+            for (auto rest=value;ok;) {
+                const auto comma=rest.find(',');
+                const auto name=trim(rest.substr(0,comma));
+                ok=who<s.cast.size() && motion::character_name(name);
+                if (ok) s.cast[who++]=name;
+                if (comma==rest.npos) break;
+                rest.remove_prefix(comma+1);
+            }
+        }
         else if (key=="place_ground") ok=flag(value,s.ground);
         else if (const int who=place_index(key);who>=0) ok=spot(value,s.places[size_t(who)]);
         else {

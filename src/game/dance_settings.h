@@ -34,6 +34,10 @@ struct Settings {
     bool skirt=true;                      // swing what no cloth moves
     std::vector<std::string> skirtBones;  // parts of bone names, empty for a ring of strands
     motion::SkirtSettings skirtShape;
+    // Dancers 2 and up for performances that name none. Who is not in the
+    // squad is brought in for the dance.
+    std::array<std::string,motion::maxCast> cast;
+    bool standIns=true;
     Places places{};
     bool ground=true;                     // who is moved stands on the ground there
     bool operator==(const Settings &) const=default;

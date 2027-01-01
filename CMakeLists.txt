@@ -94,6 +94,7 @@ add_library(efrules STATIC
   src/motion/expression.cpp src/motion/expression.h src/motion/pmx.cpp src/motion/pmx.h
   src/motion/chain.cpp src/motion/chain.h src/motion/baked.cpp src/motion/baked.h
   src/motion/bone_rules.cpp src/motion/bone_rules.h src/motion/contact.cpp src/motion/contact.h
+  src/motion/cast.cpp src/motion/cast.h
   src/game/dance_settings.cpp src/game/dance_settings.h
   src/game/cloth_settings.cpp src/game/cloth_settings.h
   src/game/voice_settings.cpp src/game/voice_settings.h
@@ -207,7 +208,7 @@ add_library(efruntime STATIC
   src/game/game_state.cpp src/game/game_state.h src/game/script_state.cpp src/game/script_state.h
   src/game/actor_rig.cpp src/game/actor_rig.h src/game/dance.cpp src/game/dance.h
   src/game/face.cpp src/game/face.h
-  src/game/ground.cpp src/game/ground.h
+  src/game/ground.cpp src/game/ground.h src/game/stand_ins.cpp src/game/stand_ins.h src/game/asset.h
   src/game/cloth.cpp src/game/cloth.h src/game/cloth_tune.cpp src/game/cloth_tune.h
   src/game/sounds.cpp src/game/sounds.h src/game/voices.cpp src/game/voices.h
   src/game/close_view.h src/game/close_view_runtime.cpp src/game/close_view_runtime.h
@@ -415,7 +416,7 @@ foreach(lib IN ITEMS efrules efruntime efvulkan efmr_loader)
 endforeach()
 
 enable_testing()
-foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction prop_bones shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_chain bone_rules motion_contact motion_baked motion_library motion_music motion_sound script_sound motion_clock cloth_settings voice_settings dance_settings squad_slots world_tick hdr_math key_latch unprovided packs perf)
+foreach(test IN ITEMS uid_visibility uid_legacy uid_controller rig rig_identity rig_script rig_batch rig_lookup identity_components wide_identity instance_routes route_pose route_inline confirmed weighted_rig pose_status bind_correction prop_bones shape_key animation_driver sparse_shape quantized_shape proportions follow menu menu_state menu_pointer text_layout camera engine_nodes engine_materials motion_vmd motion_skeleton motion_retarget motion_expression motion_pmx motion_chain bone_rules motion_contact motion_cast motion_baked motion_library motion_music motion_sound script_sound motion_clock cloth_settings voice_settings dance_settings squad_slots world_tick hdr_math key_latch unprovided packs perf)
   add_executable(${test}_tests tests/${test}.cpp)
   target_link_libraries(${test}_tests PRIVATE efrules)
   add_test(NAME ${test} COMMAND ${test}_tests)
@@ -424,7 +425,7 @@ add_executable(uid_unity_tests tests/uid_unity.cpp)
 target_link_libraries(uid_unity_tests PRIVATE efruntime)
 add_test(NAME uid_unity COMMAND uid_unity_tests)
 # These compile the module itself, to run it against fake objects.
-foreach(test IN ITEMS model_nodes ink_look script_state layers engine_material_copies)
+foreach(test IN ITEMS model_nodes ink_look script_state layers engine_material_copies stand_ins dance_cast)
   add_executable(${test}_tests tests/${test}.cpp tests/fake_engine.h)
   target_link_libraries(${test}_tests PRIVATE efruntime minhook user32)
   add_test(NAME ${test} COMMAND ${test}_tests)

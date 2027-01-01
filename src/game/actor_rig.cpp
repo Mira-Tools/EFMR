@@ -247,7 +247,7 @@ bool Engine::instance_of(const engine::Live &live,Object root,std::string_view p
 std::string Engine::prefab_of(const engine::Live &live,Object root) const {
     auto t=root;
     for (int up=0;t && up<4;++up) {
-        if (const auto text=live.text(name(t));text.ends_with("(Clone)")) return ef::live::prefab_name(text);
+        if (const auto text=live.text(name(t));text.ends_with("(Clone)") || text.ends_with("_postmodel")) return ef::live::prefab_name(text);
         t=parent?parent(t):nullptr;
     }
     return live.text(name(root));

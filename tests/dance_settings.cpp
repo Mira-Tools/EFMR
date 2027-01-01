@@ -21,6 +21,11 @@ int main() {
     CHECK(full.valid && full.present && full.keys[Toggle]==VK_F9 && !full.keys[Pause] && full.keys[Next]==VK_NUMPAD6 && full.names[Toggle]=="f9");
     CHECK(full.folder=="Dances" && full.loop && !full.camera && !full.music && !full.face && none.face && full.squad && !full.stopOnMove && !full.stopInFight);
     CHECK(full.volume==.25f && full.fade==0 && full.cameraDistance==1.5f && full.cameraHeight==-.2f && full.cameraFov==5);
+    // Who dances along.
+    const auto guests=parse_settings("[motion]\ncast=chr_0001_a, chr_0002_b\nstand_ins=off\n");
+    CHECK(guests.valid && guests.cast[0].empty() && guests.cast[1]=="chr_0001_a" && guests.cast[2]=="chr_0002_b" && !guests.standIns && none.standIns);
+    for (const char *bad:{"cast=","cast=a,,b","cast=a b","cast=../a","cast=a,a,a,a,a,a,a,a","stand_ins=1"})
+        CHECK(!parse_settings("[motion]\n"+std::string(bad)+"\n").valid);
     // Where the dancers stand.
     const auto moved=parse_settings("[motion]\nplace=0.5,-0.25, 1,90\nplace3=-5,2,5,-360\nplace_ground=off\nplace_next=f8\nplace_turn_left=numpad7\n");
     CHECK(moved.valid && moved.places[0]==(ef::motion::Spot{.5f,-.25f,1,90}) && moved.places[3]==(ef::motion::Spot{-5,2,5,0}) && !moved.ground &&

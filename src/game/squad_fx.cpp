@@ -1,4 +1,5 @@
 #include "squad_fx.h"
+#include "asset.h"
 #include "il2cpp.h"
 #include "squad_shortcut.h"
 #include "squad_slots.h"
@@ -39,16 +40,8 @@ constexpr struct {const char *name;float value;} steady[]={
 constexpr uint64_t loadTimeout=30000;
 constexpr uint64_t scanInterval=250;
 
-// Beyond.Resource.StringPathHash and FAssetProxyHandle, value types of
-// 8 and 20 bytes: the first comes back in RAX, the second through a hidden
-// pointer, as for the same C++ structs.
-struct PathHash {int64_t hash;};
-struct AssetHandle {
-    int32_t handleObject,assetProxy,assetObject;
-    uint8_t handleType,logChannel;
-    int32_t mainVersion;
-};
-static_assert(sizeof(PathHash)==8 && sizeof(AssetHandle)==20);
+using asset::PathHash;
+using AssetHandle=asset::Handle;
 struct Color {float r,g,b,a;};
 // Beyond.Rendering.AddMaterialConfig.
 struct AddConfig {

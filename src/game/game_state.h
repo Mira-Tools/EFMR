@@ -14,6 +14,7 @@ struct Now {
     bool away() const {return loading || video || cutscene || dialog;}
 };
 class Reader {
+    friend struct Fake; // tests/dance_cast.cpp
     engine::Call<engine::Object()> instance;
     engine::Call<bool(engine::Object)> isLoading,loadingCg,fmv,timeline,before,after,talking,preparing,inFight,bossFight;
     engine::Call<float()> scale;
