@@ -57,6 +57,21 @@ Quat from_to(Vec3 from,Vec3 to) {
     return normalize({axis.x,axis.y,axis.z,1+c});
 }
 
+std::optional<Limb> bend_limb(Vec3 root,Vec3 middle,Vec3 goal,Vec3 side,float upper,float lower) {
+    const auto line=goal-root;
+    const float reach=length(line);
+    if (reach<1e-4f) return {};
+    const auto along=line*(1/reach);
+    const auto across=[&](Vec3 v) {return v-along*dot(v,along);};
+    const float d=std::clamp(reach,std::abs(upper-lower)+1e-4f,(upper+lower)*.9999f);
+    auto out=across(middle-root);
+    if (length(out)<1e-4f) out=across(side);
+    if (length(out)<1e-5f) return {};
+    out=out*(1/length(out));
+    const float x=(upper*upper+d*d-lower*lower)/(2*d),y=std::sqrt(std::max(0.f,upper*upper-x*x));
+    return Limb{root+along*x+out*y,root+along*d};
+}
+
 // Full width ASCII is U+FF01 to U+FF5E, three bytes each in UTF-8. Some
 // models spell the twist bones with a trailing kana.
 static std::string canonical(std::string_view name) {

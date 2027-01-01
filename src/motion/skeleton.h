@@ -78,4 +78,11 @@ public:
 
 // The rotation that turns one direction onto another the shortest way.
 Quat from_to(Vec3 from,Vec3 to);
+
+// Where the joint and the end of a limb of two bones come to lie when its end
+// goes to the goal. The joint stays on the side it is on, or on the given one
+// when the limb points straight at the goal. Out of reach the limb is as
+// straight or as folded as its bones allow. None without a direction.
+struct Limb {Vec3 middle{},end{};};
+std::optional<Limb> bend_limb(Vec3 root,Vec3 middle,Vec3 goal,Vec3 side,float upper,float lower);
 }

@@ -19,6 +19,7 @@ std::shared_ptr<const Performance> load_performance(const Set &set) {
     auto p=std::make_shared<Performance>();
     p->set=set;
     const auto note=[&](const std::string &text) {p->note+=(p->note.empty()?"":", ")+text;};
+    if (!set.note.empty()) note(set.note);
     // The usual skeleton plays any motion, so a model may fail.
     if (!set.model.empty()) try {
         p->skeleton=read_pmx(set.model);

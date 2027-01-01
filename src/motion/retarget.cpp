@@ -34,6 +34,30 @@ void local_bind(std::vector<GameBone> &bones,std::vector<Vec3> &position,std::ve
     }
 }
 
+std::vector<TwistBone> twist_bones(std::span<const GameBone> bones) {
+    std::vector<TwistBone> out;
+    const auto find=[&](const std::string &name) {
+        for (size_t i=0;i<bones.size();++i) if (plain(bones[i].name)==name) return int(i);
+        return -1;
+    };
+    for (const std::string g:{"l","r"}) {
+        const int upper=find("bip001"+g+"upperarm"),fore=find("bip001"+g+"forearm"),hand=find("bip001"+g+"hand");
+        const struct {std::string stem;int limb,next;} parts[]={{"uparmtwist",upper,fore},{"foretwist",fore,hand}};
+        for (const auto &[stem,limb,next]:parts) {
+            if (limb<0 || next<0) continue;
+            // The first bone sits near the start of the limb, the last near its end.
+            std::vector<int> found;
+            for (const char *index:{"","1","2","3"}) if (const int i=find("bip001"+g+stem+index);i>=0) found.push_back(i);
+                else if (const int n=find(g+stem+index);n>=0) found.push_back(n);
+            const auto line=bones[size_t(next)].position-bones[size_t(limb)].position;
+            if (length(line)<1e-5f) continue;
+            const auto axis=rotate(inverse(bones[size_t(limb)].rotation),line*(1/length(line)));
+            for (size_t i=0;i<found.size();++i) out.push_back({found[i],limb,next,float(i+1)/float(found.size()+1),axis});
+        }
+    }
+    return out;
+}
+
 Retarget::Retarget(const Skeleton &source,std::vector<GameBone> game):bones(std::move(game)),
     localPosition(bones.size()),localRotation(bones.size()),drive(bones.size(),-1),
     position(bones.size()),rotation(bones.size()) {
@@ -90,23 +114,6 @@ Retarget::Retarget(const Skeleton &source,std::vector<GameBone> game):bones(std:
             const int bone=find(name),bend=source.find(s+fingers[f]+joints[f?j+1:j]);
             if (bone>=0 && bend>=0) add(bone,bend,-1,palm);
         }
-        const struct {std::string stem;int limb,next;} parts[]={{"uparmtwist",upper,fore},{"foretwist",fore,hand}};
-        for (const auto &[stem,limb,next]:parts) {
-            // The first bone sits near the start of the limb, the last near its end.
-            std::vector<int> found;
-            for (const char *index:{"","1","2","3"}) if (const int i=find("bip001"+g+stem+index);i>=0) found.push_back(i);
-                else if (const int n=find(g+stem+index);n>=0) found.push_back(n);
-            const auto line=bones[size_t(next)].position-bones[size_t(limb)].position;
-            if (length(line)<1e-5f) continue;
-            const auto &bind=bones[size_t(limb)].rotation;
-            const auto settled=[&](int bone) {
-                return drives[size_t(drive[size_t(bone)])].align*bones[size_t(bone)].rotation;
-            };
-            for (size_t i=0;i<found.size();++i)
-                twists.push_back({found[i],limb,next,float(i+1)/float(found.size()+1),
-                    rotate(inverse(bind),line*(1/length(line))),normalize(inverse(settled(limb))*settled(next)),
-                    normalize(inverse(bind)*bones[size_t(found[i])].rotation)});
-        }
         const int thigh=body(g+"thigh"),calf=body(g+"calf"),foot=body(g+"foot");
         const int hip=from({s+"足D",s+"足"}),knee=from({s+"ひざD",s+"ひざ"}),ankle=from({s+"足首D",s+"足首"});
         add(thigh,hip,-1,aligned(thigh,calf,hip,knee));
@@ -129,6 +136,11 @@ Retarget::Retarget(const Skeleton &source,std::vector<GameBone> game):bones(std:
     if (!(bones[size_t(legs[0].thigh)].position.x<bones[size_t(legs[1].thigh)].position.x) || !(gameHip.y>0))
         throw std::runtime_error("unexpected axes of the character");
     ratio=gameLeg/sourceLeg;
+    for (const auto &t:twist_bones(bones)) {
+        const auto settled=[&](int bone) {return drives[size_t(drive[size_t(bone)])].align*bones[size_t(bone)].rotation;};
+        twists.push_back({t,normalize(inverse(settled(t.limb))*settled(t.next)),
+            normalize(inverse(bones[size_t(t.limb)].rotation)*bones[size_t(t.bone)].rotation)});
+    }
     for (const auto &t:twists) if (drive[size_t(t.bone)]>=0) throw std::runtime_error("twist bone driven twice");
     held.resize(bones.size());
     for (size_t i=0;i<bones.size();++i) if (drive[i]>=0)
@@ -151,21 +163,12 @@ void Retarget::plant(const Leg &leg,const Pose &source,const Transform &stage) {
     const auto hip=position[size_t(leg.thigh)],knee=position[size_t(leg.calf)],foot=position[size_t(leg.foot)];
     const auto goal=stage.position+rotate(stage.rotation,
         leg.rest+to_game(source.position[size_t(leg.source)]-sourceRest[size_t(leg.source)])*ratio);
-    const auto line=goal-hip;
-    const float reach=length(line);
-    if (reach<1e-4f) return;
-    const auto along=line*(1/reach);
-    const float a=leg.upper,b=leg.lower,d=std::clamp(reach,std::abs(a-b)+1e-4f,(a+b)*.9999f);
-    auto side=(knee-hip)-along*dot(knee-hip,along);
-    if (length(side)<1e-4f) side=rotate(rotation[size_t(pelvis)],rotate(inverse(bones[size_t(pelvis)].rotation),{0,0,1}));
-    side=side-along*dot(side,along);
-    if (length(side)<1e-5f) return;
-    side=side*(1/length(side));
-    const float x=(a*a+d*d-b*b)/(2*d),y=std::sqrt(std::max(0.f,a*a-x*x));
-    const auto bent=hip+along*x+side*y,end=hip+along*d;
+    const auto forward=rotate(rotation[size_t(pelvis)],rotate(inverse(bones[size_t(pelvis)].rotation),{0,0,1}));
+    const auto limb=bend_limb(hip,knee,goal,forward,leg.upper,leg.lower);
+    if (!limb) return;
     auto &thigh=rotation[size_t(leg.thigh)],&calf=rotation[size_t(leg.calf)];
-    thigh=normalize(from_to(knee-hip,bent-hip)*thigh);
-    calf=normalize(from_to(foot-knee,end-bent)*calf);
+    thigh=normalize(from_to(knee-hip,limb->middle-hip)*thigh);
+    calf=normalize(from_to(foot-knee,limb->end-limb->middle)*calf);
 }
 
 void Retarget::apply(const Pose &source,std::vector<Placement> &out,const Transform &stage) {

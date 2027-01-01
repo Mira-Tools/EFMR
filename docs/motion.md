@@ -65,6 +65,43 @@ Motion converted body=2/3 leg=0.791 madeFor=0.790 bones=64 unused=0
 
 An `.efmotion` file is checked completely before anything plays. A damaged one is named in `problem` of the [control channel](control.md#motion) with the reason.
 
+### Hands that touch
+
+A motion is made for other bodies, so two people who hold hands in the original can miss each other here. A contact leads one hand to a point while the rest of the body dances. Write one section per contact into `set.ini`. The part after `contact` is a name for the log.
+
+```ini
+[contact palms]
+dancer=2
+hand=right
+to=1:Bip001_L_Hand
+offset=0.03,0,0
+from=12.5
+until=20
+fade_in=0.4
+fade_out=0.4
+
+[contact hip]
+hand=left
+to=Bip001_Pelvis
+offset=0.02,-0.12,0.08
+```
+
+| Key | Meaning |
+| --- | --- |
+| `dancer` | Whose hand, counted from 1, the default |
+| `hand` | `left` or `right` |
+| `to` | A bone of the same dancer, such as `Bip001_Pelvis`, or of another one, such as `1:Bip001_L_Hand`. Any node below the model works, also the one that carries a prop or a weapon. `stage` is the point where the performance stands |
+| `offset` | Metres in the axes of that bone, or to the right, up and forward on the stage |
+| `turn` | Optional rotation of the hand in the same axes as `x,y,z,w`. Without it the hand keeps its bend against the forearm |
+| `from`, `until` | Seconds of the motion. Without them the contact lasts all the time |
+| `fade_in`, `fade_out` | Seconds to get there and back, 0.3 by default. They lie within `from` and `until` |
+| `weight` | How far the hand goes, from 0 to 1. With 0.5 on both sides two hands meet in the middle |
+
+- The elbow bends in the plane that the motion gives it. The arm is never stretched: out of reach it points at the goal. The log line `Motion` then shows the distance as `outOfReach`.
+- All bodies are posed before the first hand moves, so hands can reach for each other. Contacts of the same hand that overlap share it by weight, which leads it smoothly from one to the next.
+- A prop of a [`NativeProp`](skeleton.md#props-that-change-hands) section exists only in the picture. Reach for the hand that holds it, with the offset of the grip.
+- A contact with a wrong setting is left out and named when the performance starts, as is one whose bone or dancer is missing. `Motion contacts=2 of 3` counts those that work.
+
 ## Settings
 
 The optional `efmr-motion.ini` beside the runtime binds keys and changes the defaults. These are the defaults, with no key bound.
@@ -141,7 +178,8 @@ Motion face controls=74/132 matched=あ,い,まばたき unmatched=照れ availa
 - The free camera takes precedence over the performance's camera. Turning it off returns to the performance.
 - The dance ends when the character moves, a fight starts, a story scene or loading begins, or another character is selected. The pose fades back into the game's animation.
 - Foot placement on slopes, hand targets and looking at things are switched off for the dancer, because they would bend the pose.
-- A motion made for a model with other proportions keeps its directions. Hands that touch each other or the face in the original can miss by a few centimetres.
+- A motion made for a model with other proportions keeps its directions. Hands that touch each other or the face in the original can miss by a few centimetres. [Contacts](#hands-that-touch) bring them together.
+- Every frame goes in this order: the body, the [bone rules](live-objects.md) of Mods (in Chinese), contacts, skirts, then the game's cloth.
 
 ## Skirts
 
@@ -172,6 +210,6 @@ phase=$progress
 
 ## Diagnostics
 
-The interval log has one `Motion` line when something changed: the state, the number of sets, how often performances started and stopped, why the last one stopped, and the counters of the places where the pose is written. `solversSkipped` counts foot placement left out for a dancer and `clothWrites` counts poses renewed right before cloth and `faceWrites` faces written after the game's own. A folder that cannot be used is named once with the reason.
+The interval log has one `Motion` line when something changed: the state, the number of sets, how often performances started and stopped, why the last one stopped, and the counters of the places where the pose is written. `solversSkipped` counts foot placement left out for a dancer and `clothWrites` counts poses renewed right before cloth and `faceWrites` faces written after the game's own. `contactWrites` and `outOfReach` appear once a hand was led to something. A folder that cannot be used is named once with the reason.
 
 `Motion skirt strands=` is written for each dancer that has any: how many strands EFMR swings, how many the game's cloth keeps (`cloth`) and the name of the first bone. `Motion skirt unavailable: missing` names what this version of the game lacks. The dance then goes on without it.

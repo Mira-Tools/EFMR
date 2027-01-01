@@ -53,16 +53,28 @@ struct Dancer {
     std::unique_ptr<motion::BakedPose> baked;
     std::unique_ptr<motion::Skirt> skirt; // null when cloth or nothing hangs there
     size_t part{};
+    int number{};    // from 1, as contacts count them
     motion::Place place;
+    Transform root;  // in this frame
+    bool ruled{};    // bones gave way to others
     std::vector<motion::Placement> placed;
     // Parallel to placed: the game's own pose, the transform, and its pose.
     std::vector<Bone> bones;
     std::vector<Object> objects;
     std::vector<Transform> written;
+    std::vector<int> slots; // by bone of the rig, its place in the lists, or -1
+    // The whole skeleton after the rules, for what depends on it. Bones on the
+    // way to an anchor that the motion does not move are read from the game.
+    motion::Figure figure;
+    motion::Arms arms;
+    motion::Twists twists;
+    std::vector<int> watched;
     bool dances() const {return map || baked;}
     std::span<const camera::Vec3> positions() const {return map?map->positions():baked->positions();}
     std::span<const camera::Quat> rotations() const {return map?map->rotations():baked->rotations();}
 };
+// A contact of the performance and the bone it leads to.
+struct Grip {const motion::Contact *contact{};int bone=-1;};
 struct Order {
     std::shared_ptr<const motion::Performance> start;
     int32_t index=-1;
@@ -114,6 +126,8 @@ struct Module {
     uint32_t applied{};
     std::shared_ptr<const motion::Performance> show;
     std::vector<Dancer> dancers;
+    std::vector<Grip> grips;
+    motion::Place center; // the stage
     std::vector<motion::Pose> poses;
     motion::Clock clock;
     motion::Music music;
@@ -129,7 +143,8 @@ struct Module {
     Weak muted{};
     int muteCheck{};
 
-    std::atomic<uint64_t> starts{},stops{},writes{},failures{},skippedSolvers{},clothWrites{},faceWrites{};
+    std::atomic<uint64_t> starts{},stops{},writes{},failures{},skippedSolvers{},clothWrites{},faceWrites{},contacts{};
+    std::atomic<float> outOfReach{}; // metres between a hand and its anchor, in the last frame with contacts
     std::atomic<const char *> lastStop{""};
 
     // Render thread only.
@@ -148,6 +163,7 @@ struct Module {
 Module &mod() {static auto *m=new Module;return *m;}
 bool on_main(const Module &s) {return s.link.on_main();}
 float smooth(float t) {return t*t*(3-2*t);}
+camera::Quat inverse(camera::Quat q) {return {-q.x,-q.y,-q.z,q.w};}
 // How much of the performance shows, eased.
 float presence(const Module &s) {return smooth(std::clamp(s.weight,0.f,1.f));}
 bool hook_faces(Module &s);
@@ -219,6 +235,7 @@ void finish(Module &s,const char *why) {
     // One dancer that cannot be restored must not keep the others.
     for (auto &d:s.dancers) try {leave(s,d);} catch (...) {s.failures.fetch_add(1,std::memory_order_relaxed);}
     s.dancers.clear();
+    s.grips.clear();
     try {quiet_game(s,false);} catch (...) {s.failures.fetch_add(1,std::memory_order_relaxed);}
     publish(s,Status::Idle);
 }
@@ -276,6 +293,30 @@ void take_skirt(Module &s,Dancer &d) {
     note(s,"skirt strands="+std::to_string(strands.size())+" cloth="+std::to_string(all-strands.size())+" first="+first);
 }
 
+Dancer *by_number(Module &s,int number) {
+    const auto it=std::find_if(s.dancers.begin(),s.dancers.end(),[&](const Dancer &d) {return d.number==number && d.dances();});
+    return it==s.dancers.end()?nullptr:&*it;
+}
+// Finds the bones that hands reach for. The dancers are all there.
+void take_contacts(Module &s) {
+    const auto &all=s.show->set.contacts;
+    for (const auto &c:all) {
+        const auto *hand=by_number(s,c.dancer),*goal=c.other?by_number(s,c.other):hand;
+        std::string why;
+        Grip grip{&c};
+        if (!hand || !goal) why="dancer missing";
+        else if (!hand->arms.has(c.left)) why="no such hand";
+        else if (!c.stage) {
+            const auto wanted=motion::plain(c.bone);
+            for (size_t i=0;i<goal->rig.bind.size() && grip.bone<0;++i) if (motion::plain(goal->rig.bind[i].name)==wanted) grip.bone=int(i);
+            if (grip.bone<0) why="no bone "+c.bone;
+        }
+        if (why.empty()) s.grips.push_back(grip);
+        else note(s,c.name+" left out: "+why);
+    }
+    if (!all.empty()) note(s,"contacts="+std::to_string(s.grips.size())+" of "+std::to_string(all.size()));
+}
+
 bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t index) {
     finish(s,"replaced");
     std::string why;
@@ -288,7 +329,7 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
     if (show->dancers.size()>1 || shared)
         for (const auto member:squad) if (member && member!=leader && (shared || cast.size()<show->dancers.size())) cast.push_back(member);
     if (show->dancers.empty()) cast.resize(1);
-    motion::Place center;
+    auto &center=s.center={};
     float head=0;
     for (size_t i=0;i<cast.size();++i) {
         Dancer d;
@@ -300,6 +341,8 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
         const auto animator=s.actors.animator_of(cast[i]);
         // The bones of its rules are the game's again when they are read.
         rules::lend(animator);
+        d.number=int(i)+1;
+        for (const auto &c:show->set.contacts) if (!c.stage && (c.other?c.other:c.dancer)==d.number) named.insert(motion::plain(c.bone));
         if (!s.actors.capture(s.game,cast[i],d.rig,why,s.active.skirt,&named)) {
             rules::take_back(animator);
             if (!i) {problem(s,why);return false;}
@@ -315,6 +358,10 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
                     size_t(body-part->baked->bodies.data())+1,part->baked->bodies.size(),leg,body->leg,d.baked->size(),d.baked->unused.size());
                 note(s,line);
             } else d.map=std::make_unique<motion::Retarget>(show->skeleton,d.rig.bind);
+            if (!show->set.contacts.empty()) {
+                d.arms=motion::Arms(d.rig.bind);
+                d.twists=motion::Twists(d.rig.bind);
+            }
             const auto root=s.actors.pose(d.rig.root);
             const bool own=!i || shared;
             if (!i) {
@@ -348,6 +395,7 @@ bool begin(Module &s,std::shared_ptr<const motion::Performance> show,int32_t ind
     s.headScale=head>0?std::clamp(head/(headUnits*unit),.5f,2.f):1.f;
     s.show=std::move(show);
     s.poses.resize(s.show->dancers.size());
+    take_contacts(s);
     if (s.dancers.empty()) {
         Dancer place;
         place.place=center;
@@ -402,16 +450,18 @@ double listen(Module &s,double &dt) {
     return silent;
 }
 
-// The new poses against the parents, faded from the game's own.
-void mix(Module &s,Dancer &d,float w) {
+// The new poses against the parents, from one placement on, faded from the
+// game's own.
+void mix(Module &s,Dancer &d,size_t first,float w) {
     const auto count=d.placed.size();
-    if (d.objects.size()!=count) {
-        d.objects.clear();
-        for (const auto &p:d.placed) d.objects.push_back(d.rig.bones[size_t(p.bone)]);
-        d.bones.resize(count);
-        d.written.resize(count);
+    d.slots.resize(d.rig.bones.size(),-1);
+    for (auto i=d.objects.size();i<count;++i) {
+        d.objects.push_back(d.rig.bones[size_t(d.placed[i].bone)]);
+        d.bones.emplace_back();
+        d.written.emplace_back();
+        d.slots[size_t(d.placed[i].bone)]=int(i);
     }
-    for (size_t i=0;i<count;++i) {
+    for (size_t i=first;i<count;++i) {
         auto &bone=d.bones[i];
         Transform want{d.placed[i].position,d.placed[i].rotation};
         if (w<1 || !bone.valid) {
@@ -425,6 +475,75 @@ void mix(Module &s,Dancer &d,float w) {
         d.written[i]=want;
         bone.valid=true;
     }
+}
+
+// Reads one more bone from the game, unless the motion moves it.
+bool watch(Dancer &d,int bone) {
+    if (d.slots[size_t(bone)]>=0 || std::find(d.watched.begin(),d.watched.end(),bone)!=d.watched.end()) return false;
+    d.watched.push_back(bone);
+    return true;
+}
+// The pose of the whole body as it will be written.
+void stand(Module &s,Dancer &d) {
+    const auto parent=[&](int bone) {return d.rig.bind[size_t(bone)].parent;};
+    if (d.figure.empty()) {
+        d.figure=motion::Figure(d.rig.bind);
+        // A converted performance can leave out bones between those it moves.
+        // The game goes on with them.
+        for (size_t i=0;i<d.slots.size();++i) if (d.slots[i]>=0) for (int p=parent(int(i));p>0;p=parent(p)) watch(d,p);
+    }
+    d.figure.begin();
+    for (size_t i=0;i<d.slots.size();++i) if (d.slots[i]>=0) d.figure.local[i]=d.written[size_t(d.slots[i])];
+    for (const int i:d.watched) if (d.slots[size_t(i)]<0) d.figure.local[size_t(i)]=s.actors.local(d.rig.bones[size_t(i)]);
+    d.figure.settle();
+}
+// Hands on their anchors. All bodies are posed before the first hand moves,
+// so the order of the dancers does not matter.
+void hold(Module &s) {
+    struct Aim {Dancer *hand;bool left;motion::Arms::Goal goal;};
+    std::vector<Aim> aims;
+    std::vector<const Dancer *> standing;
+    for (const auto &g:s.grips) {
+        const auto &c=*g.contact;
+        auto *hand=by_number(s,c.dancer),*goal=c.other?by_number(s,c.other):hand;
+        const float weight=c.strength(s.clock.time)*presence(s);
+        if (!hand || !goal || !(weight>0)) continue;
+        // Anchors that the game moves, such as those of weapons.
+        for (int i=g.bone;i>0;i=goal->rig.bind[size_t(i)].parent) if (watch(*goal,i)) std::erase(standing,goal);
+        for (auto *d:{hand,goal}) if (std::find(standing.begin(),standing.end(),d)==standing.end()) {
+            stand(s,*d);
+            standing.push_back(d);
+        }
+        Transform anchor{s.center.position,s.center.rotation};
+        if (g.bone>=0) {
+            const auto i=size_t(g.bone);
+            anchor.position=goal->root.position+camera::rotate(goal->root.rotation,goal->figure.position[i]*goal->rig.size);
+            anchor.rotation=camera::normalize(goal->root.rotation*goal->figure.rotation[i]);
+        }
+        anchor.position=anchor.position+camera::rotate(anchor.rotation,c.offset);
+        const auto back=inverse(hand->root.rotation);
+        aims.push_back({hand,c.left,{camera::rotate(back,anchor.position-hand->root.position)*(1/hand->rig.size),
+                                     camera::normalize(back*anchor.rotation*c.turn),weight,c.turns}});
+    }
+    if (aims.empty()) return;
+    float missing=0;
+    std::vector<motion::Arms::Goal> goals;
+    for (auto &d:s.dancers) {
+        if (std::none_of(aims.begin(),aims.end(),[&](const Aim &a) {return a.hand==&d;})) continue;
+        d.twists.note(d.figure);
+        for (const bool left:{true,false}) {
+            goals.clear();
+            for (const auto &a:aims) if (a.hand==&d && a.left==left) goals.push_back(a.goal);
+            if (!goals.empty()) missing=std::max(missing,d.arms.reach(d.figure,left,goals)*d.rig.size);
+        }
+        d.figure.settle();
+        d.twists.follow(d.figure);
+        d.figure.settle();
+        for (size_t i=0;i<d.slots.size();++i)
+            if (d.slots[i]>=0) d.written[size_t(d.slots[i])].rotation=d.figure.local[i].rotation;
+    }
+    s.contacts.fetch_add(1,std::memory_order_relaxed);
+    s.outOfReach.store(missing,std::memory_order_relaxed);
 }
 
 // Everything that depends on the time, once per frame, whichever hook comes
@@ -451,10 +570,10 @@ void advance(Module &s) {
         }
     }
     // A stopped world holds the dance. The player's own pause does too.
-    const bool hold=s.paused || now.timeScale<=.001f;
-    if (hold!=s.held) {
-        s.held=hold;
-        s.music.pause(hold);
+    const bool still=s.paused || now.timeScale<=.001f;
+    if (still!=s.held) {
+        s.held=still;
+        s.music.pause(still);
     }
     // Voices of a Mod are heard over the music.
     if (const float volume=s.active.volume*s.show->set.volume*sounds::duck();volume!=s.loud) s.music.volume(s.loud=volume);
@@ -462,7 +581,7 @@ void advance(Module &s) {
     if (s.ending) s.weight=s.fade>0?s.weight-step/s.fade:0;
     else if (s.weight<1) s.weight=s.fade>0?std::min(1.f,s.weight+step/s.fade):1;
     if (s.ending && s.weight<=0) return finish(s,s.lastStop);
-    if (!hold && !s.ending) {
+    if (!still && !s.ending) {
         const double heard=listen(s,dt);
         if (s.clock.advance(dt,heard)) {
             s.music.stop();
@@ -485,15 +604,24 @@ void advance(Module &s) {
     const float w=presence(s);
     for (auto &d:s.dancers) {
         if (!d.dances()) continue;
-        const auto root=s.actors.pose(d.rig.root);
-        const camera::Quat back{-root.rotation.x,-root.rotation.y,-root.rotation.z,root.rotation.w};
+        const auto &root=d.root=s.actors.pose(d.rig.root);
+        const auto back=inverse(root.rotation);
+        // Either kind of motion puts the stage into its poses itself.
         const Transform stage{camera::rotate(back,d.place.position-root.position)*(1/d.rig.size),camera::normalize(back*d.place.rotation)};
         if (d.baked) d.baked->apply(s.clock.time,d.placed,stage);
         else d.map->apply(s.poses[d.part],d.placed,stage);
-        if (d.skirt) d.skirt->solve(d.positions(),d.rotations(),camera::rotate(back,{0,-1,0}),hold?0:step,
-                                    s.active.skirtShape,d.placed);
-        mix(s,d,w);
-        rules::pose(d.rig.animator,d.objects,d.written);
+        const auto body=d.placed.size();
+        mix(s,d,0,w);
+        d.ruled=rules::pose(d.rig.animator,std::span(d.objects).first(body),std::span(d.written).first(body));
+    }
+    if (!s.grips.empty()) hold(s);
+    for (auto &d:s.dancers) if (d.skirt) {
+        // Rules may have turned the hips or the legs.
+        if (d.ruled) stand(s,d);
+        const auto body=d.placed.size();
+        d.skirt->solve(d.ruled?d.figure.position:d.positions(),d.ruled?d.figure.rotation:d.rotations(),
+                       camera::rotate(inverse(d.root.rotation),{0,-1,0}),still?0:step,s.active.skirtShape,d.placed);
+        mix(s,d,body,w);
     }
     publish(s,s.paused?Status::Paused:Status::Playing);
 }
@@ -851,6 +979,7 @@ void report(std::ostream &log) {
     log<<"Motion "<<engine::label(now.state)<<" sets="<<sets<<" starts="<<now.starts<<" stops="<<now.stops
        <<" lastStop="<<s.lastStop.load()<<" writes="<<s.writes.load()<<" solversSkipped="<<s.skippedSolvers.load()
        <<" clothWrites="<<s.clothWrites.load()<<" faceWrites="<<s.faceWrites.load()<<" failures="<<now.failures;
+    if (const auto held=s.contacts.load()) log<<" contactWrites="<<held<<" outOfReach="<<s.outOfReach.load()<<'m';
     if (!now.problem.empty()) log<<" problem=\""<<now.problem<<'"';
     // Written by the connecting thread before it publishes the state.
     if (now.state==engine::Link::Unavailable && !s.link.missing.empty()) log<<" missing="<<s.link.missing;

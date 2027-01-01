@@ -19,6 +19,10 @@ struct Placement {int bone{};Vec3 position{};Quat rotation{0,0,0,1};bool move{};
 std::string plain(std::string_view name);
 // The part of a rotation that turns about a unit axis, in radians.
 float twist_angle(Quat q,Vec3 axis);
+// The bones along an arm that share the turn of its next bone about it, from
+// the bind pose. `axis` leads along the limb in its own axes.
+struct TwistBone {int bone{},limb{},next{};float share{};Vec3 axis{};};
+std::vector<TwistBone> twist_bones(std::span<const GameBone> bones);
 
 // Both spaces are left-handed. MMD models face the other way.
 inline Vec3 to_game(Vec3 v) {return {-v.x,v.y,-v.z};}
@@ -36,7 +40,7 @@ class Retarget {
     };
     // The next bone against the limb, and the twist bone against the limb,
     // while the source rests.
-    struct Twist {int bone{},limb{},next{};float share{};Vec3 axis{};Quat rest{},own{};};
+    struct Twist : TwistBone {Quat rest{},own{};};
     struct Leg {int thigh{},calf{},foot{},source{};Vec3 rest{};float upper{},lower{};};
     std::vector<GameBone> bones;
     std::vector<Vec3> localPosition;

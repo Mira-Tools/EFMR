@@ -51,6 +51,24 @@ int main() {
     CHECK(!read_set(root/"Guess",again,problem) && !problem.empty());
     CHECK(read_library(root/"none",problems).empty());
 
+    // Hands that hold something, and who dances.
+    touch("Pair/a.vmd");touch("Pair/b.vmd");
+    Set pair;
+    touch("Pair/set.ini","[contact early]\nhand=left\nto=stage\noffset=0.5,1,0\n[Set]\nmotion=a.vmd\nmotion2=b.vmd\ncharacter2=chr_0003_Demo\ncharacter5=chr_x\n"
+        "[contact palms]\ndancer=2\nhand=right\nto= 1 : Bip001_L_Hand\noffset=0, 0.02,-0.03\nturn=0,0,1,0\nfrom=12.5\nuntil=20\nfade_in=0.5\nfade_out=0\nweight=0.5\n"
+        "[contact open]\nto=Bip001_Head\n[contact backwards]\nhand=left\nto=Bip001_Head\nfrom=3\nuntil=2\n"
+        "[contact typo]\nhand=left\nto=Bip001_Head\nspeed=3\n[contact nobody]\nhand=left\nto=9:Bip001_Head\n[other]\nhand=left\n");
+    CHECK(read_set(root/"Pair",pair,problem) && pair.contacts.size()==2 && pair.motions.size()==2);
+    CHECK(pair.contacts[0].stage && pair.contacts[0].left && pair.contacts[0].dancer==1 && pair.contacts[0].offset.y==1 && !pair.contacts[0].turns);
+    const auto &palms=pair.contacts[1];
+    CHECK(palms.dancer==2 && !palms.left && palms.other==1 && palms.bone=="Bip001_L_Hand" && !palms.stage && palms.turns && palms.turn.z==1 &&
+          palms.from==12.5 && palms.until==20 && palms.in==.5f && palms.out==0 && palms.weight==.5f && palms.offset.z==-.03f);
+    CHECK(pair.note.find("contact open left out")!=pair.note.npos && pair.note.find("backwards")!=pair.note.npos &&
+          pair.note.find("typo")!=pair.note.npos && pair.note.find("nobody")!=pair.note.npos && pair.note.find("palms")==pair.note.npos);
+    CHECK(pair.casts() && pair.characters[1]=="chr_0003_Demo" && pair.characters[4]=="chr_x" && pair.characters[0].empty() && !sets[0].casts());
+    touch("Pair/set.ini","[set]\nmotion=a.vmd\ncharacter2=../chr\n");
+    CHECK(!read_set(root/"Pair",pair,problem) && problem.find("character2")!=problem.npos);
+
     constexpr double silent=std::numeric_limits<double>::quiet_NaN();
     Clock c;
     c.start(10,false);
